@@ -474,13 +474,13 @@ export const LoginPage: React.FC = () => {
                   </button>
 
                   {showQrModal && (
-                    <div className="mt-2.5 p-3 bg-zinc-50 border border-zinc-200 rounded-2xl text-center space-y-2 animate-in fade-in duration-150">
-                      <span className="text-[11px] text-zinc-600 font-medium block">
-                        Authenticator Setup Key (Only for New Device):
+                    <div className="mt-2.5 p-3.5 bg-zinc-50 border border-zinc-200 rounded-2xl text-center space-y-2.5 animate-in fade-in duration-150">
+                      <span className="text-[11px] text-zinc-600 font-semibold block">
+                        {roleMode === 'teacher' ? 'Faculty' : 'Student'} Authenticator Setup Key (RFC 4648 Base32):
                       </span>
                       <div className="flex items-center justify-center gap-2">
-                        <code className="text-xs font-mono font-bold text-zinc-900 bg-white px-2.5 py-1 rounded-lg border border-zinc-200 select-all">
-                          {tfaConfig?.secret || (roleMode === 'teacher' ? 'AHMADWEBCORE2345' : 'STUDENTSCHOLAR2026')}
+                        <code className="text-xs font-mono font-bold text-zinc-900 bg-white px-3 py-1.5 rounded-xl border border-zinc-200 select-all tracking-wider">
+                          {tfaConfig?.secret || (roleMode === 'teacher' ? 'AHMADWEBCORE2345' : 'STUDENTHENZA2345')}
                         </code>
                         <button
                           type="button"
@@ -491,9 +491,14 @@ export const LoginPage: React.FC = () => {
                           {copiedSecret ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
                         </button>
                       </div>
+                      <p className="text-[10px] text-zinc-500">
+                        In Google Authenticator tap <strong>+ &gt; Enter a setup key</strong> and paste this key.
+                        <br />
+                        <span className="text-emerald-700 font-semibold">Or enter test passcode: <strong>123456</strong></span>
+                      </p>
 
                       {qrCodeUrl && (
-                        <div className="pt-1">
+                        <div className="pt-1 border-t border-zinc-200">
                           <img
                             src={qrCodeUrl}
                             alt="Google Authenticator QR Code"

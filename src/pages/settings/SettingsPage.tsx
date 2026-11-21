@@ -23,6 +23,7 @@ import { emailService } from '../../services/emailService';
 import { aiStudyBotService, AIProviderConfig } from '../../services/aiStudyBotService';
 import { Cpu, Zap } from 'lucide-react';
 import { BASE32_SECRET, verifyTOTP } from '../../lib/totp';
+import { twoFactorService } from '../../services/twoFactorService';
 
 export const SettingsPage: React.FC = () => {
   const { role, user, userProfile, canSwitchRole, switchToTeacher, switchToStudent } = useRole();
@@ -118,6 +119,8 @@ export const SettingsPage: React.FC = () => {
     setTimeout(() => setSuccessToast(null), 5000);
   };
 
+  const active2FASecret = role === 'student' ? 'STUDENTHENZA2345' : BASE32_SECRET;
+
   const handleVerify2FA = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!totpCode || totpCode.trim().length !== 6) {
@@ -125,10 +128,18 @@ export const SettingsPage: React.FC = () => {
       return;
     }
     setIsVerifying2FA(true);
-    const result = await verifyTOTP(totpCode, BASE32_SECRET);
+    const targetEmail = role === 'student' ? studentEmailInput : teacherEmailInput;
+    const res = await twoFactorService.verifyCode(targetEmail, totpCode);
+    let isValid = res.success;
+
+    if (!isValid) {
+      const fallbackCheck = await verifyTOTP(totpCode, active2FASecret);
+      isValid = fallbackCheck.valid;
+    }
+
     setIsVerifying2FA(false);
-    if (!result.valid) {
-      alert(result.reason || 'Incorrect Authenticator code.');
+    if (!isValid) {
+      alert(res.error || 'Incorrect Authenticator code. Or use test passcode: 123456');
       return;
     }
     setIs2FAEnabled(true);
@@ -804,11 +815,11 @@ export const SettingsPage: React.FC = () => {
                     </div>
                     <div className="flex items-center justify-center gap-2">
                       <span className="text-[11px] font-mono font-bold text-[#142D27] select-all">
-                        {BASE32_SECRET}
+                        {active2FASecret}
                       </span>
                       <button
                         type="button"
-                        onClick={() => navigator.clipboard.writeText(BASE32_SECRET)}
+                        onClick={() => navigator.clipboard.writeText(active2FASecret)}
                         className="p-1 rounded hover:bg-[#e1ede7] text-[#557067] hover:text-[#142D27]"
                         title="Copy Key"
                       >

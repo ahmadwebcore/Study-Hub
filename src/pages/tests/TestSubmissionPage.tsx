@@ -14,7 +14,6 @@ import {
   Trash2,
   RotateCcw,
   Award,
-  ChevronRight,
   ChevronDown,
   Search,
   Check,
@@ -69,8 +68,20 @@ export const TestSubmissionPage: React.FC = () => {
   // Filter and search for all tests timeline
   const [selectedWeek, setSelectedWeek] = useState<string>('all');
   const [selectedSubjectId, setSelectedSubjectId] = useState<string>('all');
+  const [selectedDay, setSelectedDay] = useState<string>('all'); // 'all' | 'today' | 'past' | 'Monday' | 'Tuesday' | 'Wednesday' | 'Thursday' | 'Friday' | 'Saturday'
   const [filterTab, setFilterTab] = useState<'all' | 'today' | 'passed' | 'retest' | 'under_review'>('all');
   const [searchTerm, setSearchTerm] = useState<string>('');
+
+  // Helper to determine if a test date is in the past (guzra hua test)
+  const checkIfPastTest = (testDateStr: string, testId?: string): boolean => {
+    if (testId && isDateToday(testDateStr, '', testId)) return false;
+    const d = new Date(testDateStr);
+    if (isNaN(d.getTime())) return false;
+    const now = new Date();
+    const testMidnight = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+    const nowMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    return testMidnight < nowMidnight;
+  };
 
   // Certified marks and submission status maps
   const [certifiedResults, setCertifiedResults] = useState<ResultRecord[]>([]);
@@ -251,6 +262,18 @@ export const TestSubmissionPage: React.FC = () => {
 
     // Subject filter
     if (selectedSubjectId !== 'all' && test.subjectId !== selectedSubjectId) return false;
+
+    // Day of Week & Past Tests Filter (Days k hisab se aur guzre howe tests)
+    if (selectedDay !== 'all') {
+      if (selectedDay === 'today') {
+        if (!isDateToday(test.date, test.title, test.id)) return false;
+      } else if (selectedDay === 'past') {
+        if (!checkIfPastTest(test.date, test.id)) return false;
+      } else {
+        const { day } = extractDayAndCleanTitle(test.title, test.date);
+        if (day.toLowerCase() !== selectedDay.toLowerCase()) return false;
+      }
+    }
 
     const cert = certifiedResults.find((r) => r.testId === test.id);
     const stat = testStatuses[test.id]?.status;
@@ -873,6 +896,50 @@ export const TestSubmissionPage: React.FC = () => {
           </div>
         </div>
 
+        {/* DAY-BY-DAY & PAST SCHEDULE FILTER TABS (Days k hisab se aur guzre howe tests) */}
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-thin">
+          {[
+            { id: 'all', label: 'تمام دن (All Days)', badge: sortedTests.length },
+            { id: 'today', label: '🎯 آج کا ٹیسٹ (Today)' },
+            {
+              id: 'past',
+              label: '🕒 گزرے ہوئے ٹیسٹ (Past Days / Missed / Retake)',
+              badge: sortedTests.filter((t) => checkIfPastTest(t.date, t.id)).length,
+            },
+            { id: 'Monday', label: 'پیر (Monday)' },
+            { id: 'Tuesday', label: 'منگل (Tuesday)' },
+            { id: 'Wednesday', label: 'بدھ (Wednesday)' },
+            { id: 'Thursday', label: 'جمعرات (Thursday)' },
+            { id: 'Friday', label: 'جمعہ (Friday — 2 Books)' },
+            { id: 'Saturday', label: 'ہفتہ (Saturday)' },
+          ].map((tab) => {
+            const isActive = selectedDay === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setSelectedDay(tab.id)}
+                className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                  isActive
+                    ? 'bg-emerald-600 text-white shadow-xs ring-1 ring-emerald-500/50'
+                    : 'bg-white border border-zinc-200 text-zinc-700 hover:border-zinc-300 hover:bg-zinc-50'
+                }`}
+              >
+                <span>{tab.label}</span>
+                {tab.badge !== undefined && (
+                  <span
+                    className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono ${
+                      isActive ? 'bg-white/25 text-white' : 'bg-zinc-100 text-zinc-600'
+                    }`}
+                  >
+                    {tab.badge}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+
         {/* Quick Search Bar */}
         <div className="relative">
           <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-[#7d9990]" />
@@ -918,13 +985,22 @@ export const TestSubmissionPage: React.FC = () => {
                   <div className="space-y-2">
                     {/* Top Day, Code, & Marks Pill Row */}
                     <div className="flex items-center justify-between gap-1 pb-2 border-b border-zinc-100">
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex items-center gap-1.5 flex-wrap">
                         <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-800 text-[10px] font-bold border border-emerald-200 font-urdu-compact">
                           {day}
                         </span>
                         <span className="px-1.5 py-0.5 rounded-md bg-zinc-100 text-zinc-700 text-[10px] font-bold border border-zinc-200">
                           {test.subjectCode}
                         </span>
+                        {isDateToday(test.date, test.title, test.id) ? (
+                          <span className="px-1.5 py-0.5 rounded-md bg-emerald-100 text-emerald-900 text-[9px] font-bold border border-emerald-300">
+                            🎯 آج کا ٹیسٹ
+                          </span>
+                        ) : checkIfPastTest(test.date, test.id) ? (
+                          <span className="px-1.5 py-0.5 rounded-md bg-amber-50 text-amber-800 text-[9px] font-bold border border-amber-200">
+                            🕒 گزر چکا (Past)
+                          </span>
+                        ) : null}
                       </div>
 
                       <div className="flex items-center gap-1 text-[11px] font-bold text-emerald-700">
@@ -1015,9 +1091,9 @@ export const TestSubmissionPage: React.FC = () => {
                         size="sm"
                         onClick={() => handleSelectTest(test, false)}
                         className="text-xs font-bold py-1 px-3"
-                        icon={<ChevronRight className="w-3 h-3" />}
+                        icon={<Camera className="w-3 h-3" />}
                       >
-                        {isSelected ? 'Active' : 'Submit'}
+                        {isSelected ? 'Active in Desk' : 'Submit Test'}
                       </Button>
                     )}
                   </div>

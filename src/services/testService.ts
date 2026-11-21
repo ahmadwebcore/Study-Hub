@@ -1732,40 +1732,228 @@ export function generateStandardFAITQuestions(subjectCode: string, testTitle: st
   const code = (subjectCode || '').toUpperCase();
   const title = testTitle || '';
 
-  if (code.includes('ECO') || code.includes('ECD') || title.toLowerCase().includes('economic') || title.toLowerCase().includes('utility') || title.toLowerCase().includes('demand')) {
+  if (code.includes('ECO') || code.includes('ECD') || title.toLowerCase().includes('economic') || title.toLowerCase().includes('معاشیات') || title.toLowerCase().includes('افادہ') || title.toLowerCase().includes('طلب') || title.toLowerCase().includes('رسد')) {
+    const lowerTitle = title.toLowerCase();
+
+    // 1. باب 1: معاشیات کی تعریفات (ایڈم سمتھ، مارشل، رابنز)
+    if (lowerTitle.includes('ایڈم سمتھ') || lowerTitle.includes('مارشل') || lowerTitle.includes('رابنز') || lowerTitle.includes('نوعیت') || lowerTitle.includes('adam smith')) {
+      return [
+        {
+          id: `${testId}_q1`,
+          testId,
+          questionText: 'معاشیات کو "مادی فلاح و بہبود کا علم" (Science of Material Welfare) کس ماہرِ معاشیات نے قرار دیا؟',
+          questionType: 'mcq',
+          marks: 5,
+          questionOrder: 1,
+          explanation: 'ڈاکٹر الفریڈ مارشل نے 1890 میں اپنی کتاب Principles of Economics میں معاشیات کو مادی فلاح کا علم قرار دیا۔',
+          options: [
+            { id: `${testId}_opt1`, questionId: `${testId}_q1`, optionText: 'الف: ڈاکٹر الفریڈ مارشل (Alfred Marshall)', isCorrect: true, sortOrder: 1 },
+            { id: `${testId}_opt2`, questionId: `${testId}_q1`, optionText: 'ب: ایڈم سمتھ (Adam Smith)', isCorrect: false, sortOrder: 2 },
+            { id: `${testId}_opt3`, questionId: `${testId}_q1`, optionText: 'ج: لیونل رابنز (Lionel Robbins)', isCorrect: false, sortOrder: 3 },
+            { id: `${testId}_opt4`, questionId: `${testId}_q1`, optionText: 'د: جان مینارڈ کینز (J.M. Keynes)', isCorrect: false, sortOrder: 4 },
+          ],
+        },
+        {
+          id: `${testId}_q2`,
+          testId,
+          questionText: 'س ۱: الفریڈ مارشل اور لیونل رابنز کی تعریفِ معاشیات کے درمیان دو بنیادی فرق بیان کریں۔\nس ۲: ایڈم سمتھ کے مطابق معاشیات کے چار ستون (پیدائش، تبادلہ، تقسیم اور صرفِ دولت) کے نام لکھیں۔',
+          questionType: 'short_answer',
+          marks: 10,
+          questionOrder: 2,
+          explanation: 'مارشل مادی بہبود پر زور دیتا ہے جبکہ رابنز غیر جانبدار رہتے ہوئے کمیابی اور انتخاب کا مطالعہ کرتا ہے۔',
+        },
+        {
+          id: `${testId}_q3`,
+          testId,
+          questionText: 'تفصیلی سوال (۱۰ نمبر): پروفیسر لیونل رابنز کی تعریفِ معاشیات (لا محدود خواہشات، محدود وسائل اور متبادل استعمالات) کے چار بنیادی ستون بیان کریں اور اس تعریف کی خوبیاں اور خامیاں تفصیلاً تحریر کریں۔ جوابی کاپی پر خوشخط لکھ کر تصویر اپلوڈ کریں۔',
+          questionType: 'file_upload',
+          marks: 15,
+          questionOrder: 3,
+          explanation: 'امتحانی اصولوں کے مطابق رابنز کی تعریف کے چار ستون اور تقابلی جائزے پر مشتمل تفصیلی جوابی شیٹ۔',
+        },
+      ];
+    }
+
+    // 2. باب 1: جزوی معاشیات و کلی معاشیات (Micro & Macroeconomics)
+    if (lowerTitle.includes('جزوی') || lowerTitle.includes('کلی') || lowerTitle.includes('micro') || lowerTitle.includes('macro')) {
+      return [
+        {
+          id: `${testId}_q1`,
+          testId,
+          questionText: 'قومی آمدنی، ملک میں کل روزگار اور عمومی سطحِ قیمت (General Price Level) کا مطالعہ معاشیات کی کس شاخ میں کیا جاتا ہے؟',
+          questionType: 'mcq',
+          marks: 5,
+          questionOrder: 1,
+          explanation: 'کلی معاشیات (Macroeconomics) مجموعی معیشت اور قومی سطح کے معاشی تغیرات کا مطالعہ کرتی ہے۔',
+          options: [
+            { id: `${testId}_opt1`, questionId: `${testId}_q1`, optionText: 'الف: جزوی معاشیات (Microeconomics)', isCorrect: false, sortOrder: 1 },
+            { id: `${testId}_opt2`, questionId: `${testId}_q1`, optionText: 'ب: کلی معاشیات (Macroeconomics)', isCorrect: true, sortOrder: 2 },
+            { id: `${testId}_opt3`, questionId: `${testId}_q1`, optionText: 'ج: صرف انفرادی صارف کا رویہ', isCorrect: false, sortOrder: 3 },
+            { id: `${testId}_opt4`, questionId: `${testId}_q1`, optionText: 'د: مائیکرو لیول فرم', isCorrect: false, sortOrder: 4 },
+          ],
+        },
+        {
+          id: `${testId}_q2`,
+          testId,
+          questionText: 'س ۱: جزوی معاشیات (Microeconomics) سے کیا مراد ہے؟ دو مثالیں تحریر کریں۔\nس ۲: کلی معاشیات (Macroeconomics) کے دائرہ کار میں آنے والے دو اہم موضوعات کے نام لکھیں۔',
+          questionType: 'short_answer',
+          marks: 10,
+          questionOrder: 2,
+        },
+        {
+          id: `${testId}_q3`,
+          testId,
+          questionText: 'تفصیلی سوال (۱۰ نمبر): جزوی معاشیات اور کلی معاشیات کا جامع تقابلی جائزہ پیش کریں۔ دونوں کے فوائد، حدود اور ملکی معاشی منصوبہ بندی میں ان کے کردار پر تفصیلی نوٹ تحریر کریں۔ جوابی شیٹ کی تصویر اپلوڈ کریں۔',
+          questionType: 'file_upload',
+          marks: 15,
+          questionOrder: 3,
+        },
+      ];
+    }
+
+    // 3. باب 3: طلب اور طلب کی لچک (Demand & Elasticity of Demand)
+    if (lowerTitle.includes('طلب') || lowerTitle.includes('demand') || lowerTitle.includes('elasticity')) {
+      return [
+        {
+          id: `${testId}_q1`,
+          testId,
+          questionText: 'قانونِ طلب کے مطابق دیگر حالات بدستور رہتے ہوئے، اگر کسی شے کی قیمت بڑھ جائے تو اس کی طلب پر کیا اثر پڑے گا؟',
+          questionType: 'mcq',
+          marks: 5,
+          questionOrder: 1,
+          explanation: 'قیمت اور مقدارِ طلب میں معکوس (منفی) تعلق ہوتا ہے، اس لیے قیمت بڑھنے سے طلب سکڑتی (کم ہوتی) ہے۔',
+          options: [
+            { id: `${testId}_opt1`, questionId: `${testId}_q1`, optionText: 'الف: مقدارِ طلب سکڑ (کم ہو) جائے گی', isCorrect: true, sortOrder: 1 },
+            { id: `${testId}_opt2`, questionId: `${testId}_q1`, optionText: 'ب: مقدارِ طلب پھیل (بڑھ) جائے گی', isCorrect: false, sortOrder: 2 },
+            { id: `${testId}_opt3`, questionId: `${testId}_q1`, optionText: 'ج: طلب بدستور ساکن رہے گی', isCorrect: false, sortOrder: 3 },
+            { id: `${testId}_opt4`, questionId: `${testId}_q1`, optionText: 'د: طلب لامحدود ہو جائے گی', isCorrect: false, sortOrder: 4 },
+          ],
+        },
+        {
+          id: `${testId}_q2`,
+          testId,
+          questionText: 'س ۱: طلب کے پھیلنے اور سکڑنے میں فرق واضح کریں۔\nس ۲: طلب کی قیمت لچک (Price Elasticity of Demand) کی پیمائش کا فارمولا تحریر کریں۔',
+          questionType: 'short_answer',
+          marks: 10,
+          questionOrder: 2,
+        },
+        {
+          id: `${testId}_q3`,
+          testId,
+          questionText: 'تفصیلی سوال (۱۰ نمبر): قانونِ طلب کا مفہوم، اس کے اہم مفروضات بیان کریں، اور ایک فرضی گوشوارہ (Demand Schedule) اور خطِ طلب (Demand Curve) بنا کر قانون کی وضاحت کریں۔ جوابی کاپی پر خاکہ بنا کر تصویر اپلوڈ کریں۔',
+          questionType: 'file_upload',
+          marks: 15,
+          questionOrder: 3,
+        },
+      ];
+    }
+
+    // 4. باب 4، 5 اور منڈی کا توازن (Supply, Market Equilibrium)
+    if (lowerTitle.includes('رسد') || lowerTitle.includes('توازن') || lowerTitle.includes('supply') || lowerTitle.includes('equilibrium')) {
+      return [
+        {
+          id: `${testId}_q1`,
+          testId,
+          questionText: 'قانونِ رسد کے مطابق دیگر حالات یکساں رہنے کی صورت میں اگر شے کی مارکیٹ قیمت میں اضافہ ہو تو رسد:',
+          questionType: 'mcq',
+          marks: 5,
+          questionOrder: 1,
+          options: [
+            { id: `${testId}_opt1`, questionId: `${testId}_q1`, optionText: 'الف: پھیل (بڑھ) جاتی ہے', isCorrect: true, sortOrder: 1 },
+            { id: `${testId}_opt2`, questionId: `${testId}_q1`, optionText: 'ب: سکڑ (کم ہو) جاتی ہے', isCorrect: false, sortOrder: 2 },
+            { id: `${testId}_opt3`, questionId: `${testId}_q1`, optionText: 'ج: صفر ہو جاتی ہے', isCorrect: false, sortOrder: 3 },
+            { id: `${testId}_opt4`, questionId: `${testId}_q1`, optionText: 'د: قیمت پر انحصار نہیں کرتی', isCorrect: false, sortOrder: 4 },
+          ],
+        },
+        {
+          id: `${testId}_q2`,
+          testId,
+          questionText: 'س ۱: ذخیرہ (Stock) اور رسد (Supply) کے درمیان بنیادی فرق بیان کریں۔\nس ۲: توازنِ قیمت (Equilibrium Price) سے کیا مراد ہے؟',
+          questionType: 'short_answer',
+          marks: 10,
+          questionOrder: 2,
+        },
+        {
+          id: `${testId}_q3`,
+          testId,
+          questionText: 'تفصیلی سوال (۱۰ نمبر): مکمل مقابلے کی منڈی میں طلب اور رسد کے باہمی تعامل سے توازنِ قیمت کس طرح قائم ہوتا ہے؟ مشترکہ گوشوارہ اور ڈایاگرام بنا کر تفصیلاً واضح کریں۔ جوابی کاپی اپلوڈ کریں۔',
+          questionType: 'file_upload',
+          marks: 15,
+          questionOrder: 3,
+        },
+      ];
+    }
+
+    // 5. باب 9، 10 اور دیگر ابواب (National Income, Money, Banking, Production)
+    if (lowerTitle.includes('قومی آمدنی') || lowerTitle.includes('زر') || lowerTitle.includes('بینکاری') || lowerTitle.includes('آمدنی') || lowerTitle.includes('national income')) {
+      return [
+        {
+          id: `${testId}_q1`,
+          testId,
+          questionText: 'ایک سال کے دوران کسی ملک میں پیدا ہونے والی تمام حتمی اشیاء و خدمات کی بازاری قیمتوں کے مجموعے کو کہتے ہیں:',
+          questionType: 'mcq',
+          marks: 5,
+          questionOrder: 1,
+          options: [
+            { id: `${testId}_opt1`, questionId: `${testId}_q1`, optionText: 'الف: خام ملکی پیداوار (Gross Domestic Product — GDP)', isCorrect: true, sortOrder: 1 },
+            { id: `${testId}_opt2`, questionId: `${testId}_q1`, optionText: 'ب: شخصی آمدنی (Personal Income)', isCorrect: false, sortOrder: 2 },
+            { id: `${testId}_opt3`, questionId: `${testId}_q1`, optionText: 'ج: قابلِ تصرف ذاتی آمدنی (DPI)', isCorrect: false, sortOrder: 3 },
+            { id: `${testId}_opt4`, questionId: `${testId}_q1`, optionText: 'د: زرِ خالص', isCorrect: false, sortOrder: 4 },
+          ],
+        },
+        {
+          id: `${testId}_q2`,
+          testId,
+          questionText: 'س ۱: خام قومی پیداوار (GNP) اور خالص قومی پیداوار (NNP) کے درمیان بنیادی فرق بیان کریں۔\nس ۲: زر (Money) کی تعریف کریں اور اس کے دو بنیادی فرائض لکھیں۔',
+          questionType: 'short_answer',
+          marks: 10,
+          questionOrder: 2,
+        },
+        {
+          id: `${testId}_q3`,
+          testId,
+          questionText: 'تفصیلی سوال (۱۰ نمبر): قومی آمدنی کی پیمائش کے تین بنیادی طریقے (پیداوار کا طریقہ، آمدنیوں کا طریقہ اور کل خرچ کا طریقہ) تفصیلاً بیان کریں۔ نیز پیمائش میں پیش آنے والی دو بڑی مشکلات تحریر کریں۔ جوابی شیٹ اپلوڈ کریں۔',
+          questionType: 'file_upload',
+          marks: 15,
+          questionOrder: 3,
+        },
+      ];
+    }
+
+    // Default Economics Fallback (باب 2: قانونِ تقلیلِ افادہِ مختتم و صارف کا رویہ — 100% Urdu Medium)
     return [
       {
         id: `${testId}_q1`,
         testId,
-        questionText: 'According to the Law of Diminishing Marginal Utility, as additional homogeneous units of a commodity are continuously consumed, Marginal Utility (MU):',
+        questionText: 'قانونِ تقلیلِ افادہِ مختتم کے مطابق، جیسے جیسے کسی شے کی مسلسل یکساں اکائیاں استعمال کی جائیں تو مختتم افادہ (Marginal Utility):',
         questionType: 'mcq',
         marks: 5,
         questionOrder: 1,
-        explanation: 'The law states that extra utility derived from continuous consumption of successive identical units diminishes.',
+        explanation: 'مسلسل استعمال سے شے کی طلب میں شدت کم ہو جاتی ہے جس سے ہر اگلی اکائی کا مختتم افادہ گھٹتا ہے۔',
         options: [
-          { id: `${testId}_opt1`, questionId: `${testId}_q1`, optionText: 'Increases progressively with every unit consumed', isCorrect: false, sortOrder: 1 },
-          { id: `${testId}_opt2`, questionId: `${testId}_q1`, optionText: 'Continuously diminishes and eventually reaches zero / negative', isCorrect: true, sortOrder: 2 },
-          { id: `${testId}_opt3`, questionId: `${testId}_q1`, optionText: 'Remains strictly constant throughout', isCorrect: false, sortOrder: 3 },
-          { id: `${testId}_opt4`, questionId: `${testId}_q1`, optionText: 'Becomes undefined at all levels', isCorrect: false, sortOrder: 4 },
+          { id: `${testId}_opt1`, questionId: `${testId}_q1`, optionText: 'الف: مسلسل گھٹتا جاتا ہے اور بالآخر صفر یا منفی ہو جاتا ہے', isCorrect: true, sortOrder: 1 },
+          { id: `${testId}_opt2`, questionId: `${testId}_q1`, optionText: 'ب: ہر اگلی اکائی کے ساتھ مسلسل بڑھتا ہے', isCorrect: false, sortOrder: 2 },
+          { id: `${testId}_opt3`, questionId: `${testId}_q1`, optionText: 'ج: ہمیشہ یکساں اور ساکن رہتا ہے', isCorrect: false, sortOrder: 3 },
+          { id: `${testId}_opt4`, questionId: `${testId}_q1`, optionText: 'د: لامحدود سطح پر چلا جاتا ہے', isCorrect: false, sortOrder: 4 },
         ],
       },
       {
         id: `${testId}_q2`,
         testId,
-        questionText: 'State two core assumptions of the Law of Diminishing Marginal Utility (e.g. continuous consumption and identical units) and define the "Point of Satiety".',
+        questionText: 'س ۱: کل افادہ (Total Utility) اور مختتم افادہ (Marginal Utility) کا باہمی تعلق واضح کریں۔\nس ۲: نقطۂ تسکین یا نقطۂ سیری (Point of Satiety) کی تعریف کریں۔',
         questionType: 'short_answer',
         marks: 10,
         questionOrder: 2,
-        explanation: 'Point of Satiety is reached when total utility is maximum and marginal utility equals zero.',
+        explanation: 'جب کل افادہ زیادہ سے زیادہ ہوتا ہے تو مختتم افادہ صفر ہو جاتا ہے، اسے نقطۂ تسکین کہتے ہیں۔',
       },
       {
         id: `${testId}_q3`,
         testId,
-        questionText: 'Construct a Marginal Utility Schedule (Units 1 to 6) and draw the downward sloping Marginal Utility Curve diagram with clear axis labels. Upload your handwritten sheet via Camera or Gallery.',
+        questionText: 'تفصیلی سوال (۱۰ نمبر): قانونِ تقلیلِ افادہِ مختتم کے اہم مفروضات بیان کریں، اور ایک فرضی گوشوارہ (Units 1 to 6) اور نیچے کی طرف جھکتا ہوا خطِ افادہِ مختتم (Marginal Utility Curve) بنا کر قانون کی مکمل وضاحت کریں۔ جوابی شیٹ کی تصویر اپلوڈ کریں۔',
         questionType: 'file_upload',
         marks: 15,
         questionOrder: 3,
-        explanation: 'Handwritten test sheet with complete schedule table and plotted curve.',
+        explanation: 'فرضی گوشوارہ اور ڈایاگرام کے ساتھ مکمل حل شدہ امتحانی شیٹ۔',
       },
     ];
   }

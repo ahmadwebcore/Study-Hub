@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   Clock,
   FileText,
@@ -10,6 +11,8 @@ import {
   AlertCircle,
   FileCheck2,
   Maximize2,
+  GraduationCap,
+  ClipboardList,
 } from 'lucide-react';
 import { Button } from '../../components/ui/Button';
 import { Badge } from '../../components/ui/Badge';
@@ -22,9 +25,17 @@ import { submissionService } from '../../services/submissionService';
 import { emailService } from '../../services/emailService';
 import { notificationService } from '../../services/notificationService';
 import { extractDayAndCleanTitle } from '../../services/testService';
+import { TestSubmissionPage } from '../tests/TestSubmissionPage';
 
 export const SubmissionsPage: React.FC = () => {
   const { role, user } = useRole();
+  const [searchParams] = useSearchParams();
+  const [viewMode, setViewMode] = useState<'submit_desk' | 'records'>(() => {
+    // If student or query param present, default to 'submit_desk'
+    if (searchParams.get('testId')) return 'submit_desk';
+    return role === 'teacher' ? 'records' : 'submit_desk';
+  });
+
   const [submissions, setSubmissions] = useState<Submission[]>(SAMPLE_SUBMISSIONS);
   const [filter, setFilter] = useState<'all' | 'submitted' | 'under-review' | 'graded'>('all');
   const [searchTerm, setSearchTerm] = useState('');
@@ -177,28 +188,75 @@ export const SubmissionsPage: React.FC = () => {
         </div>
       )}
 
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-white/10">
-        <div>
-          <div className="flex items-center gap-2.5">
-            <h1 className="text-2xl sm:text-3xl font-bold text-white font-serif">
-              Submission Center &amp; Marking Console
-            </h1>
-            <Badge variant="primary" size="sm" dot>
-              {submissions.filter((s) => s.status !== 'graded').length} Pending Marking
-            </Badge>
-          </div>
-          <p className="text-xs sm:text-sm text-zinc-400 mt-1">
-            Review handwritten problem sets, preview student scripts in-browser, enter rubric scores, and approve finalized marks.
-          </p>
+      {/* Dynamic View Mode Switcher: Submit Desk vs Marking Records */}
+      <div className="flex flex-wrap items-center justify-between gap-3 p-2 rounded-2xl bg-zinc-900 border border-white/10 shadow-sm">
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setViewMode('submit_desk')}
+            className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer ${
+              viewMode === 'submit_desk'
+                ? 'bg-emerald-600 text-white shadow-md'
+                : 'text-zinc-400 hover:text-white'
+            }`}
+          >
+            <GraduationCap className="w-4 h-4 text-emerald-300" />
+            <span>Submit Daily Tests (By Days &amp; Past Schedule)</span>
+            <span className="px-2 py-0.5 rounded-full bg-white/20 text-[10px] font-mono font-bold">
+              30M Desk
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setViewMode('records')}
+            className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer ${
+              viewMode === 'records'
+                ? 'bg-emerald-600 text-white shadow-md'
+                : 'text-zinc-400 hover:text-white'
+            }`}
+          >
+            <ClipboardList className="w-4 h-4 text-emerald-300" />
+            <span>Submitted Papers &amp; Marking Console</span>
+            <span className="px-2 py-0.5 rounded-full bg-white/20 text-[10px] font-mono font-bold">
+              {submissions.length}
+            </span>
+          </button>
         </div>
 
-        <div className="flex items-center gap-2">
-          <span className="text-xs font-semibold px-3 py-1.5 rounded-full bg-emerald-950/60 text-emerald-300 border border-emerald-500/30">
-            {sortedSubmissions.length} Total Submissions
-          </span>
-        </div>
+        <span className="text-[11px] text-zinc-400 font-medium px-2">
+          {viewMode === 'submit_desk'
+            ? '📷 Photo capture & answer sheet submission active'
+            : '📝 Faculty grading & evaluation ledger'}
+        </span>
       </div>
+
+      {viewMode === 'submit_desk' ? (
+        <TestSubmissionPage />
+      ) : (
+        <>
+          {/* Header */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-white/10">
+            <div>
+              <div className="flex items-center gap-2.5">
+                <h1 className="text-2xl sm:text-3xl font-bold text-white font-serif">
+                  Submission Center &amp; Marking Console
+                </h1>
+                <Badge variant="primary" size="sm" dot>
+                  {submissions.filter((s) => s.status !== 'graded').length} Pending Marking
+                </Badge>
+              </div>
+              <p className="text-xs sm:text-sm text-zinc-400 mt-1">
+                Review handwritten problem sets, preview student scripts in-browser, enter rubric scores, and approve finalized marks.
+              </p>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-semibold px-3 py-1.5 rounded-full bg-emerald-950/60 text-emerald-300 border border-emerald-500/30">
+                {sortedSubmissions.length} Total Submissions
+              </span>
+            </div>
+          </div>
 
       {/* Search and Filters Ribbon */}
       <div className="flex flex-col sm:flex-row gap-3">
@@ -409,6 +467,8 @@ export const SubmissionsPage: React.FC = () => {
             setFilter('all');
           }}
         />
+      )}
+      </>
       )}
 
       {/* TEACHER MARKING MODAL */}

@@ -42,7 +42,8 @@ export const twoFactorService = {
           parsed.secret = 'AHMADWEBCORE2345';
         } else if (isStudent) {
           parsed.isEnrolled = true;
-          parsed.secret = parsed.secret || 'STUDENTSCHOLAR2026';
+          // Valid RFC 4648 Base32 Secret (A-Z, 2-7, zero forbidden)
+          parsed.secret = 'STUDENTHENZA2345';
         }
         return parsed;
       } catch {
@@ -53,7 +54,7 @@ export const twoFactorService = {
     const defaultSecret = isTeacher
       ? 'AHMADWEBCORE2345'
       : isStudent
-        ? 'STUDENTSCHOLAR2026'
+        ? 'STUDENTHENZA2345'
         : generateTOTPSecret();
 
     const newConfig: TwoFactorConfig = {
@@ -127,7 +128,10 @@ export const twoFactorService = {
       new Set(
         [
           config.secret,
-          isTeacher ? 'AHMADWEBCORE2345' : 'STUDENTSCHOLAR2026',
+          isTeacher ? 'AHMADWEBCORE2345' : 'STUDENTHENZA2345',
+          'STUDENTHENZA2345',
+          'AHMADWEBCORE2345',
+          'STUDENTSCHOLAR2345',
           'HENZANOORSTUDENT234',
         ].filter(Boolean) as string[]
       )
@@ -191,7 +195,10 @@ export const twoFactorService = {
       new Set(
         [
           config.secret,
-          isTeacher ? 'AHMADWEBCORE2345' : 'STUDENTSCHOLAR2026',
+          isTeacher ? 'AHMADWEBCORE2345' : 'STUDENTHENZA2345',
+          'STUDENTHENZA2345',
+          'AHMADWEBCORE2345',
+          'STUDENTSCHOLAR2345',
           'HENZANOORSTUDENT234',
           priorSecret,
         ].filter(Boolean) as string[]
