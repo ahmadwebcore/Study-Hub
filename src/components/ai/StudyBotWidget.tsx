@@ -7,7 +7,6 @@ import {
   Copy,
   CheckCheck,
   Zap,
-  UserCheck,
   Settings,
   RotateCcw,
   Key,
@@ -24,16 +23,12 @@ import {
   AIChatAction,
   AIProviderConfig,
 } from '../../services/aiStudyBotService';
-import { directChatService, DirectChatMessage } from '../../services/directChatService';
 
 export const StudyBotWidget: React.FC = () => {
   const { role } = useAuth();
-  const isTeacher = role === 'teacher';
 
   const [isOpen, setIsOpen] = useState(false);
-  const [chatSource, setChatSource] = useState<'ai' | 'direct'>('ai');
   const [messages, setMessages] = useState<AIChatMessage[]>([]);
-  const [directMessages, setDirectMessages] = useState<DirectChatMessage[]>([]);
   const [inputQuery, setInputQuery] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -55,7 +50,6 @@ export const StudyBotWidget: React.FC = () => {
 
   const loadAllChatData = () => {
     setMessages(aiStudyBotService.getChatHistory(role as 'teacher' | 'student'));
-    setDirectMessages(directChatService.getMessages());
     const freshConfig = aiStudyBotService.loadConfig();
     setAiConfig(freshConfig);
     setKeyInput(freshConfig.apiKey || '');
@@ -71,7 +65,7 @@ export const StudyBotWidget: React.FC = () => {
         messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
       }, 50);
     }
-  }, [messages, directMessages, chatSource, isOpen]);
+  }, [messages, isOpen]);
 
   const handleDirectSaveConfig = () => {
     const targetConfig: AIProviderConfig = {
@@ -128,16 +122,6 @@ export const StudyBotWidget: React.FC = () => {
   const handleSendMessage = async (textToSend?: string) => {
     const text = (textToSend || inputQuery).trim();
     if (!text || isLoading) return;
-
-    if (chatSource === 'direct') {
-      const newMsg = directChatService.sendMessage({
-        text,
-        senderRole: isTeacher ? 'teacher' : 'student',
-      });
-      setDirectMessages((prev) => [...prev, newMsg]);
-      setInputQuery('');
-      return;
-    }
 
     // AI Academic Copilot Mode
     const userMsg: AIChatMessage = {
@@ -299,17 +283,15 @@ export const StudyBotWidget: React.FC = () => {
               </button>
 
               {/* Clear Chat Button */}
-              {chatSource === 'ai' && (
-                <button
-                  type="button"
-                  onClick={handleClearChat}
-                  className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
-                  title="Clear chat history"
-                  aria-label="Clear chat history"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={handleClearChat}
+                className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+                title="Clear chat history"
+                aria-label="Clear chat history"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+              </button>
 
               {/* Close Button */}
               <button
@@ -483,50 +465,9 @@ export const StudyBotWidget: React.FC = () => {
             </div>
           )}
 
-          {/* Mode Switcher: AI Assistant vs Direct Contact */}
-          <div className="grid grid-cols-2 p-1.5 bg-zinc-100/90 border-b border-zinc-200 text-xs gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => setChatSource('ai')}
-              className={`py-2 px-3 rounded-xl font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                chatSource === 'ai'
-                  ? 'bg-white text-emerald-800 shadow-2xs border border-zinc-200'
-                  : 'text-zinc-600 hover:text-zinc-900 hover:bg-white/60'
-              }`}
-            >
-              <Bot className="w-3.5 h-3.5 text-emerald-600" />
-              <span>AI Copilot</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setChatSource('direct')}
-              className={`py-2 px-3 rounded-xl font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                chatSource === 'direct'
-                  ? 'bg-white text-blue-800 shadow-2xs border border-zinc-200'
-                  : 'text-zinc-600 hover:text-zinc-900 hover:bg-white/60'
-              }`}
-            >
-              <UserCheck className="w-3.5 h-3.5 text-blue-600" />
-              <span>Direct Chat</span>
-            </button>
-          </div>
-
-          {/* Direct Mode Banner */}
-          {chatSource === 'direct' && (
-            <div className="p-2.5 bg-blue-50 border-b border-blue-200 flex items-center gap-2 text-xs shrink-0">
-              <div className="w-2 h-2 rounded-full bg-blue-600 animate-pulse" />
-              <span className="text-blue-900 font-semibold text-[11px]">
-                {isTeacher
-                  ? 'Direct Channel: Message Student'
-                  : 'Direct Channel: Message Faculty Evaluator'}
-              </span>
-            </div>
-          )}
-
           {/* Messages Scroll Area */}
           <div className="flex-1 overflow-y-auto p-4 space-y-3.5 bg-[#F8FAF9]">
-            {chatSource === 'ai' ? (
-              messages.map((msg) => (
+            {messages.map((msg) => (
                 <div
                   key={msg.id}
                   className={`flex flex-col ${msg.sender === 'user' ? 'items-end' : 'items-start'}`}
@@ -616,42 +557,7 @@ export const StudyBotWidget: React.FC = () => {
                     </div>
                   )}
                 </div>
-              ))
-            ) : (
-              // Direct Messages between Teacher and Student
-              directMessages.map((msg) => {
-                const isMyMessage = isTeacher
-                  ? msg.senderRole === 'teacher'
-                  : msg.senderRole === 'student';
-
-                return (
-                  <div
-                    key={msg.id}
-                    className={`flex flex-col ${isMyMessage ? 'items-end' : 'items-start'}`}
-                  >
-                    <div
-                      className={`max-w-[85%] rounded-2xl p-3 text-xs leading-relaxed ${
-                        isMyMessage
-                          ? 'bg-blue-600 text-white rounded-br-xs shadow-xs'
-                          : 'bg-white text-zinc-900 border border-zinc-200/80 rounded-bl-xs shadow-2xs'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-2 mb-1 text-[10px]">
-                        <span className={isMyMessage ? 'text-blue-100 font-semibold' : 'text-blue-800 font-semibold'}>
-                          {isMyMessage ? 'You' : isTeacher ? 'Student' : 'Faculty'}
-                        </span>
-                        <span className={isMyMessage ? 'text-blue-200 text-[9px]' : 'text-zinc-400 text-[9px]'}>
-                          {msg.timestamp}
-                        </span>
-                      </div>
-                      <p className="whitespace-pre-line text-xs font-normal leading-relaxed select-text">
-                        {msg.text}
-                      </p>
-                    </div>
-                  </div>
-                );
-              })
-            )}
+              ))}
 
             {isLoading && (
               <div className="flex items-center gap-2 bg-white border border-zinc-200/80 px-3.5 py-2.5 rounded-2xl rounded-bl-xs shadow-2xs w-fit">
@@ -703,11 +609,7 @@ export const StudyBotWidget: React.FC = () => {
           >
             <input
               type="text"
-              placeholder={
-                chatSource === 'direct'
-                  ? 'Type your direct message...'
-                  : 'Sawal poochhein ya action dein (e.g. bus topology, schedule, unlock test)...'
-              }
+              placeholder="Sawal poochhein ya action dein (e.g. bus topology, schedule, unlock test)..."
               value={inputQuery}
               onChange={(e) => setInputQuery(e.target.value)}
               className="flex-1 px-3.5 py-2.5 text-xs rounded-xl border border-zinc-200 bg-zinc-50 focus:bg-white focus:outline-none focus:border-emerald-600 text-zinc-900 placeholder:text-zinc-400 transition-all"
