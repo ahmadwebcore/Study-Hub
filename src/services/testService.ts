@@ -1994,26 +1994,221 @@ export function generateStandardFAITQuestions(subjectCode: string, testTitle: st
     ];
   }
 
-  if (code.includes('PED') || title.toLowerCase().includes('physical') || title.toLowerCase().includes('heart') || title.toLowerCase().includes('bone')) {
+  if (
+    code.includes('PED') ||
+    title.toLowerCase().includes('physical') ||
+    title.includes('جسمانی') ||
+    title.includes('صحت') ||
+    title.includes('ہڈیوں') ||
+    title.includes('عضلات') ||
+    title.includes('دورانِ خون') ||
+    title.includes('ٹریک')
+  ) {
+    const lowerTitle = title.toLowerCase();
+
+    // 1. تعارف، اغراض و مقاصد اور اسلامی تعلیمات
+    if (lowerTitle.includes('تعارف') || lowerTitle.includes('اغراض') || lowerTitle.includes('مقاصد') || lowerTitle.includes('اسلامی')) {
+      return [
+        {
+          id: `${testId}_q1`,
+          testId,
+          questionText: 'صحت و جسمانی تعلیم (Physical Education) کا بنیادی مقصد فرد کی کس قسم کی نشوونما کرنا ہے؟',
+          questionType: 'mcq',
+          marks: 5,
+          questionOrder: 1,
+          explanation: 'جسمانی تعلیم فرد کی جسمانی، ذہنی، اخلاقی اور معاشرتی (ہمہ جہت) نشوونما کرتی ہے۔',
+          options: [
+            { id: `${testId}_opt1`, questionId: `${testId}_q1`, optionText: 'الف: جسمانی، ذہنی، اخلاقی اور معاشرتی ہمہ جہت نشوونما', isCorrect: true, sortOrder: 1 },
+            { id: `${testId}_opt2`, questionId: `${testId}_q1`, optionText: 'ب: صرف قد لمبا کرنا', isCorrect: false, sortOrder: 2 },
+            { id: `${testId}_opt3`, questionId: `${testId}_q1`, optionText: 'ج: محض تفریحی کھیل کھیلنا', isCorrect: false, sortOrder: 3 },
+            { id: `${testId}_opt4`, questionId: `${testId}_q1`, optionText: 'د: صرف کتابی مطالعہ کرنا', isCorrect: false, sortOrder: 4 },
+          ],
+        },
+        {
+          id: `${testId}_q2`,
+          testId,
+          questionText: 'س ۱: جسمانی تعلیم کی جامع تعریف بیان کریں اور اس کے دو اہم مقاصد تحریر کریں۔\nس ۲: اسلامی تعلیمات میں جسمانی صحت و تندرستی کی اہمیت پر مختصر نوٹ لکھیں۔',
+          questionType: 'short_answer',
+          marks: 10,
+          questionOrder: 2,
+        },
+        {
+          id: `${testId}_q3`,
+          testId,
+          questionText: 'تفصیلی سوال (۱۰ نمبر): صحت و جسمانی تعلیم کے اغراض و مقاصد تفصیلاً بیان کریں اور واضح کریں کہ جدید دور میں طلبہ کے لیے جسمانی تعلیم کیوں ضروری ہے۔ جوابی کاپی پر خوشخط لکھ کر تصویر اپلوڈ کریں۔',
+          questionType: 'file_upload',
+          marks: 15,
+          questionOrder: 3,
+        },
+      ];
+    }
+
+    // 2. عضلاتی نظام (Muscular System)
+    if (lowerTitle.includes('عضلات') || lowerTitle.includes('پٹھوں') || lowerTitle.includes('muscular')) {
+      return [
+        {
+          id: `${testId}_q1`,
+          testId,
+          questionText: 'انسانی جسم میں دل کے پٹھے (Cardiac Muscles) ساخت اور کام کے لحاظ سے کس قسم کے عضلات کہلاتے ہیں؟',
+          questionType: 'mcq',
+          marks: 5,
+          questionOrder: 1,
+          options: [
+            { id: `${testId}_opt1`, questionId: `${testId}_q1`, optionText: 'الف: غیر ارادی عضلات (Involuntary Muscles) جو زندگی بھر مسلسل کام کرتے ہیں', isCorrect: true, sortOrder: 1 },
+            { id: `${testId}_opt2`, questionId: `${testId}_q1`, optionText: 'ب: ارادی عضلات (Voluntary Muscles)', isCorrect: false, sortOrder: 2 },
+            { id: `${testId}_opt3`, questionId: `${testId}_q1`, optionText: 'ج: ہڈیوں کے عضلات', isCorrect: false, sortOrder: 3 },
+            { id: `${testId}_opt4`, questionId: `${testId}_q1`, optionText: 'د: صرف آرام کی حالت میں کام کرنے والے عضلات', isCorrect: false, sortOrder: 4 },
+          ],
+        },
+        {
+          id: `${testId}_q2`,
+          testId,
+          questionText: 'س ۱: ارادی (Voluntary) اور غیر ارادی (Involuntary) عضلات میں دو بنیادی فرق بیان کریں۔\nس ۲: باقاعدہ ورزش سے عضلات پر کیا مثبت اثرات مرتب ہوتے ہیں؟',
+          questionType: 'short_answer',
+          marks: 10,
+          questionOrder: 2,
+        },
+        {
+          id: `${testId}_q3`,
+          testId,
+          questionText: 'تفصیلی سوال (۱۰ نمبر): انسانی عضلاتی نظام (Muscular System) کی اقسام، ساخت اور افعال تفصیلاً تحریر کریں۔ نیز عضلاتی کھچاؤ اور تھکاوٹ کی وجوہات بیان کریں۔ جوابی شیٹ اپلوڈ کریں۔',
+          questionType: 'file_upload',
+          marks: 15,
+          questionOrder: 3,
+        },
+      ];
+    }
+
+    // 3. نظامِ دورانِ خون و نظامِ تنفس (Circulatory & Respiratory)
+    if (lowerTitle.includes('دورانِ خون') || lowerTitle.includes('دل') || lowerTitle.includes('تنفس') || lowerTitle.includes('circulatory')) {
+      return [
+        {
+          id: `${testId}_q1`,
+          testId,
+          questionText: 'انسانی دل (Human Heart) کل کتنے خانوں (Chambers) پر مشتمل ہوتا ہے؟',
+          questionType: 'mcq',
+          marks: 5,
+          questionOrder: 1,
+          explanation: 'انسانی دل چار خانوں (دو اوپر والے آریکل/ایٹریم اور دو نیچے والے وینٹریکل) پر مشتمل ہوتا ہے۔',
+          options: [
+            { id: `${testId}_opt1`, questionId: `${testId}_q1`, optionText: 'الف: ۴ خانے (۲ ایٹریم اور ۲ وینٹریکل)', isCorrect: true, sortOrder: 1 },
+            { id: `${testId}_opt2`, questionId: `${testId}_q1`, optionText: 'ب: ۲ خانے', isCorrect: false, sortOrder: 2 },
+            { id: `${testId}_opt3`, questionId: `${testId}_q1`, optionText: 'ج: ۳ خانے', isCorrect: false, sortOrder: 3 },
+            { id: `${testId}_opt4`, questionId: `${testId}_q1`, optionText: 'د: ۶ خانے', isCorrect: false, sortOrder: 4 },
+          ],
+        },
+        {
+          id: `${testId}_q2`,
+          testId,
+          questionText: 'س ۱: شریانوں (Arteries) اور وریدوں (Veins) میں دو بنیادی فرق بیان کریں۔\nس ۲: عملِ تنفس (Respiration) کی تعریف کریں اور پھیپھڑوں کا کردار لکھیں۔',
+          questionType: 'short_answer',
+          marks: 10,
+          questionOrder: 2,
+        },
+        {
+          id: `${testId}_q3`,
+          testId,
+          questionText: 'تفصیلی سوال (۱۰ نمبر): انسانی دل کا صاف لیبل شدہ خاکہ (Diagram) بنائیں اور واضح کریں کہ آکسیجن ملا صاف خون پورے جسم میں کیسے گردش کرتا ہے۔ جوابی شیٹ اپلوڈ کریں۔',
+          questionType: 'file_upload',
+          marks: 15,
+          questionOrder: 3,
+        },
+      ];
+    }
+
+    // 4. کھیل، ۴۰۰ میٹر ٹریک، ایتھلیٹکس اور قواعد
+    if (lowerTitle.includes('ٹریک') || lowerTitle.includes('ایتھلیٹکس') || lowerTitle.includes('کھیل') || lowerTitle.includes('ریلے') || lowerTitle.includes('والی بال') || lowerTitle.includes('ہاکی') || lowerTitle.includes('track')) {
+      return [
+        {
+          id: `${testId}_q1`,
+          testId,
+          questionText: '۴۰۰ میٹر معیاری ایتھلیٹکس رننگ ٹریک میں کل کتنی لینز (Lanes) ہوتی ہیں؟',
+          questionType: 'mcq',
+          marks: 5,
+          questionOrder: 1,
+          options: [
+            { id: `${testId}_opt1`, questionId: `${testId}_q1`, optionText: 'الف: ۸ لینز (ہر لین کی چوڑائی 1.22 میٹر)', isCorrect: true, sortOrder: 1 },
+            { id: `${testId}_opt2`, questionId: `${testId}_q1`, optionText: 'ب: ۴ لینز', isCorrect: false, sortOrder: 2 },
+            { id: `${testId}_opt3`, questionId: `${testId}_q1`, optionText: 'ج: ۶ لینز', isCorrect: false, sortOrder: 3 },
+            { id: `${testId}_opt4`, questionId: `${testId}_q1`, optionText: 'د: ۱۰ لینز', isCorrect: false, sortOrder: 4 },
+          ],
+        },
+        {
+          id: `${testId}_q2`,
+          testId,
+          questionText: 'س ۱: ۴۰۰ میٹر ریلے ریس میں بیٹن ایکسچینج زون (Baton Exchange Zone) کی لمبائی کتنی ہوتی ہے؟\nس ۲: ٹریک ایونٹس اور فیلڈ ایونٹس میں دو مثالوں کے ساتھ فرق واضح کریں۔',
+          questionType: 'short_answer',
+          marks: 10,
+          questionOrder: 2,
+        },
+        {
+          id: `${testId}_q3`,
+          testId,
+          questionText: 'تفصیلی سوال (۱۰ نمبر): ۴۰۰ میٹر معیاری ایتھلیٹکس ٹریک کا خاکہ بنائیں، اس کی پیمائشیں درج کریں، اور سپرنٹ ریس (Sprint Race) کے اہم قوانین تحریر کریں۔ جوابی کاپی اپلوڈ کریں۔',
+          questionType: 'file_upload',
+          marks: 15,
+          questionOrder: 3,
+        },
+      ];
+    }
+
+    // 5. ابتدائی طبی امداد، نقائصِ قامت، حفظانِ صحت و متوازن غذا
+    if (lowerTitle.includes('طبی امداد') || lowerTitle.includes('غذا') || lowerTitle.includes('حفظان') || lowerTitle.includes('نقائص') || lowerTitle.includes('ہضم')) {
+      return [
+        {
+          id: `${testId}_q1`,
+          testId,
+          questionText: 'جسم کی ہڈیوں کی مضبوطی کے لیے کون سا وٹامن (Vitamin) سب سے زیادہ ضروری ہوتا ہے؟',
+          questionType: 'mcq',
+          marks: 5,
+          questionOrder: 1,
+          options: [
+            { id: `${testId}_opt1`, questionId: `${testId}_q1`, optionText: 'الف: وٹامن ڈی (Vitamin D)', isCorrect: true, sortOrder: 1 },
+            { id: `${testId}_opt2`, questionId: `${testId}_q1`, optionText: 'ب: وٹامن سی', isCorrect: false, sortOrder: 2 },
+            { id: `${testId}_opt3`, questionId: `${testId}_q1`, optionText: 'ج: وٹامن کے', isCorrect: false, sortOrder: 3 },
+            { id: `${testId}_opt4`, questionId: `${testId}_q1`, optionText: 'د: وٹامن ای', isCorrect: false, sortOrder: 4 },
+          ],
+        },
+        {
+          id: `${testId}_q2`,
+          testId,
+          questionText: 'س ۱: متوازن غذا (Balanced Diet) سے کیا مراد ہے؟ اس کے بنیادی اجزاء کے نام لکھیں۔\nس ۲: کھیل کے دوران موچ (Sprain) آنے کی صورت میں فوری ابتدائی طبی امداد (RICE اصول) کیا ہے؟',
+          questionType: 'short_answer',
+          marks: 10,
+          questionOrder: 2,
+        },
+        {
+          id: `${testId}_q3`,
+          testId,
+          questionText: 'تفصیلی سوال (۱۰ نمبر): متوازن غذا کے اہم اجزاء (پروٹین، کاربوہائیڈریٹس، چکنائی، وٹامنز اور نمکیات) کی افادیت اور کھلاڑیوں کی خوراک میں ان کی اہمیت تفصیلاً بیان کریں۔ جوابی شیٹ اپلوڈ کریں۔',
+          questionType: 'file_upload',
+          marks: 15,
+          questionOrder: 3,
+        },
+      ];
+    }
+
+    // Default Physical Education Fallback (باب 1: انسانی ڈھانچہ، ہڈیاں اور جوڑ — 100% Urdu Medium)
     return [
       {
         id: `${testId}_q1`,
         testId,
-        questionText: 'How many total bones constitute the mature adult human skeletal framework according to health sciences?',
+        questionText: 'صحت و جسمانی تعلیم کے مطابق ایک بالغ انسان کے ڈھانچے (Human Skeleton) میں کل کتنی ہڈیاں ہوتی ہیں؟',
         questionType: 'mcq',
         marks: 5,
         questionOrder: 1,
+        explanation: 'ایک بالغ انسان کے جسم میں کل 206 ہڈیاں ہوتی ہیں (80 محوری ڈھانچے میں اور 126 ضمیمائی ڈھانچے میں)۔',
         options: [
-          { id: `${testId}_opt1`, questionId: `${testId}_q1`, optionText: '206 bones', isCorrect: true, sortOrder: 1 },
-          { id: `${testId}_opt2`, questionId: `${testId}_q1`, optionText: '212 bones', isCorrect: false, sortOrder: 2 },
-          { id: `${testId}_opt3`, questionId: `${testId}_q1`, optionText: '198 bones', isCorrect: false, sortOrder: 3 },
-          { id: `${testId}_opt4`, questionId: `${testId}_q1`, optionText: '300 bones', isCorrect: false, sortOrder: 4 },
+          { id: `${testId}_opt1`, questionId: `${testId}_q1`, optionText: 'الف: ۲۰۶ ہڈیاں (206 Bones)', isCorrect: true, sortOrder: 1 },
+          { id: `${testId}_opt2`, questionId: `${testId}_q1`, optionText: 'ب: ۲۱۲ ہڈیاں (212 Bones)', isCorrect: false, sortOrder: 2 },
+          { id: `${testId}_opt3`, questionId: `${testId}_q1`, optionText: 'ج: ۱۹۸ ہڈیاں (198 Bones)', isCorrect: false, sortOrder: 3 },
+          { id: `${testId}_opt4`, questionId: `${testId}_q1`, optionText: 'د: ۳۰۰ ہڈیاں (300 Bones)', isCorrect: false, sortOrder: 4 },
         ],
       },
       {
         id: `${testId}_q2`,
         testId,
-        questionText: 'Name the four chambers of the human heart (Right/Left Atrium, Right/Left Ventricle) and briefly trace the flow of oxygenated blood.',
+        questionText: 'س ۱: انسانی ڈھانچے کے دو بڑے حصوں (محوری ڈھانچہ اور ضمیمائی ڈھانچہ) کی مختصر وضاحت کریں۔\nس ۲: گیند پیالہ جوڑ (Ball & Socket Joint) اور قبضہ نما جوڑ (Hinge Joint) کی دو دو مثالیں تحریر کریں۔',
         questionType: 'short_answer',
         marks: 10,
         questionOrder: 2,
@@ -2021,7 +2216,7 @@ export function generateStandardFAITQuestions(subjectCode: string, testTitle: st
       {
         id: `${testId}_q3`,
         testId,
-        questionText: 'Draw a labeled cross-sectional diagram of the human heart showing ventricles, atria, and valves, and outline 3 official sprint track rules. Upload your handwritten sheet.',
+        questionText: 'تفصیلی سوال (۱۰ نمبر): انسانی ہڈیوں کی درجہ بندی (لمبی، چھوٹی، چپٹی اور بے قاعدہ ہڈیاں) اور جوڑوں کی تین اقسام (غیر متحرک، نیم متحرک اور مکمل متحرک جوڑ) کی مفصل وضاحت مع خاکہ تحریر کریں۔ جوابی شیٹ اپلوڈ کریں۔',
         questionType: 'file_upload',
         marks: 15,
         questionOrder: 3,

@@ -193,7 +193,7 @@ export const PDFViewerModal: React.FC<PDFViewerModalProps> = ({
                   &bull; Official Punjab Textbook Board
                 </span>
               </div>
-              <h3 className="text-xs sm:text-sm font-bold text-white truncate mt-0.5 font-serif">
+              <h3 className="text-xs sm:text-sm font-bold text-white truncate mt-0.5 font-urdu">
                 {currentBook.titleUrdu}
               </h3>
             </div>

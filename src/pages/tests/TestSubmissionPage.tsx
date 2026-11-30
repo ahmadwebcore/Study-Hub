@@ -516,28 +516,34 @@ export const TestSubmissionPage: React.FC = () => {
                       </div>
                       {mcqQuestions.length > 0 ? (
                         <div className="space-y-3">
-                          {mcqQuestions.map((q, idx) => (
-                            <div key={q.id || idx} className="p-3 rounded-xl bg-white border border-[#e1ede7] space-y-2">
-                              <p className="text-xs font-bold text-[#142D27] leading-relaxed">
-                                Q{idx + 1}: {q.questionText}
-                              </p>
-                              {q.options && q.options.length > 0 && (
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-1">
-                                  {q.options.map((opt, oIdx) => (
-                                    <div
-                                      key={opt.id || oIdx}
-                                      className="p-2 rounded-lg bg-zinc-50 border border-zinc-200 text-xs text-[#263B35] flex items-center gap-2"
-                                    >
-                                      <span className="w-5 h-5 rounded-full bg-emerald-100 text-emerald-800 font-bold text-[10px] flex items-center justify-center shrink-0">
-                                        {String.fromCharCode(65 + oIdx)}
-                                      </span>
-                                      <span>{opt.optionText}</span>
-                                    </div>
-                                  ))}
-                                </div>
-                              )}
-                            </div>
-                          ))}
+                          {mcqQuestions.map((q, idx) => {
+                            const isQUrdu = /[\u0600-\u06FF]/.test(q.questionText);
+                            return (
+                              <div key={q.id || idx} className="p-3 rounded-xl bg-white border border-[#e1ede7] space-y-2">
+                                <p className={isQUrdu ? 'font-urdu text-[13px] font-bold text-[#142D27] text-right dir-rtl leading-loose' : 'text-xs font-bold text-[#142D27] leading-relaxed'}>
+                                  {isQUrdu ? `س ${idx + 1}: ${q.questionText}` : `Q${idx + 1}: ${q.questionText}`}
+                                </p>
+                                {q.options && q.options.length > 0 && (
+                                  <div className={`grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-1 ${isQUrdu ? 'dir-rtl' : ''}`}>
+                                    {q.options.map((opt, oIdx) => {
+                                      const isOptUrdu = /[\u0600-\u06FF]/.test(opt.optionText);
+                                      return (
+                                        <div
+                                          key={opt.id || oIdx}
+                                          className={`p-2 rounded-lg bg-zinc-50 border border-zinc-200 text-xs text-[#263B35] flex items-center gap-2 ${isOptUrdu ? 'dir-rtl text-right' : ''}`}
+                                        >
+                                          <span className="w-5 h-5 rounded-full bg-emerald-100 text-emerald-800 font-bold text-[10px] flex items-center justify-center shrink-0">
+                                            {String.fromCharCode(65 + oIdx)}
+                                          </span>
+                                          <span className={isOptUrdu ? 'font-urdu text-[12px] leading-relaxed' : ''}>{opt.optionText}</span>
+                                        </div>
+                                      );
+                                    })}
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
                         </div>
                       ) : (
                         <div className="p-3 rounded-xl bg-white border border-[#e1ede7] text-xs text-[#263B35] space-y-1">
@@ -559,13 +565,22 @@ export const TestSubmissionPage: React.FC = () => {
                       </div>
                       <div className="space-y-2">
                         {shortQuestions.length > 0 ? (
-                          shortQuestions.map((q, idx) => (
-                            <div key={q.id || idx} className="p-2.5 rounded-xl bg-white border border-[#e1ede7] text-xs">
-                              <span className="font-bold text-[#142D27] block">
-                                س {idx + 1}: {q.questionText}
-                              </span>
-                            </div>
-                          ))
+                          shortQuestions.map((q, idx) => {
+                            const isQUrdu = /[\u0600-\u06FF]/.test(q.questionText);
+                            return (
+                              <div key={q.id || idx} className="p-2.5 rounded-xl bg-white border border-[#e1ede7] text-xs">
+                                <span
+                                  className={
+                                    isQUrdu
+                                      ? 'font-urdu text-[13px] font-bold text-[#142D27] block text-right dir-rtl leading-loose whitespace-pre-line'
+                                      : 'font-bold text-[#142D27] block whitespace-pre-line'
+                                  }
+                                >
+                                  {isQUrdu ? q.questionText : `س ${idx + 1}: ${q.questionText}`}
+                                </span>
+                              </div>
+                            );
+                          })
                         ) : (
                           <>
                             <div className="p-2.5 rounded-xl bg-white border border-[#e1ede7] text-xs font-urdu text-right dir-rtl leading-loose text-[#142D27]">
@@ -590,16 +605,25 @@ export const TestSubmissionPage: React.FC = () => {
                         </span>
                       </div>
                       {longQuestions.length > 0 ? (
-                        longQuestions.map((q, idx) => (
-                          <div key={q.id || idx} className="p-3 rounded-xl bg-white border border-[#e1ede7] text-xs">
-                            <span className="font-bold text-[#142D27] block mb-1">
-                              تفصیلی سوال: {q.questionText}
-                            </span>
-                            <p className="text-[11px] text-[#557067]">
-                              جوابی کاپی پر مارکر سے ہیڈنگز دیں، متعلقہ خاکہ (Diagram) بنائیں، اور حل کر کے تصویر اپلوڈ کریں۔
-                            </p>
-                          </div>
-                        ))
+                        longQuestions.map((q, idx) => {
+                          const isQUrdu = /[\u0600-\u06FF]/.test(q.questionText);
+                          return (
+                            <div key={q.id || idx} className="p-3 rounded-xl bg-white border border-[#e1ede7] text-xs">
+                              <span
+                                className={
+                                  isQUrdu
+                                    ? 'font-urdu text-[13px] font-bold text-[#142D27] block mb-1.5 text-right dir-rtl leading-loose'
+                                    : 'font-bold text-[#142D27] block mb-1'
+                                }
+                              >
+                                {isQUrdu ? q.questionText : `تفصیلی سوال: ${q.questionText}`}
+                              </span>
+                              <p className="font-urdu text-[12px] text-[#557067] text-right dir-rtl leading-relaxed">
+                                جوابی کاپی پر مارکر سے ہیڈنگز دیں، متعلقہ خاکہ (Diagram) بنائیں، اور حل کر کے تصویر اپلوڈ کریں۔
+                              </p>
+                            </div>
+                          );
+                        })
                       ) : (
                         <div className="p-3 rounded-xl bg-white border border-[#e1ede7] text-xs">
                           <p className="font-urdu text-[13px] font-bold text-right dir-rtl leading-loose text-[#142D27]">

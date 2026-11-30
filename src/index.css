@@ -9,14 +9,14 @@
   body {
     background-color: #1f2422;
     color: #e4e7e6;
-    font-family: 'Open Sans', system-ui, -apple-system, sans-serif;
+    font-family: 'Open Sans', 'Noto Nastaliq Urdu', 'Jameel Noori Nastaliq', system-ui, -apple-system, sans-serif;
   }
   h1, h2, h3, h4, .font-serif, .font-display {
-    font-family: 'Libre Baskerville', Georgia, serif;
+    font-family: 'Libre Baskerville', 'Noto Nastaliq Urdu', 'Jameel Noori Nastaliq', Georgia, serif;
     letter-spacing: -0.015em;
   }
-  p, span, button, input, select, textarea, label, td, th {
-    font-family: 'Open Sans', system-ui, -apple-system, sans-serif;
+  p, span, button, input, select, textarea, label, td, th, .font-sans {
+    font-family: 'Open Sans', 'Noto Nastaliq Urdu', 'Jameel Noori Nastaliq', system-ui, -apple-system, sans-serif;
   }
 
   /* Universal single crisp border rule for all inputs - ZERO double borders */
@@ -83,13 +83,14 @@
 
 /* Authentic High-Legibility Urdu Typography Stack (2026 Executive Standard) */
 .font-urdu, [lang="ur"], [dir="rtl"], :lang(ur) {
-  font-family: 'Noto Nastaliq Urdu', 'Jameel Noori Nastaliq', 'Urdu Typesetting', 'Noto Sans Arabic', system-ui, serif;
+  font-family: 'Noto Nastaliq Urdu', 'Jameel Noori Nastaliq', 'Urdu Typesetting', 'Noto Sans Arabic', system-ui, serif !important;
   line-height: 2.1;
   letter-spacing: 0;
 }
 
-/* For compact Urdu badges, pills, and button labels */
+/* For compact Urdu badges, pills, and button labels (same universal Nastaliq font) */
 .font-urdu-compact {
-  font-family: 'Noto Sans Arabic', 'Noto Nastaliq Urdu', 'Segoe UI', system-ui, sans-serif;
-  line-height: 1.4;
+  font-family: 'Noto Nastaliq Urdu', 'Jameel Noori Nastaliq', 'Urdu Typesetting', 'Noto Sans Arabic', system-ui, serif !important;
+  line-height: 1.65;
+  letter-spacing: 0;
 }
