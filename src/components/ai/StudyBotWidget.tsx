@@ -174,42 +174,129 @@ export const StudyBotWidget: React.FC = () => {
     setTimeout(() => setCopiedId(null), 2000);
   };
 
-  // Helper to render markdown-formatted text simply and cleanly
+  // Helper to render markdown-formatted text (tables, headings, bullets, code, Urdu RTL)
   const renderFormattedText = (content: string) => {
+    const blocks = content.split('\n\n');
     return (
-      <div className="space-y-2 whitespace-pre-line leading-relaxed select-text font-sans">
-        {content.split('\n\n').map((block, bIdx) => {
-          // Check if block is a bulleted list
-          if (block.startsWith('• ') || block.startsWith('- ') || block.startsWith('* ')) {
-            const lines = block.split('\n');
+      <div className="space-y-2.5 leading-relaxed select-text">
+        {blocks.map((block, bIdx) => {
+          const trimmed = block.trim();
+          const hasUrdu = /[\u0600-\u06FF]/.test(trimmed);
+          const isMostlyUrdu = hasUrdu && !/[a-zA-Z]{4,}/.test(trimmed.replace(/\*\*|\*/g, ''));
+
+          // Markdown Table rendering (| col1 | col2 |)
+          if (trimmed.includes('\n') && trimmed.split('\n')[0].trim().startsWith('|')) {
+            const rows = trimmed
+              .split('\n')
+              .map((r) => r.trim())
+              .filter((r) => r.startsWith('|') && !/^\|[\s\-:|]+\|$/.test(r));
+            if (rows.length >= 2) {
+              const parseRow = (row: string) =>
+                row
+                  .replace(/^\|/, '')
+                  .replace(/\|$/, '')
+                  .split('|')
+                  .map((c) => c.trim());
+              const headers = parseRow(rows[0]);
+              const bodyRows = rows.slice(1).map(parseRow);
+              return (
+                <div key={bIdx} className="overflow-x-auto rounded-xl border border-zinc-200 my-1">
+                  <table className="w-full text-[11px] text-left border-collapse">
+                    <thead className="bg-emerald-50 text-emerald-950 font-bold">
+                      <tr>
+                        {headers.map((h, hIdx) => (
+                          <th key={hIdx} className="px-2.5 py-1.5 border-b border-zinc-200">
+                            {parseInlineMarkdown(h)}
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {bodyRows.map((cols, rIdx) => (
+                        <tr key={rIdx} className={rIdx % 2 === 0 ? 'bg-white' : 'bg-zinc-50/70'}>
+                          {cols.map((c, cIdx) => (
+                            <td key={cIdx} className="px-2.5 py-1.5 border-b border-zinc-100 text-zinc-800">
+                              {parseInlineMarkdown(c)}
+                            </td>
+                          ))}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              );
+            }
+          }
+
+          // Bullet or numbered lines
+          const lines = trimmed.split('\n');
+          if (lines.every((l) => /^[•\-*]\s/.test(l.trim()) || /^\d+\.\s/.test(l.trim()) || l.trim().startsWith('↳'))) {
             return (
-              <ul key={bIdx} className="space-y-1 list-none pl-1">
-                {lines.map((line, lIdx) => (
-                  <li key={lIdx} className="flex items-start gap-1.5">
-                    <span className="text-emerald-600 font-bold shrink-0 mt-0.5">•</span>
-                    <span>{parseBoldSpans(line.replace(/^[•\-*]\s*/, ''))}</span>
-                  </li>
-                ))}
+              <ul
+                key={bIdx}
+                className={`space-y-1 list-none ${isMostlyUrdu ? 'font-urdu text-right dir-rtl text-[13px]' : 'pl-0.5'}`}
+              >
+                {lines.map((line, lIdx) => {
+                  const cleanLine = line.trim().replace(/^[•\-*]\s*/, '');
+                  return (
+                    <li key={lIdx} className="flex items-start gap-1.5">
+                      {!isMostlyUrdu && !/^\d+\./.test(cleanLine) && !cleanLine.startsWith('↳') && (
+                        <span className="text-emerald-600 font-bold shrink-0 mt-0.5">•</span>
+                      )}
+                      <span className="flex-1">{parseInlineMarkdown(cleanLine)}</span>
+                    </li>
+                  );
+                })}
               </ul>
             );
           }
 
-          // Check if block has bold titles or markdown headers
-          return <p key={bIdx}>{parseBoldSpans(block)}</p>;
+          // Headings (### or ##)
+          if (trimmed.startsWith('### ') || trimmed.startsWith('## ')) {
+            const headingText = trimmed.replace(/^#{2,3}\s+/, '');
+            return (
+              <h5
+                key={bIdx}
+                className={`text-xs font-bold text-emerald-900 pt-1 ${
+                  isMostlyUrdu ? 'font-urdu text-right dir-rtl text-sm' : ''
+                }`}
+              >
+                {parseInlineMarkdown(headingText)}
+              </h5>
+            );
+          }
+
+          return (
+            <p
+              key={bIdx}
+              className={`whitespace-pre-line ${
+                isMostlyUrdu ? 'font-urdu text-right dir-rtl text-[13px] leading-loose' : ''
+              }`}
+            >
+              {parseInlineMarkdown(trimmed)}
+            </p>
+          );
         })}
       </div>
     );
   };
 
-  // Parse inline bold markdown **text**
-  const parseBoldSpans = (text: string) => {
-    const parts = text.split(/(\*\*[^*]+\*\*)/g);
+  // Parse inline bold **text**, italic *text*, and inline code `code`
+  const parseInlineMarkdown = (text: string) => {
+    const parts = text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
     return parts.map((part, i) => {
       if (part.startsWith('**') && part.endsWith('**')) {
         return (
           <strong key={i} className="font-bold text-zinc-950">
             {part.slice(2, -2)}
           </strong>
+        );
+      }
+      if (part.startsWith('`') && part.endsWith('`')) {
+        return (
+          <code key={i} className="px-1.5 py-0.5 rounded bg-zinc-100 text-emerald-800 font-mono text-[10px]">
+            {part.slice(1, -1)}
+          </code>
         );
       }
       return part;
@@ -274,9 +361,9 @@ export const StudyBotWidget: React.FC = () => {
                 title="Configure OpenAI API Key & Model"
               >
                 <Zap className="w-3 h-3 text-emerald-400" />
-                <span className="truncate max-w-[90px]">
+                <span className="truncate max-w-[100px]">
                   {aiConfig.provider === 'gemini'
-                    ? aiConfig.model || 'gemini-1.5-flash'
+                    ? aiConfig.model || 'gemini-2.5-flash'
                     : aiConfig.model || aiConfig.provider}
                 </span>
                 <Settings className="w-3 h-3 opacity-70" />
@@ -335,13 +422,13 @@ export const StudyBotWidget: React.FC = () => {
                       setAiConfig({
                         ...aiConfig,
                         provider: newP,
-                        model: newP === 'gemini' ? 'gemini-1.5-flash' : newP === 'openai' ? 'gpt-4o-mini' : 'offline-kb',
+                        model: newP === 'gemini' ? 'gemini-2.5-flash' : newP === 'openai' ? 'gpt-4o-mini' : 'offline-kb',
                       });
                     }}
                     className="w-full bg-zinc-800 border border-white/10 rounded-xl px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-emerald-500 font-medium"
                   >
                     <option value="gemini">Google Gemini (Active)</option>
-                    <option value="offline">Offline Instant Engine (0ms)</option>
+                    <option value="offline">Local Syllabus Engine (0ms)</option>
                     <option value="openai">OpenAI</option>
                   </select>
                 </div>
@@ -352,15 +439,15 @@ export const StudyBotWidget: React.FC = () => {
                   </label>
                   {aiConfig.provider === 'gemini' ? (
                     <select
-                      value={aiConfig.model || 'gemini-1.5-flash'}
+                      value={aiConfig.model || 'gemini-2.5-flash'}
                       onChange={(e) =>
                         setAiConfig({ ...aiConfig, model: e.target.value })
                       }
                       className="w-full bg-zinc-800 border border-white/10 rounded-xl px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-emerald-500 font-medium font-mono"
                     >
-                      <option value="gemini-1.5-flash">gemini-1.5-flash (Fast &amp; Recommended)</option>
-                      <option value="gemini-2.0-flash">gemini-2.0-flash (Newest)</option>
-                      <option value="gemini-1.5-pro">gemini-1.5-pro (Deep Thinking)</option>
+                      <option value="gemini-2.5-flash">gemini-2.5-flash (Recommended)</option>
+                      <option value="gemini-2.0-flash">gemini-2.0-flash (Fast)</option>
+                      <option value="gemini-2.5-pro">gemini-2.5-pro (Deep Reasoning)</option>
                     </select>
                   ) : aiConfig.provider === 'openai' ? (
                     <select
@@ -496,7 +583,7 @@ export const StudyBotWidget: React.FC = () => {
                       <div className="flex items-center justify-between gap-2 mb-2 pb-1.5 border-b border-zinc-100 text-[10px]">
                         <span className="text-emerald-700 font-bold flex items-center gap-1.5">
                           <Sparkles className="w-3 h-3 text-emerald-600 shrink-0" />
-                          <span>AI Copilot</span>
+                          <span>{msg.sourceLabel || 'AI Copilot'}</span>
                         </span>
                         <span className="text-zinc-400 font-mono text-[9px]">
                           {msg.timestamp}
@@ -579,14 +666,16 @@ export const StudyBotWidget: React.FC = () => {
               Quick:
             </span>
             {[
-              { label: '📅 15-Week Schedule', query: '15-week timetable aur schedule batao' },
               { label: '📝 Aaj Ka Test', query: 'aaj ka test kya hai' },
-              { label: '💡 Bus vs Star', query: 'Explain difference between Bus Topology and Star Topology' },
-              { label: '⚡ CPU Architecture', query: 'What is CPU, ALU, and Control Unit?' },
+              { label: '📆 Kal Ka Test', query: 'kal ka test konsa hai' },
+              { label: '📅 Timetable', query: '15-week timetable aur schedule batao' },
+              { label: '📊 Mere Marks', query: 'mere marks kitne hain' },
+              { label: '💡 Bus vs Star', query: 'Bus topology aur Star topology mein farq batao' },
+              { label: '📖 Economics', query: 'Qanoon e Talab aur Economics definitions batao' },
+              { label: '🦴 Physical Ed', query: 'Physical Education bones aur joints Urdu mein samjhao' },
+              { label: '✂️ Redacted Syllabus', query: 'redacted smart syllabus kya hai' },
               { label: '🔓 Unlock Test', query: 'unlock test' },
               { label: '🟢 Mark Hazri', query: 'mark attendance' },
-              { label: '📊 Mere Marks', query: 'mere marks kitne hain' },
-              { label: '📚 7 Books List', query: '7 books konsi hain' },
             ].map((chip, idx) => (
               <button
                 key={idx}

@@ -1,8 +1,17 @@
-import { testService, getLocalCertifiedResults, isDateToday } from './testService';
+import {
+  testService,
+  getLocalCertifiedResults,
+  getLocalTestStatuses,
+  isDateToday,
+  parseDateRobust,
+  generateStandardFAITQuestions,
+  extractDayAndCleanTitle,
+} from './testService';
 import { attendanceService } from './attendanceService';
 import { taskService } from './taskService';
 import { integrationService } from './integrationService';
-import { TestItem } from '../types';
+import { TEXTBOOK_KNOWLEDGE_BASE } from '../data/textbookContent';
+import { URDU_GRAMMAR_ITEMS, ENGLISH_GRAMMAR_ITEMS } from '../data/grammarData';
 
 export interface AIChatAction {
   id: string;
@@ -31,6 +40,7 @@ export interface AIChatMessage {
   codeSnippet?: string;
   actions?: AIChatAction[];
   actionExecuted?: string;
+  sourceLabel?: string;
   timestamp: string;
   isStreaming?: boolean;
 }
@@ -41,430 +51,398 @@ export interface AIProviderConfig {
   model: string;
 }
 
-const STORAGE_KEY_AI_CONFIG = 'gsa_ai_config_v3';
+const STORAGE_KEY_AI_CONFIG = 'gsa_ai_config_v4';
 
-// Comprehensive 1st Year Intermediate FA-IT Subject Knowledge Base
-const ACADEMIC_KNOWLEDGE: {
+interface KnowledgeEntry {
   keywords: string[];
+  subject: string;
   title: string;
   english: string;
   romanUrdu: string;
   urdu?: string;
-}[] = [
+  mcqs?: string;
+}
+
+// Curated Core 1st Year FA-IT Knowledge Base (Complements live TEXTBOOK_KNOWLEDGE_BASE & Grammar Hub)
+const ACADEMIC_KNOWLEDGE: KnowledgeEntry[] = [
   // --- COMPUTER SCIENCE ---
   {
     keywords: ['bus topology', 'bus network', 'backbone cable', 'terminator', 'terminators'],
-    title: 'Bus Topology (Computer Science 11 - Unit 2)',
-    english: `**Bus Topology** connects all computers and devices to a single central cable known as the **Backbone** or **Trunk** cable.
+    subject: 'Computer Science 11',
+    title: 'Bus Topology (Unit 2: Information Networks)',
+    english: `**Bus Topology** connects every computer and peripheral node to a single shared communication line called the **Backbone** or **Trunk** cable.
 
-• **Working**: Data sent by a device travels along the backbone in both directions. All devices receive the signal, but only the machine whose MAC/IP address matches processes it.
-• **Terminators**: 50-ohm terminators are fixed at both cable ends to absorb signals and prevent reflection/bounce.
-• **Advantages**:
-  1. Low cabling cost and easy setup.
-  2. Best suited for small networks.
-• **Disadvantages**:
-  1. If the central cable breaks, the entire network shuts down.
-  2. Difficult to troubleshoot individual node faults.`,
-    romanUrdu: `**Bus Topology** mein tamam computers ek hi central cable (Backbone) se connect hotay hain.
+• **Working**: A transmitting station sends signals along the backbone in both directions. Every node inspects the destination MAC address, and only the matching machine accepts the frame.
+• **Terminators**: 50-ohm terminators are attached at both ends of the trunk cable to absorb stray electrical signals and prevent signal bounce (reflection).
+• **Advantages**: Low cable cost, easy installation for small labs.
+• **Disadvantages**: Single point of failure (a backbone break stops the entire network), difficult fault isolation, and collisions under heavy traffic.`,
+    romanUrdu: `**Bus Topology** mein tamam computers ek hi central cable (**Backbone**) se connect hotay hain.
 
-• **Kaam karne ka tareeqa**: Data central cable par dono taraf travel karta hai. Har computer signal check karta hai magar accept sirf wahi karta hai jiska address match ho.
-• **Terminators**: Cable ke dono saron par terminators lagaye jaate hain taake signal wapis bounce na ho.
-• **Fawaid**: Cable ka kharcha kam hota hai aur setup aasan hai.
-• **Nuqsaan**: Agar main backbone cable toot jaye to poora network band ho jata hai.`,
-    urdu: `**بس ٹوپولوجی** میں تمام کمپیوٹرز ایک ہی مرکزی کیبل (بیک بون) کے ذریعے جڑے ہوتے ہیں۔
-• مرکزی کیبل کے دونوں سروں پر ٹرمینیٹرز لگے ہوتے ہیں تاکہ سگنل واپس نہ ٹکرائے۔
-• اگر مرکزی کیبل خراب ہو جائے تو پورا نیٹ ورک بند ہو جاتا ہے۔`
+• **Kaam karne ka tareeqa**: Data central cable par dono simton mein safar karta hai. Har computer address check karta hai magar accept sirf matlooba computer karta hai.
+• **Terminators**: Backbone cable ke dono saron par 50-ohm terminators lagaye jaate hain taake signal wapis bounce na ho.
+• **Fawaid**: Cable ka kharcha kam aur setup asaan hota hai.
+• **Nuqsanat**: Agar main central wire toot jaye to poora network band ho jata hai aur fault dhoondhna mushkil hota hai.`,
+    urdu: `**بس ٹوپولوجی** میں تمام کمپیوٹرز ایک ہی مرکزی کیبل (بیک بون) کے ذریعے جڑے ہوتے ہیں۔ مرکزی کیبل کے دونوں سروں پر ٹرمینیٹرز لگے ہوتے ہیں تاکہ سگنل واپس نہ ٹکرائے۔`,
+    mcqs: `1. Device used at both ends of Bus Topology cable? → **Terminator**
+2. Main central wire in Bus Topology is called? → **Backbone / Trunk Cable**`,
   },
   {
-    keywords: ['star topology', 'star network', 'central switch', 'hub'],
-    title: 'Star Topology (Computer Science 11 - Unit 2)',
-    english: `**Star Topology** connects every computer directly to a central connecting device (a **Network Switch** or **Hub**) via dedicated point-to-point cables.
+    keywords: ['star topology', 'star network', 'central switch', 'switch vs hub'],
+    subject: 'Computer Science 11',
+    title: 'Star Topology (Unit 2: Information Networks)',
+    english: `**Star Topology** connects each computer through its own dedicated point-to-point cable to a central connecting device (**Switch** or **Hub**).
 
-• **Working**: All communication passes through the central device, which routes data packets to the intended recipient.
-• **Fault Isolation**: If any single workstation or cable fails, only that device is disconnected; the rest of the network operates normally.
-• **Advantages**: Easy to install, expand, and isolate faults.
-• **Disadvantages**: Requires more cable than bus topology; if the central switch fails, the whole network goes down.`,
-    romanUrdu: `**Star Topology** modern computer labs mein sab se zyada use hoti hai.
+• **Working**: All data packets travel from the sender node to the central switch, which forwards the frame strictly to the destination port.
+• **Advantages**: Easy fault isolation (one broken wire only disconnects one PC), easy expansion, and high performance when using a Switch.
+• **Disadvantages**: Requires more cabling than Bus Topology; if the central switch fails, the whole network stops.`,
+    romanUrdu: `**Star Topology** aaj kal ke computer labs mein sab se zyada use hoti hai.
 
-• **Working**: Har computer alag cable ke zariye ek central device (Switch ya Hub) se jurra hota hai.
-• **Faida**: Agar kisi ek computer ki wire toot jaye to baqi network bilkul theek chalta rehta hai.
-• **Nuqsaan**: Cable zyada lagti hai aur agar central switch kharab ho jaye to saara network band ho jata hai.`,
-    urdu: `**اسٹار ٹوپولوجی** میں تمام کمپیوٹرز ایک مرکزی سوئچ یا ہب سے الگ الگ کیبل کے ذریعے جڑے ہوتے ہیں۔
-• کسی ایک کمپیوٹر کی تار کٹ جانے سے باقی نیٹ ورک پر کوئی اثر نہیں پڑتا۔`
+• **Working**: Har computer apni alag wire se central device (**Switch** ya **Hub**) se jurra hota hai.
+• **Fawaid**: Agar kisi ek computer ki cable kharab ho jaye to baqi poora network chalta rehta hai; naya computer add karna asaan hai.
+• **Nuqsanat**: Cable zyada lagti hai aur agar central Switch kharab ho jaye to poora network band ho jata hai.`,
+    urdu: `**اسٹار ٹوپولوجی** میں تمام کمپیوٹرز ایک مرکزی سوئچ یا ہب سے الگ کیبل کے ذریعے جڑے ہوتے ہیں۔ کسی ایک تار کے کٹنے سے باقی نیٹ ورک متاثر نہیں ہوتا۔`,
   },
   {
     keywords: ['ring topology', 'ring network', 'token passing'],
-    title: 'Ring Topology & Token Passing',
-    english: `**Ring Topology** connects each device to exactly two adjacent devices, forming an unbroken closed circle.
+    subject: 'Computer Science 11',
+    title: 'Ring Topology & Token Passing (Unit 2)',
+    english: `**Ring Topology** connects each device to exactly two neighboring nodes, forming a closed circular loop.
 
-• **Token Passing**: Devices transmit data only when they acquire a circulating 3-byte frame called a **Token**.
-• **Unidirectional Flow**: Data moves in one continuous direction (clockwise or counter-clockwise). Each node regenerates the signal.
-• **Disadvantage**: If any single computer or cable link breaks, the entire ring is disrupted (unless a Dual Ring is used).`,
-    romanUrdu: `**Ring Topology** mein har computer aglay aur pichlay do computers se jurr kar ek circular ring banata hai.
-Data Token Passing ke zariye ek hi simt mein travel karta hai. Agar ek computer bhi band ho jaye to poori ring toot jati hai.`,
-    urdu: `**رنگ ٹوپولوجی** میں ہر کمپیوٹر دو ہمسایہ کمپیوٹرز کے ساتھ مل کر ایک دائرہ بناتا ہے اور ٹوکن پاسنگ کے ذریعے ڈیٹا ایک سمت میں سفر کرتا ہے۔`
+• **Token Passing**: A special 3-byte frame called a **Token** circulates around the ring. Only the node holding the token can transmit data, eliminating collisions.
+• **Flow**: Unidirectional signal flow; each station acts as a repeater regenerating the signal.
+• **Disadvantage**: Failure of a single node or cable breaks the ring (solved by Dual-Ring / FDDI).`,
+    romanUrdu: `**Ring Topology** mein har computer apne aglay aur pichlay do computers se jurr kar ek band daayra (ring) banata hai.
+• **Token Passing**: Ek 3-byte signal (Token) ring mein ghoomta rehta hai. Sirf wahi computer data bhej sakta hai jiske paas Token ho.
+• **Nuqsaan**: Ek bhi wire ya computer band hone se poora ring ruk jata hai.`,
   },
   {
     keywords: ['mesh topology', 'full mesh'],
-    title: 'Mesh Topology (Fault Tolerance & Redundancy)',
-    english: `**Mesh Topology** connects every device to every other device via dedicated point-to-point links.
-
-• **Formula**: For $n$ devices, the network requires $\frac{n(n-1)}{2}$ physical links.
-• **Advantages**: Maximum reliability, dedicated non-shared channels, zero traffic congestion, and high privacy.
-• **Disadvantages**: Very high cabling cost and complex hardware configuration.`,
-    romanUrdu: `**Mesh Topology** mein har computer doosre har computer se dedicated direct wire se connect hota hai.
-• Yeh sab se zyada reliable aur safe hai magar sab se mehangi aur complex topology hai. Formula: $n(n-1)/2$ wires darkar hoti hain.`,
+    subject: 'Computer Science 11',
+    title: 'Mesh Topology (Unit 2)',
+    english: `**Mesh Topology** provides dedicated point-to-point links between every pair of devices.
+• **Link Formula**: For $n$ nodes, required physical cables = $n(n - 1) / 2$.
+• **Pros**: Maximum fault tolerance, dedicated bandwidth, high security.
+• **Cons**: Extremely expensive cabling and complex installation.`,
+    romanUrdu: `**Mesh Topology** mein har computer doosre har computer se direct cable se jurra hota hai.
+• **Formula**: $n(n - 1) / 2$ cables zaroori hoti hain.
+• Sab se zyada mehfooz aur reliable hai magar sab se mehangi topology hai.`,
   },
   {
-    keywords: ['cpu', 'processor', 'central processing unit', 'alu', 'cu', 'control unit', 'registers'],
-    title: 'CPU Architecture (ALU, CU, Registers & Cache)',
-    english: `The **CPU (Central Processing Unit)** executes instructions using the **Fetch-Decode-Execute** cycle:
+    keywords: ['cpu', 'processor', 'central processing unit', 'alu', 'cu', 'control unit', 'registers', 'fetch decode execute'],
+    subject: 'Computer Science 11',
+    title: 'CPU Architecture (ALU, Control Unit, Registers)',
+    english: `The **CPU (Central Processing Unit)** executes program instructions via the **Fetch → Decode → Execute → Store** machine cycle:
 
 1. **ALU (Arithmetic Logic Unit)**:
-   - *Arithmetic Section*: Performs +, -, *, / calculations.
-   - *Logic Section*: Evaluates conditions (=, <, >, AND, OR, NOT).
-2. **Control Unit (CU)**: The supervisor of the CPU. Fetches instructions from RAM, decodes opcodes, and issues timing signals to components.
-3. **Registers**: Ultra-high-speed temporary storage cells on the CPU die (PC, IR, MAR, MBR, Accumulator).
-4. **Cache Memory**: High-speed SRAM (L1, L2, L3) bridging the speed gap between CPU and RAM.`,
-    romanUrdu: `**CPU (Central Processing Unit)** computer ka dimagh hai jo tamam hidayat ko fetch, decode aur execute karta hai:
+   - *Arithmetic Unit*: Performs addition (+), subtraction (-), multiplication (*), and division (/).
+   - *Logic Unit*: Evaluates relational & logical conditions (<, >, =, AND, OR, NOT).
+2. **Control Unit (CU)**: Directs all CPU operations, fetches instructions from RAM, decodes opcodes, and sends timing signals over the Control Bus.
+3. **Registers**: Ultra-fast tiny storage inside the CPU (PC, IR, MAR, MBR, Accumulator).`,
+    romanUrdu: `**CPU (Central Processing Unit)** computer ka dimagh hai jo **Fetch → Decode → Execute** cycle par kaam karta hai:
 
 1. **ALU (Arithmetic Logic Unit)**: Hisaabi (+, -, *, /) aur mantiqi (<, >, AND, OR) faislay karta hai.
-2. **Control Unit (CU)**: Computer ka supervisor hai jo RAM se instructions lata hai aur hardware ko manage karta hai.
-3. **Registers**: Processor ke andar mojood fast temporary memory cells hain (jaise PC, IR, Accumulator).
-4. **Cache**: Fast memory jo CPU aur RAM ke darmiyan speed match karne ke liye use hoti hai.`,
-    urdu: `**سی پی یو (CPU)** کمپیوٹر کا دماغ ہے جس کے اہم حصے یہ ہیں:
-• **اے ایل یو (ALU)**: حسابی اور منطقی آپریشنز انجام دیتا ہے۔
-• **کنٹرول یونٹ (CU)**: کمپیوٹر کے تمام حصوں کی نگرانی کرتا ہے۔
-• **رجسٹرز**: پروسیسر کے اندر تیز ترین عارضی میموری۔`
+2. **Control Unit (CU)**: Computer ka supervisor hai jo RAM se hidayat lata hai, decode karta hai aur tamam hardware ko control karta hai.
+3. **Registers**: CPU ke andar tez-tareen chhoti memory cells hoti hain (jaise Program Counter, Instruction Register, Accumulator).`,
+    urdu: `**سی پی یو (CPU)** کمپیوٹر کا دماغ ہے جس کے تین اہم حصے ہیں: اے ایل یو (حسابی و منطقی کام)، کنٹرول یونٹ (نگرانی)، اور رجسٹرز (عارضی تیز میموری)۔`,
   },
   {
-    keywords: ['ram', 'rom', 'difference between ram and rom', 'volatile memory', 'dram', 'sram'],
-    title: 'RAM vs ROM Comparison (BISE Exam Standard)',
+    keywords: ['ram', 'rom', 'difference between ram and rom', 'volatile', 'dram', 'sram', 'eprom', 'primary memory'],
+    subject: 'Computer Science 11',
+    title: 'RAM vs ROM Comparison (BISE Exam 4-Mark Standard)',
     english: `| Feature | RAM (Random Access Memory) | ROM (Read-Only Memory) |
 |---|---|---|
-| **Volatility** | Volatile (data lost when power is off) | Non-volatile (data stays permanently) |
-| **Operations** | Read and Write | Read-Only during normal operation |
-| **Contents** | Active OS processes & open programs | Startup firmware (BIOS / UEFI) |
-| **Speed** | Nanosecond high speed | Slower than RAM |
-| **Types** | DRAM, SRAM | PROM, EPROM, EEPROM |`,
-    romanUrdu: `• **RAM (Random Access Memory)**: Arzi (volatile) memory hai. Bijli band hote hi iska data saaf ho jata hai. Is par read aur write dono hota hai.
-• **ROM (Read Only Memory)**: Mustaqil (non-volatile) memory hai. Ismein BIOS program hota hai jo computer ko start karta hai aur bijli band hone par bhi mehfooz rehta hai.`,
+| **Volatility** | Volatile (erased when power turns off) | Non-volatile (retains data permanently) |
+| **Access** | Read & Write | Read-Only during normal operation |
+| **Role** | Holds running OS, apps, and active data | Holds startup firmware (BIOS / POST) |
+| **Types** | DRAM (needs refresh), SRAM (Cache) | PROM, EPROM, EEPROM |`,
+    romanUrdu: `• **RAM (Random Access Memory)**: Arzi (Volatile) memory hai — bijli band hote hi data mit jata hai. Is par read aur write dono hota hai (Types: DRAM, SRAM).
+• **ROM (Read-Only Memory)**: Mustaqil (Non-volatile) memory hai — bijli jane ke baad bhi data mehfooz rehta hai. Ismein computer start karne wala **BIOS** program hota hai (Types: PROM, EPROM, EEPROM).`,
   },
   {
-    keywords: ['system bus', 'bus', 'data bus', 'address bus', 'control bus'],
-    title: 'System Bus: Data Bus, Address Bus & Control Bus',
-    english: `A **System Bus** is an electronic pathway connecting the CPU to memory and peripheral devices:
-
-1. **Data Bus**: Bi-directional lines carrying actual data between CPU, memory, and I/O devices (8, 16, 32, 64-bit width).
-2. **Address Bus**: Unidirectional lines carrying physical memory addresses that the CPU wants to read from or write to.
-3. **Control Bus**: Transmits control and timing signals (Read, Write, Interrupt, Bus Request).`,
-    romanUrdu: `**System Bus** wires ka wo group hai jo CPU ko RAM aur doosri devices se connect karta hai:
-1. **Data Bus**: Data ko CPU aur memory ke darmiyan lata aur le jata hai (dono simt / bidirectional).
-2. **Address Bus**: Sirf memory ka address le kar jata hai (ek simt / unidirectional).
-3. **Control Bus**: Control signals (jaise Memory Read, Memory Write) pohanchata hai.`,
+    keywords: ['system bus', 'data bus', 'address bus', 'control bus', 'buses'],
+    subject: 'Computer Science 11',
+    title: 'System Buses: Data, Address & Control Bus',
+    english: `A **System Bus** is a group of parallel electronic lines connecting CPU, RAM, and I/O devices:
+1. **Data Bus**: Bi-directional; transfers actual data between CPU and memory (width: 8, 16, 32, or 64 bits).
+2. **Address Bus**: Unidirectional; carries the memory address of the data the CPU wants to read/write (determines max addressable RAM: $2^n$).
+3. **Control Bus**: Carries command/timing signals (Memory Read, Memory Write, Interrupt, Clock).`,
+    romanUrdu: `**System Bus** wires ka wo set hai jo CPU ko RAM aur I/O devices se jorta hai:
+1. **Data Bus**: Asal data ko CPU aur RAM ke darmiyan dono taraf le jata hai (Bi-directional).
+2. **Address Bus**: Sirf memory address le kar jata hai (Unidirectional).
+3. **Control Bus**: Read, Write aur Timing signals pohanchata hai.`,
   },
   {
     keywords: ['osi model', 'osi layers', '7 layers', 'open systems interconnection'],
+    subject: 'Computer Science 11',
     title: 'OSI 7-Layer Reference Model',
-    english: `The **OSI Model** standardizes network communication across 7 layers:
-7. **Application**: HTTP, HTTPS, FTP, SMTP (user interface).
-6. **Presentation**: Formatting, Compression, Encryption (SSL, JPEG).
-5. **Session**: Manages connection sessions (RPC, NetBIOS).
-4. **Transport**: End-to-end transport, segmenting, TCP/UDP.
-3. **Network**: IP addressing and packet routing across routers.
-2. **Data Link**: MAC addressing, frame transmission, switches.
-1. **Physical**: Raw bit stream over physical cables and signals.
-
-*Mnemonic*: **A**ll **P**eople **S**eem **T**o **N**eed **D**ata **P**rocessing (7 to 1).`,
-    romanUrdu: `OSI model networking ke 7 darjaat (layers) par mushtamil hai:
-7. Application Layer (HTTP, Email)
-6. Presentation Layer (Encryption, Compression)
-5. Session Layer (Dialogue coordination)
-4. Transport Layer (TCP, UDP packets)
-3. Network Layer (IP Address aur Router)
-2. Data Link Layer (MAC Address aur Switch)
-1. Physical Layer (Cables aur Electronic signals)`,
+    english: `The **OSI (Open Systems Interconnection)** model standardizes networking into 7 layers:
+7. **Application**: User interface & network services (HTTP, HTTPS, FTP, SMTP)
+6. **Presentation**: Data translation, compression, encryption (SSL/TLS, JPEG)
+5. **Session**: Establishes, manages, and terminates sessions
+4. **Transport**: End-to-end reliable delivery & segmentation (TCP, UDP)
+3. **Network**: Logical IP addressing & packet routing (Routers)
+2. **Data Link**: MAC addressing, framing, error detection (Switches)
+1. **Physical**: Raw electrical/optical bit stream over cables`,
+    romanUrdu: `**OSI Model** networking ke 7 darjaat par mushtamil hai:
+7. Application (HTTP, Email)
+6. Presentation (Encryption, Compression)
+5. Session (Connection management)
+4. Transport (TCP/UDP segmentation)
+3. Network (IP Addressing aur Router)
+2. Data Link (MAC Address aur Switch)
+1. Physical (Cables aur Electronic signals)`,
   },
   {
-    keywords: ['lan', 'man', 'wan', 'local area network', 'wide area network'],
-    title: 'Network Scales: LAN, MAN, WAN',
-    english: `• **LAN (Local Area Network)**: Spans a single room, lab, or building. High data rate (up to 10 Gbps), low latency, private ownership.
-• **MAN (Metropolitan Area Network)**: Spans an entire city or large campus (e.g., Cable TV network, city ISP).
-• **WAN (Wide Area Network)**: Spans multiple countries or continents. The Internet is the largest WAN.`,
-    romanUrdu: `• **LAN**: Ek kamray ya building ka network (maslan College Computer Lab).
-• **MAN**: Poore shehar ka network (maslan Shehar ka Cable TV network).
-• **WAN**: Poori dunya par phaila network (sab se bari misaal Internet hai).`,
+    keywords: ['lan', 'man', 'wan', 'local area network', 'wide area network', 'metropolitan'],
+    subject: 'Computer Science 11',
+    title: 'Network Types: LAN, MAN & WAN',
+    english: `• **LAN (Local Area Network)**: Covers a room, lab, or single building. High speed (1–10 Gbps), low error rate, private ownership.
+• **MAN (Metropolitan Area Network)**: Covers an entire city or large campus (e.g., city Cable TV or metro fiber).
+• **WAN (Wide Area Network)**: Spans countries/continents using public telecom lines and satellites. The **Internet** is the largest WAN.`,
+    romanUrdu: `• **LAN**: Ek building ya computer lab tak mehdood tez network.
+• **MAN**: Poore shehar ka network (jaise Cable TV ya city ISP).
+• **WAN**: Mulkon aur bar-e-azamon tak phaila network (sab se bari misaal **Internet** hai).`,
   },
   {
-    keywords: ['switch', 'router', 'hub', 'network devices', 'bridge', 'gateway', 'repeater'],
-    title: 'Network Devices: Switch, Router, Hub & Bridge',
-    english: `• **Hub**: Layer 1 physical device. Broadcasts all data to every port (causes collisions).
-• **Switch**: Layer 2 intelligent device. Inspects MAC addresses and forwards frames only to the target device.
-• **Router**: Layer 3 device. Routes data packets between different networks using IP addresses.
-• **Repeater**: Amplifies and regenerates weakened signals over long cable lengths.`,
-    romanUrdu: `• **Hub**: Na-samajh (dumb) device jo data sab computers ko bhejti hai.
-• **Switch**: Intelligent device jo MAC address dekh kar sirf matlooba computer ko data bhejti hai.
-• **Router**: Mukhtalif networks ko aapas mein jorta hai aur best rasta talash karta hai.
-• **Repeater**: Lambay faaslay par kamzor hone wale signal ko mazboot karta hai.`,
+    keywords: ['switch', 'router', 'hub', 'bridge', 'gateway', 'repeater', 'modem', 'nic'],
+    subject: 'Computer Science 11',
+    title: 'Networking Devices & Hardware',
+    english: `• **NIC (Network Interface Card)**: Hardware adapter connecting a PC to a network via a unique MAC address.
+• **Hub**: Layer-1 dumb device; broadcasts incoming packets to all ports.
+• **Switch**: Layer-2 smart device; reads MAC addresses and sends frames only to the target port.
+• **Router**: Layer-3 device; connects different networks and finds optimal paths using IP addresses.
+• **Gateway**: Connects two networks using completely different protocols.
+• **Modem**: Modulates digital signals to analog for transmission and demodulates back to digital.`,
+    romanUrdu: `• **Hub**: Data har port par broadcast karta hai (collisions zyada hoti hain).
+• **Switch**: Smart device hai — MAC address dekh kar sirf sahi computer ko data bhejta hai.
+• **Router**: Mukhtalif networks ko jorta hai aur IP address se behtareen rasta chunta hai.
+• **Modem**: Digital signal ko analog aur analog ko digital mein badalta hai (Modulator-Demodulator).`,
   },
   {
-    keywords: ['binary', 'binary numbers', 'number systems', 'decimal to binary', 'hexadecimal', 'octal'],
-    title: 'Number Systems: Binary, Decimal, Octal & Hexadecimal',
-    english: `• **Binary (Base 2)**: Digits 0 and 1. Machine language of computing.
-• **Decimal (Base 10)**: Digits 0-9. Standard human counting.
-• **Octal (Base 8)**: Digits 0-7.
-• **Hexadecimal (Base 16)**: Digits 0-9 and letters A-F (A=10, B=11, C=12, D=13, E=14, F=15).
-• **Conversion**: Divide decimal numbers repeatedly by target base (2, 8, 16) and record remainders from bottom to top.`,
-    romanUrdu: `• **Binary (Base 2)**: Sirf 0 aur 1 (computer ki zaban).
-• **Decimal (Base 10)**: 0 se 9 tak aam ginti.
-• **Hexadecimal (Base 16)**: 0 se 9 aur A se F tak (memory addresses ke liye).
-• **Conversion**: Decimal number ko 2 par divide karte jayein aur remainders neechay se ooper likhein.`,
+    keywords: ['software', 'system software', 'application software', 'operating system', 'os', 'compiler', 'interpreter', 'translator'],
+    subject: 'Computer Science 11',
+    title: 'Software Types & Language Translators',
+    english: `• **System Software**: Controls hardware and runs the platform (Operating Systems like Windows/Linux, Device Drivers, Utility Programs, Language Translators).
+• **Application Software**: Solves user tasks (MS Word, Excel, Web Browsers, Accounting apps).
+• **Translators**:
+  - *Compiler*: Translates the entire high-level program into machine code at once (fast execution).
+  - *Interpreter*: Translates and executes line-by-line (easier debugging, e.g. Python).
+  - *Assembler*: Converts Assembly language into machine code.`,
+    romanUrdu: `• **System Software**: Hardware ko control karta hai (maslan Windows, Linux, Drivers).
+• **Application Software**: User ke kaam ke liye (maslan MS Word, Excel, Chrome).
+• **Compiler**: Poore program ko ek saath machine code mein badalta hai.
+• **Interpreter**: Program ko line-by-line parh kar run karta hai (jaise Python).`,
   },
   {
-    keywords: ['virus', 'malware', 'trojan horse', 'worm', 'ransomware', 'antivirus'],
-    title: 'Computer Security Threats & Malicious Software',
-    english: `• **Computer Virus**: Malicious program that replicates by attaching to executable files.
-• **Worm**: Standalone self-replicating malware that spreads across networks without host files.
-• **Trojan Horse**: Malware disguised as useful software that opens backdoor access for hackers.
-• **Ransomware**: Encrypts victim data and demands payment for the decryption key.
-• **Defenses**: Real-time antivirus scanners, active firewalls, and regular offline data backups.`,
-    romanUrdu: `• **Virus**: Files ke sath jurr kar nuksan pohanchane wala program.
-• **Worm**: Khud ba khud network par phail kar system ko slow karne wala program.
-• **Trojan Horse**: Faidamand ban kar system mein dakhil hota hai aur backdoor kholta hai.
-• **Ransomware**: Files ko lock kar ke paise mangta hai.
-• **Hifazat**: Antivirus install rakhein aur data ka backup rakhein.`,
+    keywords: ['python', 'algorithm', 'flowchart', 'loop', 'variable', 'if else', 'programming'],
+    subject: 'Computer Science 11',
+    title: 'Problem Solving, Flowcharts & Python Basics',
+    english: `• **Algorithm**: Step-by-step finite procedure to solve a problem in plain structured English.
+• **Flowchart Symbols**: Oval (Start/Stop), Parallelogram (Input/Output), Rectangle (Process), Diamond (Decision/Condition), Arrows (Flow).
+• **Python Fundamentals**: Dynamic typing (\`x = 10\`), \`input()\` / \`print()\`, conditional branching (\`if / elif / else\`), and loops (\`for\`, \`while\`).`,
+    romanUrdu: `• **Algorithm**: Kisi maslay ko hal karne ke tarteeb-war marahil.
+• **Flowchart**: Algorithm ki tasweeri shakal — Oval (Start/End), Rectangle (Process), Diamond (Faisla/Condition), Parallelogram (Input/Output).
+• **Python**: Aasaan programming language jismein \`print()\`, \`input()\`, \`if/else\` aur \`for/while\` loops use hotay hain.`,
   },
   {
-    keywords: ['operating system', 'os', 'multitasking', 'scheduling', 'fcfs', 'round robin'],
-    title: 'Operating System Functions & CPU Scheduling',
-    english: `An **Operating System (OS)** manages computer hardware and system resources:
-
-• **Core Functions**:
-  1. *Processor Management*: Allocates CPU time to processes (Round Robin, FCFS).
-  2. *Memory Management*: Tracks RAM allocation and virtual memory paging.
-  3. *File Management*: Organizes files in hierarchical directories (NTFS, FAT32).
-  4. *Device Management*: Coordinates peripheral devices via device drivers.
-  5. *Security*: User authentication and permissions.`,
-    romanUrdu: `**Operating System (OS)** wo software hai jo computer hardware aur user ke darmiyan rabta banata hai (maslan Windows 11, Linux).
-Iske bunyadi kaam: Processor scheduling, RAM memory management, files organization, aur virus/security protection.`,
+    keywords: ['virus', 'malware', 'trojan', 'worm', 'ransomware', 'antivirus', 'cyber security', 'firewall'],
+    subject: 'Computer Science 11',
+    title: 'Computer Security, Malware & Defenses',
+    english: `• **Virus**: Attaches to host files (.exe) and spreads when executed.
+• **Worm**: Self-replicates across networks without needing a host file.
+• **Trojan Horse**: Disguises as useful software to open unauthorized backdoor access.
+• **Defenses**: Updated Antivirus, Firewall packet filtering, strong authentication, and offline backups.`,
+    romanUrdu: `• **Virus**: Files ke sath lag kar system ko nuksan pohanchata hai.
+• **Worm**: Bina kisi file ke khud ba khud network par phailta hai.
+• **Trojan Horse**: Mufeed software ban kar chhupa hua backdoor kholta hai.
+• **Hifazat**: Antivirus, Firewall aur regular backup istemal karein.`,
+  },
+  {
+    keywords: ['binary', 'hexadecimal', 'octal', 'decimal', 'number system', 'bit', 'byte'],
+    subject: 'Computer Science 11',
+    title: 'Number Systems & Data Units',
+    english: `• **Binary (Base 2)**: Digits 0, 1.
+• **Octal (Base 8)**: Digits 0–7.
+• **Decimal (Base 10)**: Digits 0–9.
+• **Hexadecimal (Base 16)**: 0–9 and A–F (A=10 … F=15).
+• **Units**: 1 Nibble = 4 bits, 1 Byte = 8 bits, 1 KB = 1024 Bytes, 1 MB = 1024 KB.`,
+    romanUrdu: `• **Binary (Base 2)**: Sirf 0 aur 1.
+• **Decimal (Base 10)**: 0 se 9.
+• **Hexadecimal (Base 16)**: 0 se 9 aur A se F.
+• **Units**: 1 Byte = 8 Bits, 1 KB = 1024 Bytes.`,
   },
 
   // --- ENGLISH 11 ---
   {
     keywords: ['button button', 'richard matheson', 'norma', 'arthur', 'mr steward'],
-    title: 'English 11 Story 1: "Button, Button" by Richard Matheson',
-    english: `• **Author**: Richard Matheson.
-• **Main Characters**: Norma Lewis (materialistic wife), Arthur Lewis (principled husband), Mr. Steward (agent).
-• **Plot Summary**: Mr. Steward delivers a box with a button. If pressed, someone they don't know will die, and they will receive $50,000. Arthur firmly opposes it on moral grounds. Norma rationalizes the act, pushes the button, and Arthur dies in a train accident, yielding a $50,000 life insurance policy.
-• **Moral**: Greed leads to catastrophe; selfishness blinds people to human values.`,
-    romanUrdu: `• **Story**: "Button, Button" by Richard Matheson.
-• **Kirdar**: Norma (lalachi biwi), Arthur (usool pasand shohar), Mr. Steward.
-• **Khulasa**: Steward $50,000 ka lalach de kar button dabane ki peshkash karta hai. Arthur mana karta hai magar Norma lalach mein button daba deti hai. Nateeja yeh nikalta hai ke Arthur train hadsay mein mara jata hai aur insurance ke $50,000 milte hain.
-• **Sabaq**: Lalach buri bala hai.`,
+    subject: 'English 11',
+    title: 'Story 1: "Button, Button" (Richard Matheson)',
+    english: `• **Characters**: Norma Lewis (ambitious, materialistic), Arthur Lewis (honest, moral), Mr. Steward (agent).
+• **Theme**: Unchecked greed destroys human empathy and leads to tragedy.
+• **Key Moral**: Norma presses the button thinking of $50,000, and Arthur dies in a subway accident yielding his exact $50,000 life insurance payout.`,
+    romanUrdu: `• **Kirdar**: Norma (lalachi biwi), Arthur (imandar shohar), Mr. Steward.
+• **Khulasa**: $50,000 ke lalach mein Norma button daba deti hai aur uska apna shohar Arthur subway hadsay mein mar jata hai — insurance ke $50,000 milte hain.`,
   },
   {
     keywords: ['clearing in the sky', 'jesse stuart', 'jess', 'old man'],
-    title: 'English 11 Story 2: "Clearing in the Sky" by Jesse Stuart',
-    english: `• **Author**: Jesse Stuart.
-• **Main Characters**: Jess (narrator) and his 70-year-old father.
-• **Plot Summary**: Despite heart doctors giving him only a few days to live, the father clears a steep mountain patch with his own hands to plant tomatoes, corn, and potatoes. He climbs multiple paths to test his strength.
-• **Theme**: Indomitable human willpower, hard work, and deep love for nature triumphing over physical frailty.`,
-    romanUrdu: `• **Story**: "Clearing in the Sky" by Jesse Stuart.
-• **Khulasa**: Jess ka 70 saala beemar baap jise doctors ne aaram ka mashwara diya tha, pahaar ki choti par ja kar zameen saaf karta hai aur faslein ugata hai.
-• **Sabaq**: Himmat, mehnat aur pukhta irada mout aur beemari ko bhi maat de deta hai.`,
+    subject: 'English 11',
+    title: 'Story 2: "Clearing in the Sky" (Jesse Stuart)',
+    english: `• **Characters**: Jess and his 70-year-old father.
+• **Plot**: Diagnosed with severe heart trouble, the father climbs the mountain and clears fertile virgin soil to plant yams, corn, and tomatoes.
+• **Theme**: Iron willpower, passion for hard work, and deep bond with the land conquer physical weakness.`,
+    romanUrdu: `• **Khulasa**: Doctors ke mana karne ke bawajood Jess ka 70 saala baap pahaar par zameen saaf kar ke fasal ugata hai.
+• **Paigham**: Pukhta irada aur mehnat beemari par bhi ghalib aa jati hai.`,
+  },
+  {
+    keywords: ['dark they were', 'golden-eyed', 'bradbury', 'harry bittering', 'mars'],
+    subject: 'English 11',
+    title: 'Story 3: "Dark They Were, and Golden-Eyed" (Ray Bradbury)',
+    english: `• **Characters**: Harry Bittering, Cora, Dan, Laura, David.
+• **Summary**: Stranded on Mars after atomic war on Earth, the Bittering family gradually transforms—growing taller, darker, and golden-eyed—forgetting Earth and becoming Martians.`,
+    romanUrdu: `• **Khulasa**: Zameen par atomic jang ke baad Bittering khandan Mars par phans jata hai aur ahista ahista mahaul ke asar se unki shakal aur aankhain (golden eyes) Mars walon jaisi ho jati hain.`,
+  },
+  {
+    keywords: ['piece of string', 'maupassant', 'hubert', 'hauchecorne', 'pocketbook'],
+    subject: 'English 11',
+    title: 'Story 5: "The Piece of String" (Guy de Maupassant)',
+    english: `• **Summary**: Mr. Hubert picks up a piece of string in the market, is falsely accused of stealing a lost pocketbook by his enemy Manana, and dies heartbroken trying to prove his innocence even after the wallet is returned.`,
+    romanUrdu: `• **Khulasa**: Hubert bazaar se rassi ka tukra uthata hai magar dushmani ki wajah se us par batwa chori karne ka jhoota ilzam lag jata hai. Batwa milne ke baad bhi log uska yaqeen nahi karte aur wo is gham mein mar jata hai.`,
   },
   {
     keywords: ['the rain', 'wh davies', 'w h davies', 'rain poem'],
-    title: 'English 11 Poem 1: "The Rain" by W. H. Davies',
-    english: `• **Poet**: W. H. Davies.
-• **Central Theme**: The poem portrays rain falling on leaves. The top thick leaves drink water first and pass the drops to poor lower leaves—a metaphor for social inequality where wealthy classes receive resources first.
-• **Hope**: The emergence of the sun spreading bright light over everything symbolizes universal equality and optimism.`,
-    romanUrdu: `• **Nazm**: "The Rain" by W. H. Davies.
-• **Theme**: Barish ke qatray ooper walay ameer paton par girtay hain jo neeche walay ghareeb paton ko qatra qatra dete hain (muashray ki ghurbat aur ameeri ka istara).
-• **Umeed**: Aakhir mein jab sooraj nikalta hai to har cheez barabar roshan ho jati hai jo insaf aur barabari ki alamat hai.`,
+    subject: 'English 11',
+    title: 'Poem 1: "The Rain" (W. H. Davies)',
+    english: `• **Theme**: Top rich leaves drink the rain and pass drops down to lower poor leaves (social inequality). When the sun shines brightly, it illuminates every drop equally (hope and justice).`,
+    romanUrdu: `• **Markazi Khayal**: Ooper walay ghane pattay ameer tabqe ki alamat hain jo pehle barish peete hain aur phir neeche ghareeb paton ko qatray dete hain. Sooraj nikalna insaf aur barabari ki umeed hai.`,
   },
   {
-    keywords: ['tenses', '12 tenses', 'english tenses', 'present indefinite', 'past indefinite', 'future'],
-    title: '12 English Tenses: Key Formulas & Rules',
-    english: `• **Present Simple**: Sub + V1 (+ s/es). (e.g., He studies computer science.)
-• **Present Continuous**: Sub + is/am/are + V1+ing. (e.g., They are taking the test.)
-• **Present Perfect**: Sub + has/have + V3. (e.g., She has completed Unit 1.)
-• **Past Simple**: Sub + V2. Negative: did not + V1. (e.g., We attempted the paper.)
-• **Past Continuous**: Sub + was/were + V1+ing.
-• **Future Simple**: Sub + will/shall + V1. (e.g., You will pass with distinction.)`,
-    romanUrdu: `• **Present Simple**: Sub + 1st form (+ s/es). (Pehchan: ta hai, ti hai, te hain).
-• **Past Simple**: Sub + 2nd form of verb. Negative: did not + 1st form.
-• **Future Simple**: Sub + will/shall + 1st form. (Pehchan: ga, gi, ge).
-• **Continuous**: Hamesha V1+ing lagta hai.
-• **Perfect**: Hamesha 3rd form (V3) lagti hai.`,
-  },
-  {
-    keywords: ['active passive', 'passive voice', 'voice change'],
-    title: 'Active & Passive Voice Conversion Rules',
-    english: `Key Rules for Passive Voice:
-1. Object of active sentence becomes the Subject.
-2. Always use the 3rd form of Verb (V3 / Past Participle).
-3. Insert auxiliary 'by' before the agent.
-4. Tense shift rules:
-   - Present Simple: is/am/are + V3
-   - Continuous: being + V3
-   - Perfect: been + V3
-   - Past Simple: was/were + V3`,
-    romanUrdu: `Passive Voice ke 4 bunyadi usool:
-1. Object ko shuroo mein Subject banayein.
-2. Hamesha Verb ki 3rd form (V3) lagayein.
-3. 'by' ka lafz istemal karein.
-4. Continuous sentences mein 'being' aur Perfect sentences mein 'been' ka izafa karein.`,
+    keywords: ['tenses', '12 tenses', 'active passive', 'passive voice', 'direct indirect', 'narration', 'pair of words'],
+    subject: 'English 11 Grammar',
+    title: 'English Grammar Formulas (Tenses, Voice & Narration)',
+    english: `• **12 Tenses Quick Rule**:
+  - *Simple*: V1 (+s/es) [Present] | V2 [Past] | will/shall + V1 [Future]
+  - *Continuous*: is/am/are [Pr] | was/were [Pa] | will be [Fu] + **V1-ing**
+  - *Perfect*: has/have [Pr] | had [Pa] | will have [Fu] + **V3**
+• **Passive Voice**: Object → Subject + helping verb + **V3** + by + Agent.
+• **Direct → Indirect**: Present shifts to Past; Past Simple shifts to Past Perfect (had + V3); \`today → that day\`, \`tomorrow → the next day\`.`,
+    romanUrdu: `• **Tenses Formula**: Continuous mein hamesha **V1+ing** aur Perfect mein hamesha **V3** lagta hai.
+• **Passive Voice**: Object shuroo mein aata hai + Helping Verb + **3rd Form (V3)** + by.
+• **Direct/Indirect**: Present tenses Past mein badal jaate hain aur \`now → then\`, \`tomorrow → the next day\` ho jata hai.`,
   },
 
   // --- URDU 11 ---
   {
-    keywords: ['uswa', 'uswa-e-hasna', 'shibli nomani', 'sabaq 1'],
-    title: 'Urdu 11 Sabaq 1: "Uswa-e-Hasna" by Maulana Shibli Nomani',
-    english: `• **Author**: Allama Shibli Nomani (Seerat-un-Nabi).
-• **Theme**: The blessed life of Prophet Muhammad ﷺ is the only complete, universal, and eternal role model for all mankind across every station in life (kings, subjects, merchants, teachers, commanders).
-• **Board Exam Points**: Hawala-e-Matan mein sabaq ka unwan aur musannif ka naam 2 marks ka hota hai; Tashreeh 10 marks ki hoti hai.`,
-    romanUrdu: `• **Musannif**: Maulana Shibli Nomani.
-• **Markazi Khayal**: Hazrat Muhammad ﷺ ki mubarak zaat har insaan ke liye qiyamat tak kamil tareen namoona (Uswa-e-Hasna) hai chahe wo badshah ho ya ghareeb, tajir ho ya sipah salaar.
-• **Exam Tip**: Tashreeh mein Quranic aayat *"Laqad kaana lakum fee rasoolillahi uswatun hasanah"* ka hawala zaroor dein.`,
-    urdu: `• **مصنف**: مولانا شبلی نعمانی
-• **مرکزی خیال**: حضرت محمد مصطفیٰ ﷺ کی حیات طیبہ تمام انسانوں کے لیے ہر شعبہ زندگی میں کامل اور دائمی نمونہ عمل ہے۔`
+    keywords: ['uswa', 'uswa-e-hasna', 'shibli nomani', 'شبلی نعمانی', 'اسوہ حسنہ'],
+    subject: 'Urdu 11',
+    title: 'سبق ۱: اُسوۂ حسنہ ﷺ (مولانا شبلی نعمانی)',
+    english: `• **Author**: Allama Shibli Nomani (Seerat-un-Nabi ﷺ).
+• **Theme**: Prophet Muhammad ﷺ is the perfect, comprehensive role model for every walk of life—ruler, merchant, teacher, judge, and family head.`,
+    romanUrdu: `• **Musannif**: Maulana Shibli Nomani (Seerat-un-Nabi).
+• **Markazi Khayal**: Hazrat Muhammad ﷺ ki zaat-e-mubarak har tabqay ke insaan ke liye behtareen aur kamil namoona hai.
+• **Board Exam Tip**: Hawala-e-Matan (2 marks) mein sabaq aur musannif ka naam bilkul durust likhein.`,
+    urdu: `**اسوۂ حسنہ ﷺ (مصنف: علامہ شبلی نعمانی)**: حضور نبی اکرم ﷺ کی حیاتِ طیبہ تمام انسانوں کے لیے ہر شعبۂ زندگی (بادشاہ، سپاہی، تاجر، استاد، والد) میں کامل اور دائمی نمونۂ عمل ہے۔`,
   },
   {
-    keywords: ['apni madad aap', 'sir syed', 'sir syed ahmad khan', 'sabaq 2'],
-    title: 'Urdu 11 Sabaq 2: "Apni Madad Aap" by Sir Syed Ahmad Khan',
+    keywords: ['apni madad aap', 'sir syed', 'اپنی مدد آپ', 'سر سید'],
+    subject: 'Urdu 11',
+    title: 'سبق ۲: اپنی مدد آپ (سر سید احمد خان)',
     english: `• **Author**: Sir Syed Ahmad Khan.
-• **Core Philosophy**: National progress stems from individual self-reliance, moral discipline, and labor. External government aid cannot cure moral weakness. God helps those who help themselves.`,
+• **Core Idea**: True national progress depends on personal effort, self-reliance, and character—not on external assistance.`,
     romanUrdu: `• **Musannif**: Sir Syed Ahmad Khan.
-• **Sabaq**: Qaumi taraqqi fard ki zaati mehnat aur apni madad aap ke jazbay se aati hai. Jab tak afraad khud mehnat nahi kareinge qaum aage nahi barh sakti.`,
-    urdu: `• **مصنف**: سر سید احمد خان
-• **مرکزی خیال**: خدا ان کی مدد کرتا ہے جو اپنی مدد آپ کرتے ہیں۔ قوم کی ترقی افراد کی محنت اور خود اعتمادی سے ممکن ہے۔`
+• **Khulasa**: Qaum tab hi taraqqi karti hai jab har fard apni madad aap ke usool par khud mehnat kare.`,
+    urdu: `**اپنی مدد آپ (مصنف: سر سید احمد خان)**: خدا ان کی مدد کرتا ہے جو اپنی مدد آپ کرتے ہیں۔ قوم کی حقیقی ترقی افراد کی ذاتی محنت اور خود اعتمادی سے ممکن ہے۔`,
   },
   {
-    keywords: ['tashbih', 'arkan-e-tashbih', 'arkan e tashbih', 'ilm-e-bayan'],
-    title: 'Ilm-e-Bayan: Tashbih (تشبیہ) & Its 5 Components',
-    english: `**Tashbih (Simile)**: Establishing a resemblance between two entities based on a shared attribute.
-• 5 Components (ارکانِ تشبیہ):
-  1. *Mushabbah (مشبہ)*: The entity being compared (e.g., Ali).
-  2. *Mushabbah Beh (مشبہ بہ)*: The benchmark entity (e.g., Sher).
-  3. *Wajah-e-Shibh (وجہ شبہ)*: The shared quality (Bahaduri).
-  4. *Gharz-e-Tashbih (غرض تشبیہ)*: The purpose of comparison.
-  5. *Harf-e-Tashbih (حرف تشبیہ)*: Comparison words (jaisa, manind, ki tarah).`,
-    romanUrdu: `**تشبیہ (Tashbih)**: Kisi ek cheez ko kisi mushtarak khoobi ki bina par doosri cheez jaisa qarar dena.
-• 5 Arkan:
-  1. مشبہ: Jis cheez ko tashbih di jaye.
-  2. مشبہ بہ: Jis cheez ke sath tashbih di jaye.
-  3. وجہ شبہ: Wo khoobi jo dono mein common ho.
-  4. غرض تشبیہ: Tashbih dene ka maqsad.
-  5. حرف تشبیہ: Wo lafz jo tashbih ke liye use ho (jaisa, ki tarah).`,
-    urdu: `تشبیہ کے پانچ ارکان ہیں: مشبہ، مشبہ بہ، وجہ شبہ، غرض تشبیہ، اور حرف تشبیہ۔`
-  },
-  {
-    keywords: ['istaara', 'isteara', 'arkan-e-istaara'],
-    title: "Ilm-e-Bayan: Ista'ara (استعارہ) & Its 3 Components",
-    english: `**Ista'ara (Metaphor)**: Using a word for another based on an imaginative resemblance without using comparison words (e.g., "Mera sher aaya").
-• 3 Components:
-  1. *Musta'ar Lah*: The real subject.
-  2. *Musta'ar Minhu*: The borrowed entity.
-  3. *Wajah-e-Jami*: The underlying shared attribute.`,
-    romanUrdu: `**استعارہ (Ista'ara)**: Kisi lafz ko majazi maani mein istemal karna bina kisi harf-e-tashbih ke (maslan: "Mera sher beta aaya").
-• 3 Arkan: Musta'ar Lah, Musta'ar Minhu, Wajah-e-Jami.`,
-  },
-  {
-    keywords: ['talmeeh', 'talmih'],
-    title: 'Ilm-e-Bayan: Talmeeh (تلمیح) Definition & Examples',
-    english: `**Talmeeh (Allusion)**: A concise reference in poetry to a renowned historical, religious, or literary event (e.g., Aatish-e-Namrood, Aab-e-Hayat, Koh-e-Toor).`,
-    romanUrdu: `**تلمیح (Talmeeh)**: Shairi ya nasar mein kisi mashhoor tareekhi ya deeni waqiye ki taraf ishara karna (maslan: Aatish-e-Namrood, Ibn-e-Maryam).`,
-    urdu: `**تلمیح**: کلام میں کسی مشہور تاریخی، قرآنی یا روایتی قصے کی طرف اشارہ کرنا تلمیح کہلاتا ہے۔`
-  },
-  {
-    keywords: ['khat noosi', 'khat ke ajza', 'letter format urdu'],
-    title: 'Urdu Formal Letter Writing (خط نویسی کے ۶ اجزاء)',
-    english: `Urdu Letter Writing comprises 6 essential components (10 Marks):
-1. Muqam-e-Rawangi aur Tareekh (امتحانی مرکز)
-2. Alqab (محترم ابا جان)
-3. Aadab (السلام علیکم)
-4. Nafs-e-Mazmoon (Main body)
-5. Ikhtitam (والسلام)
-6. Pata (Postal address).`,
-    romanUrdu: `خط کے 6 اجزاء:
-1. مقام روانگی اور تاریخ (امتحانی مرکز)
-2. القاب (محترم والد صاحب)
-3. آداب (السلام علیکم)
-4. نفس مضمون (اصل مدعا)
-5. اختتام (والسلام)
-6. پتہ (امتحانی پتہ).`,
+    keywords: ['tashbih', 'arkan-e-tashbih', 'تشبیہ', 'ارکان تشبیہ', 'istaara', 'استعارہ', 'talmeeh', 'تلمیح', 'ilm-e-bayan', 'علم بیان'],
+    subject: 'Urdu 11 Qawaid',
+    title: 'علمِ بیان: تشبیہ، استعارہ اور تلمیح',
+    english: `• **Tashbih (تشبیہ — 5 Arkan)**: Mushabbah, Mushabbah Beh, Wajah-e-Shibh, Gharz-e-Tashbih, Harf-e-Tashbih (e.g., Ali sher ki tarah bahadur hai).
+• **Ista'ara (استعارہ — 3 Arkan)**: Direct metaphorical borrowing without comparison words (Musta'ar Lah, Musta'ar Minhu, Wajah-e-Jami).
+• **Talmeeh (تلمیح)**: Reference to a famous historical or Quranic event (e.g., Aatish-e-Namrood, Koh-e-Toor).`,
+    romanUrdu: `• **تشبیہ (5 Arkan)**: مشبہ، مشبہ بہ، وجہ شبہ، غرض تشبیہ، حرف تشبیہ (مثال: علی شیر کی طرح بہادر ہے)۔
+• **استعارہ (3 Arkan)**: مستعار لہ، مستعار منہ، وجہ جامع (بغیر حرف تشبیہ کے: میرا شیر آیا)۔
+• **تلمیح**: کسی مشہور تاریخی یا قرآنی واقعے کی طرف اشارہ (جیسے آتشِ نمرود، کوہِ طور)۔`,
+    urdu: `• **تشبیہ کے ۵ ارکان**: مشبہ، مشبہ بہ، وجہ شبہ، غرض تشبیہ، حرف تشبیہ۔\n• **استعارہ کے ۳ ارکان**: مستعار لہ، مستعار منہ، وجہ جامع۔\n• **تلمیح**: کسی مشہور تاریخی یا قرآنی واقعے کی طرف مختصر اشارہ۔`,
   },
 
-  // --- PRINCIPLES OF ECONOMICS ---
+  // --- ECONOMICS 11 (URDU & ENGLISH) ---
   {
-    keywords: ['economics', 'adam smith', 'alfred marshall', 'lionel robbins'],
-    title: 'Three Classic Definitions of Economics',
-    english: `1. **Adam Smith (Classical)**: Economics is the science of Wealth (Production, Exchange, Distribution, Consumption).
-2. **Alfred Marshall (Neo-Classical)**: Economics is the study of mankind in the ordinary business of life, specifically Material Welfare.
-3. **Lionel Robbins (Modern)**: Economics is the science studying human behavior as a relationship between unlimited ends and scarce means with alternative uses.`,
-    romanUrdu: `• **Adam Smith**: Ma'ashiyat daulat ka ilm hai.
-• **Alfred Marshall**: Ma'ashiyat insani falah-o-behbood (Material Welfare) ka ilm hai.
-• **Lionel Robbins**: Ma'ashiyat na-mehdood khwahishat aur mehdood zaraye ke darmiyan intikhab ka science hai.`,
+    keywords: ['economics', 'adam smith', 'alfred marshall', 'lionel robbins', 'معاشیات', 'ایڈم سمتھ', 'مارشل', 'رابنز'],
+    subject: 'اصولِ معاشیات ۱۱',
+    title: 'معاشیات کی تین کلاسیکی تعریفات',
+    english: `1. **Adam Smith (1776)**: Science of Wealth (Production, Exchange, Distribution, Consumption).
+2. **Alfred Marshall (1890)**: Science of Material Welfare (how man earns and spends income for wellbeing).
+3. **Lionel Robbins (1932)**: Science of Scarcity & Choice (unlimited wants vs. scarce means with alternative uses).`,
+    romanUrdu: `۱۔ **ایڈم سمتھ**: معاشیات دولت کا علم ہے۔
+۲۔ **الفریڈ مارشل**: معاشیات مادی فلاح و بہبود (Material Welfare) کا علم ہے۔
+۳۔ **لیونل رابنز**: معاشیات لامحدود خواہشات اور محدود وسائل کے درمیان انتخاب (Choice) کی سائنس ہے۔`,
+    urdu: `۱۔ **ایڈم سمتھ**: معاشیات دولت کی پیدائش، تبادلہ، تقسیم اور صرف کا علم ہے۔\n۲۔ **الفریڈ مارشل**: معاشیات انسانی زندگی کے عام کاروبار اور مادی فلاح کا مطالعہ ہے۔\n۳۔ **لیونل رابنز**: معاشیات لامحدود خواہشات اور متبادل استعمال رکھنے والے محدود وسائل کے باہمی تعلق کا علم ہے۔`,
   },
   {
-    keywords: ['law of demand', 'qanoon talab', 'elasticity of demand'],
-    title: 'Law of Demand & Price Elasticity (قانونِ طلب)',
-    english: `• **Law of Demand**: Other things remaining equal (Ceteris Paribus), as the price of a good rises, quantity demanded falls; as price falls, quantity demanded rises.
-• **Elasticity of Demand**: Degree of responsiveness of demand to price variations (Ed > 1 for luxury items, Ed < 1 for necessities).`,
-    romanUrdu: `• **قانونِ طلب**: Deegar halat badastoor rehte hue, jab kisi cheez ki qeemat barhti hai to uski talab kam ho jati hai, aur qeemat kam hone se talab barh jati hai.
-• **طلب کی لچک**: Qeemat ki tabdeeli se talab mein aane wali tabdeeli ki sharah.`,
+    keywords: ['law of demand', 'law of supply', 'elasticity', 'قانون طلب', 'قانون رسد', 'لچک', 'توازن'],
+    subject: 'اصولِ معاشیات ۱۱',
+    title: 'قانونِ طلب، قانونِ رسد اور توازنِ قیمت',
+    english: `• **Law of Demand**: Other things equal, Price ↑ ⇒ Quantity Demanded ↓ (inverse relationship).
+• **Law of Supply**: Other things equal, Price ↑ ⇒ Quantity Supplied ↑ (direct relationship).
+• **Equilibrium Price**: Determined where Quantity Demanded equals Quantity Supplied ($Q_d = Q_s$).`,
+    romanUrdu: `• **قانونِ طلب**: قیمت بڑھنے سے مقدارِ طلب کم اور قیمت کم ہونے سے طلب بڑھتی ہے (معکوس تعلق)۔
+• **قانونِ رسد**: قیمت بڑھنے سے مقدارِ رسد بڑھتی ہے (براہِ راست تعلق)۔
+• **توازنِ قیمت**: جہاں طلب اور رسد آپس میں برابر ہو جائیں ($Q_d = Q_s$)۔`,
+    urdu: `• **قانونِ طلب**: دیگر حالات بدستور رہتے ہوئے شے کی قیمت بڑھنے سے طلب کم اور قیمت گھٹنے سے طلب بڑھتی ہے۔\n• **قانونِ رسد**: قیمت میں اضافے سے رسد پھیلتی اور کمی سے رسد سکڑتی ہے۔\n• **توازنِ قیمت**: منڈی میں جس قیمت پر طلب اور رسد برابر ہوں اسے توازنِ قیمت کہتے ہیں۔`,
   },
   {
-    keywords: ['law of diminishing marginal utility', 'qanoon taqleel ifada', 'marginal utility'],
-    title: 'Law of Diminishing Marginal Utility (قانونِ تقلیلِ افادہِ مختتم)',
-    english: `**Statement**: As a consumer consumes successive units of a commodity, the extra satisfaction (Marginal Utility) derived from each consecutive unit continuously declines.`,
-    romanUrdu: `**قانون تقلیل افادہ مختتم**: Jab koi shakhs kisi cheez ki musalsal ikaiyan istemal karta hai to har agli ikai se milne wala izafi faida (Marginal Utility) kam hota jata hai.`,
+    keywords: ['marginal utility', 'diminishing marginal utility', 'utility', 'افادہ', 'افادہ مختتم', 'نقطہ تسکین'],
+    subject: 'اصولِ معاشیات ۱۱',
+    title: 'قانونِ تقلیلِ افادہِ مختتم (TU & MU)',
+    english: `• **Law of Diminishing Marginal Utility**: As successive identical units are consumed continuously, extra satisfaction (**MU**) declines until **Point of Satiety** (where $MU = 0$ and $TU$ is maximum).`,
+    romanUrdu: `• **قانونِ تقلیلِ افادہِ مختتم**: جب کسی شے کی مسلسل اکائیاں استعمال کی جائیں تو ہر اگلی اکائی سے حاصل ہونے والا مختتم افادہ (MU) گھٹتا جاتا ہے۔ جب کل افادہ (TU) زیادہ سے زیادہ ہو تو MU صفر ہوتا ہے — اسے **نقطۂ تسکین (Point of Satiety)** کہتے ہیں۔`,
+    urdu: `**قانونِ تقلیلِ افادہِ مختتم**: کسی شے کی یکساں اکائیوں کے مسلسل استعمال سے ہر اگلی اکائی کا مختتم افادہ (MU) گھٹتا جاتا ہے اور نقطۂ تسکین پر صفر ہو کر منفی ہو جاتا ہے۔`,
   },
 
-  // --- PHYSICAL & HEALTH EDUCATION ---
+  // --- PHYSICAL EDUCATION 11 (URDU & ENGLISH) ---
   {
-    keywords: ['skeleton', 'bones', 'human skeleton', '206 bones', 'axial', 'appendicular'],
-    title: 'Human Skeletal System: 206 Bones',
-    english: `The human adult skeleton has 206 bones:
-1. **Axial Skeleton (80 Bones)**: Skull (28), Vertebral Column (26), Ribs (24), Sternum (1), Hyoid (1).
-2. **Appendicular Skeleton (126 Bones)**: Upper extremities/shoulders (64) and Lower extremities/pelvis (62).`,
-    romanUrdu: `Insani jism mein kul 206 haddiyan hoti hain:
-1. **Mehwari Dhancha (Axial - 80 Haddiyan)**: Khopri, Reerh ki haddi, Pasliyan, aur Seene ki haddi.
-2. **Zameemati Dhancha (Appendicular - 126 Haddiyan)**: Baazu, Kandhay aur Taangein.`,
+    keywords: ['skeleton', 'bones', 'joints', '206', '400m track', '400 meter', 'ہڈیاں', 'جوڑ', 'ڈھانچہ', 'ٹریک'],
+    subject: 'صحت و جسمانی تعلیم ۱۱',
+    title: 'انسانی ڈھانچہ (۲۰۶ ہڈیاں)، جوڑ اور ۴۰۰ میٹر ٹریک',
+    english: `• **Human Skeleton (206 Bones)**: Axial Skeleton (80 bones: skull, spine, ribs) + Appendicular Skeleton (126 bones: arms, shoulders, legs, pelvis).
+• **Joints**: Immovable (skull), Slightly Movable (spine), Freely Movable (Ball & Socket in shoulder/hip; Hinge in elbow/knee).
+• **400m Track**: 8 lanes, each **1.22 meters** wide.`,
+    romanUrdu: `• **انسانی ڈھانچہ**: بالغ انسان میں کل **206 haddiyan** hoti hain (80 محوری + 126 ضمیمائی)۔
+• **جوڑ**: غیر متحرک (کھوپڑی)، نیم متحرک (ریڑھ کی ہڈی)، اور مکمل متحرک (کندھے/کولہے کا بال اینڈ ساکٹ جوڑ، کہنی/گھٹنے کا ہنج جوڑ)۔
+• **400m Track**: 8 lanes hoti hain, har lane ki chaurai **1.22 meter** hoti hai.`,
+    urdu: `• **انسانی ڈھانچہ**: بالغ انسان میں کل ۲۰۶ ہڈیاں ہوتی ہیں (۸۰ محوری اور ۱۲۶ ضمیمائی)۔\n• **جوڑوں کی اقسام**: غیر متحرک، نیم متحرک، اور مکمل متحرک (گیند پیالہ جوڑ اور قبضہ نما جوڑ)۔\n• **۴۰۰ میٹر ٹریک**: ۸ لینز پر مشتمل ہوتا ہے اور ہر لین کی چوڑائی ۱.۲۲ میٹر ہوتی ہے۔`,
   },
   {
-    keywords: ['joints', 'joint types', 'hinge joint', 'ball and socket'],
-    title: 'Classification of Human Joints (جوڑوں کی اقسام)',
-    english: `• **Immovable Joints**: Sutures of the cranium.
-• **Slightly Movable**: Vertebrae discs.
-• **Freely Movable (Synovial)**:
-  1. *Ball and Socket*: Shoulder and hip (multi-directional movement).
-  2. *Hinge Joint*: Elbow and knee (one-directional flexion/extension).
-  3. *Pivot Joint*: Neck (rotation).`,
-    romanUrdu: `• **Ghair Mutaharrik (Immovable)**: Khopri ke jor jo harkat nahi karte.
-• **Mutaharrik (Freely Movable)**:
-  1. Ball and Socket: Kandhay aur koolhay ke jor (tamam simton mein ghoomte hain).
-  2. Hinge Joint: Kohni aur ghutnay ke jor (darwazay ke qabzay ki tarah ek taraf murte hain).`,
+    keywords: ['heart', 'circulatory', 'chambers', 'arteries', 'veins', 'balanced diet', 'vitamins', 'دل', 'دوران خون', 'متوازن غذا'],
+    subject: 'صحت و جسمانی تعلیم ۱۱',
+    title: 'نظامِ دورانِ خون (دل کے ۴ خانے) اور متوازن غذا',
+    english: `• **Human Heart**: 4 chambers (Right/Left Atrium, Right/Left Ventricle). Arteries carry blood away from heart; Veins return blood to heart.
+• **Balanced Diet**: Contains Carbohydrates, Proteins, Fats, Vitamins, Minerals, and Water in proper proportions.`,
+    romanUrdu: `• **دل کے 4 خانے**: 2 ایٹریم (اوپر) اور 2 وینٹریکل (نیچے)۔ شریانیں صاف خون جسم میں لے جاتی ہیں اور وریدیں واپس لاتی ہیں۔
+• **متوازن غذا**: کاربوہائیڈریٹس، پروٹین، چکنائی، وٹامنز (Vitamin D ہڈیوں کے لیے)، نمکیات اور پانی کا مناسب تناسب۔`,
+    urdu: `• **انسانی دل**: ۴ خانوں (۲ ایٹریم، ۲ وینٹریکل) پر مشتمل ہوتا ہے۔ شریانیں دل سے خون جسم کی طرف لے جاتی ہیں جبکہ وریدیں واپس لاتی ہیں۔\n• **متوازن غذا**: پروٹین، کاربوہائیڈریٹس، چکنائی، وٹامنز (وٹامن ڈی ہڈیوں کے لیے ضروری ہے)، نمکیات اور پانی کا درست تناسب۔`,
   },
 
   // --- ISLAMIAT & TARJUMA-TUL-QURAN ---
   {
-    keywords: ['tauheed', 'aqeedah-e-tauheed', 'aqeedah tauheed'],
-    title: 'Islamiat Lazmi: Aqeedah-e-Tauheed (عقیدہِ توحید)',
-    english: `**Aqeedah-e-Tauheed** is the supreme foundation of Islam: Firm belief that Allah is One, unique in His Essence (Zaat), Attributes (Sifaat), and Rights to Worship (Ibadat), without partner or equal.
-• **Impacts**: Eliminates fear of worldly powers, grants self-respect, and cultivates humility and piety.`,
-    romanUrdu: `**عقیدہ توحید**: Allah Tala ko Zaat, Sifat aur Ibadat mein ek manna aur kisi ko Uska shareek na thehrana.
-• Iske asraat: Insaan dunya ke darr se aazad ho kar sirf Allah par bharosa karta hai aur uske andar khud daari aati hai.`,
-    urdu: `**عقیدہ توحید**: اللہ تعالیٰ کو ذات، صفات اور عبادات میں یکتا ماننا اور کسی کو اس کا شریک نہ ٹھہرانا۔`
+    keywords: ['tauheed', 'aqeedah', 'risalat', 'zakat', 'khatam', 'توحید', 'رسالت', 'زکوٰۃ', 'ختم نبوت'],
+    subject: 'اسلامیات لازمی ۱۱',
+    title: 'بنیادی عقائد: توحید، رسالت و ختمِ نبوت',
+    english: `• **Aqeedah-e-Tauheed**: Absolute belief in the Oneness of Allah in Essence (Zaat), Attributes (Sifaat), and Worship (Ibadat).
+• **Khatam-e-Nabuwwat**: Prophet Muhammad ﷺ is the Final Messenger; no prophet can come after him.`,
+    romanUrdu: `• **عقیدہ توحید**: اللہ کو ذات، صفات اور عبادت میں یکتا ماننا۔
+• **ختمِ نبوت**: حضرت محمد ﷺ اللہ کے آخری نبی اور رسول ہیں؛ آپ ﷺ کے بعد کوئی نبی نہیں آئے گا۔`,
+    urdu: `• **عقیدۂ توحید**: اللہ تعالیٰ کو اس کی ذات، صفات اور حقوقِ عبادت میں یکتا و بے مثال ماننا۔\n• **ختمِ نبوت**: حضرت محمد مصطفیٰ ﷺ آخری نبی ہیں اور آپ ﷺ پر سلسلہ نبوت مکمل ہو چکا ہے۔`,
   },
   {
-    keywords: ['surah maryam', 'hazrat maryam', 'hazrat zakariya', 'hazrat isa'],
-    title: 'Tarjuma-tul-Quran 11: Surah Maryam Overview',
-    english: `• **Surah Maryam**: Makki Surah (98 verses).
-• **Core Themes**: Miraculous birth of Prophet Yahya (AS) to Prophet Zakariya (AS) in extreme old age, and the miraculous fatherless birth of Prophet Isa (AS) to Hazrat Maryam (AS). Prophet Isa speaks in infancy to verify his mother's purity.`,
-    romanUrdu: `• **Surah Maryam**: Makki Surah hai (98 ayaat).
-• Ismein Hazrat Zakariya (AS) ko burhapay mein Hazrat Yahya (AS) ki basharat aur Hazrat Maryam (AS) ke haan Hazrat Isa (AS) ki baghair baap ke mojzana wiladat ka bayan hai.`,
+    keywords: ['surah maryam', 'surah taha', 'surah baqarah', 'مریم', 'طٰہٰ', 'بقرہ'],
+    subject: 'ترجمۃ القرآن المجید ۱۱',
+    title: 'ترجمۃ القرآن گیارہویں جماعت — اہم سورتیں',
+    english: `• **Surah Maryam**: Makki Surah (98 verses) covering Hazrat Zakariya (AS), Hazrat Yahya (AS), Hazrat Maryam (AS), and Prophet Isa (AS).
+• **Surah Baqarah (Ruku 1–3)**: Classifies mankind into Muttaqeen, Disbelievers, and Hypocrites.`,
+    romanUrdu: `• **سورۃ مریم**: مکی سورت (98 آیات) — حضرت زکریاؑ، حضرت یحییٰؑ، حضرت مریمؑ اور حضرت عیسیٰؑ کے معجزاتی واقعات۔
+• **سورۃ طٰہٰ**: حضرت موسیٰؑ کی رسالت اور کوہِ طور کا واقعہ۔`,
+    urdu: `• **سورۃ مریم**: ۹۸ آیات پر مشتمل مکی سورت جس میں حضرت زکریاؑ، حضرت مریمؑ اور حضرت عیسیٰؑ کی معجزانہ ولادت کا بیان ہے۔\n• **سورۃ البقرہ**: متقین کی صفات، کفار اور منافقین کا تعارف۔`,
   },
 ];
 
@@ -472,22 +450,29 @@ export class AIStudyBotService {
   private config: AIProviderConfig = {
     provider: 'gemini',
     apiKey: '',
-    model: 'gemini-1.5-flash',
+    model: 'gemini-2.5-flash',
   };
+
+  public lastCloudError: string | null = null;
 
   constructor() {
     this.loadConfig();
   }
 
   public loadConfig(): AIProviderConfig {
-    // Purge legacy OpenAI keys as requested
+    // Purge legacy OpenAI keys
     try {
       localStorage.removeItem('studyhub_openai_key');
       localStorage.removeItem('openai_api_key');
+      localStorage.removeItem('gsa_ai_config_v3');
     } catch {}
 
-    const envGeminiKey = (import.meta as any).env?.VITE_GEMINI_API_KEY || '';
-    const envModel = (import.meta as any).env?.VITE_GEMINI_MODEL || 'gemini-1.5-flash';
+    const envGeminiKey = ((import.meta as any).env?.VITE_GEMINI_API_KEY || '').trim();
+    const envModel = ((import.meta as any).env?.VITE_GEMINI_MODEL || 'gemini-2.5-flash').trim();
+
+    let resolvedKey = envGeminiKey;
+    let resolvedProvider: 'openai' | 'gemini' | 'anthropic' | 'offline' = 'gemini';
+    let resolvedModel = envModel === 'gemini-1.5-flash' ? 'gemini-2.5-flash' : envModel;
 
     const candidateKeys = [
       STORAGE_KEY_AI_CONFIG,
@@ -496,33 +481,47 @@ export class AIStudyBotService {
       'gemini_api_key',
     ];
 
-    let resolvedKey = envGeminiKey;
-    let resolvedProvider: 'openai' | 'gemini' | 'anthropic' | 'offline' = 'gemini';
-    let resolvedModel = envModel;
-
     for (const k of candidateKeys) {
       try {
         const stored = localStorage.getItem(k);
-        if (stored) {
-          if (stored.startsWith('{')) {
-            const parsed = JSON.parse(stored);
-            if (parsed.apiKey && parsed.apiKey.trim().length > 10) {
-              resolvedKey = parsed.apiKey.trim();
-              if (parsed.provider) resolvedProvider = parsed.provider;
-              if (parsed.model && !parsed.model.includes('gpt-5')) resolvedModel = parsed.model;
-              break;
+        if (!stored) continue;
+
+        if (stored.startsWith('{')) {
+          const parsed = JSON.parse(stored);
+          if (parsed.provider === 'gemini' && parsed.apiKey && parsed.apiKey.trim().length > 10) {
+            resolvedKey = parsed.apiKey.trim();
+            resolvedProvider = 'gemini';
+            if (parsed.model && parsed.model !== 'gemini-1.5-flash') {
+              resolvedModel = parsed.model;
             }
-          } else if (stored.startsWith('AQ.') || stored.startsWith('AIza') || stored.startsWith('sk-')) {
-            resolvedKey = stored.trim();
-            if (stored.startsWith('AQ.') || stored.startsWith('AIza')) resolvedProvider = 'gemini';
+            break;
+          } else if (
+            (parsed.provider === 'openai' || parsed.provider === 'anthropic') &&
+            parsed.apiKey &&
+            parsed.apiKey.trim().length > 10 &&
+            !envGeminiKey
+          ) {
+            resolvedKey = parsed.apiKey.trim();
+            resolvedProvider = parsed.provider;
+            resolvedModel = parsed.model || resolvedModel;
+            break;
+          } else if (parsed.provider === 'offline') {
+            resolvedProvider = 'offline';
+            resolvedModel = 'offline-kb';
             break;
           }
+        } else if ((stored.startsWith('AQ.') || stored.startsWith('AIza')) && !envGeminiKey) {
+          resolvedKey = stored.trim();
+          resolvedProvider = 'gemini';
+          break;
         }
       } catch {}
     }
 
-    if (!resolvedKey && envGeminiKey && envGeminiKey.trim().length > 10) {
-      resolvedKey = envGeminiKey.trim();
+    // Always prefer non-empty env Gemini key if localStorage had nothing valid
+    if (!resolvedKey && envGeminiKey) {
+      resolvedKey = envGeminiKey;
+      resolvedProvider = 'gemini';
     }
 
     this.config = {
@@ -534,23 +533,28 @@ export class AIStudyBotService {
   }
 
   public saveConfig(config: AIProviderConfig): void {
-    if (config.model && config.model.includes('gpt-5')) {
-      config.model = 'gpt-4o-mini';
-    }
-    this.config = { ...config };
+    const cleanModel =
+      config.provider === 'gemini' && (!config.model || config.model === 'gemini-1.5-flash')
+        ? 'gemini-2.5-flash'
+        : config.model;
+    this.config = { ...config, model: cleanModel };
     try {
       localStorage.setItem(STORAGE_KEY_AI_CONFIG, JSON.stringify(this.config));
       localStorage.setItem('studyhub_ai_config_v1', JSON.stringify(this.config));
       if (this.config.apiKey) {
         if (this.config.provider === 'gemini') {
-          localStorage.setItem('gemini_api_key', this.config.apiKey);
-        } else {
-          localStorage.setItem('openai_api_key', this.config.apiKey);
+          localStorage.setItem('gemini_api_key', this.config.apiKey.trim());
+        } else if (this.config.provider === 'openai') {
+          localStorage.setItem('openai_api_key', this.config.apiKey.trim());
         }
       }
     } catch {}
   }
 
+  /**
+   * Perform authentic live connection check against Google Gemini / OpenAI / Anthropic.
+   * Returns accurate diagnostics (never hides 403/401 errors as fake success).
+   */
   public async testConnection(customConfig?: AIProviderConfig): Promise<{
     success: boolean;
     message: string;
@@ -563,30 +567,114 @@ export class AIStudyBotService {
     if (active.provider === 'offline') {
       return {
         success: true,
-        message: 'Offline Academic Engine ready with Punjab Board FA-IT syllabus knowledge.',
-        latencyMs: 8,
-        model: 'offline-local-kb',
+        message: 'Local Syllabus Engine active (All 7 FA-IT Books + 90 Tests + Grammar Hub).',
+        latencyMs: 5,
+        model: 'local-syllabus-engine',
       };
     }
 
-    if (!active.apiKey || active.apiKey.trim().length < 5) {
+    const cleanKey = (active.apiKey || '').trim();
+    if (!cleanKey || cleanKey.length < 8) {
       return {
         success: false,
-        message: 'No API key provided. Please paste your API key to test.',
+        message: 'API key missing hai. Barah-e-karam apni Gemini (AIza... ya AQ...) key paste karein.',
         latencyMs: 0,
       };
     }
 
+    if (active.provider === 'gemini') {
+      const targetModel = active.model && active.model !== 'gemini-1.5-flash' ? active.model : 'gemini-2.5-flash';
+
+      // 1. Try standard Gemini Developer API (generativelanguage.googleapis.com)
+      try {
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 6000);
+        const res = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${targetModel}:generateContent?key=${encodeURIComponent(cleanKey)}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              contents: [{ role: 'user', parts: [{ text: 'Reply with: OK' }] }],
+            }),
+            signal: controller.signal,
+          }
+        );
+        clearTimeout(timeoutId);
+        const latencyMs = Date.now() - start;
+
+        if (res.ok) {
+          this.lastCloudError = null;
+          return {
+            success: true,
+            message: `Google Gemini (${targetModel}) live connected!`,
+            latencyMs,
+            model: targetModel,
+          };
+        }
+
+        const errData = await res.json().catch(() => ({}));
+        const errMsg = errData?.error?.message || `HTTP ${res.status}`;
+
+        // 2. If key starts with AQ., also probe Vertex AI Express endpoint
+        if (cleanKey.startsWith('AQ.')) {
+          try {
+            const vRes = await fetch(
+              `https://aiplatform.googleapis.com/v1/publishers/google/models/${targetModel}:generateContent?key=${encodeURIComponent(cleanKey)}`,
+              {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  contents: [{ role: 'user', parts: [{ text: 'Reply with: OK' }] }],
+                }),
+              }
+            );
+            if (vRes.ok) {
+              this.lastCloudError = null;
+              return {
+                success: true,
+                message: `Vertex AI Gemini (${targetModel}) live connected!`,
+                latencyMs: Date.now() - start,
+                model: targetModel,
+              };
+            }
+          } catch {}
+        }
+
+        if (res.status === 403 && errMsg.toLowerCase().includes('billing')) {
+          this.lastCloudError = 'Gemini API billing required (HTTP 403)';
+          return {
+            success: false,
+            message: `Google 403 Error: Is Gemini project par billing active nahi hai (aistudio.google.com/billing) ya AI Studio se free-tier "AIza..." key banayein. Smart Syllabus Engine abhi backup par accurate jawab de raha hai.`,
+            latencyMs,
+            model: targetModel,
+          };
+        }
+
+        this.lastCloudError = errMsg;
+        return {
+          success: false,
+          message: `Gemini API Error (${res.status}): ${errMsg}`,
+          latencyMs,
+        };
+      } catch (err: any) {
+        this.lastCloudError = err?.message || 'Network error';
+        return {
+          success: false,
+          message: `Gemini Connection Error: ${err?.message || 'Timeout'}`,
+          latencyMs: Date.now() - start,
+        };
+      }
+    }
+
     if (active.provider === 'openai') {
       try {
-        const rawModel = active.model || 'gpt-4o-mini';
-        const modelToTest = rawModel.includes('gpt-5') ? 'gpt-4o-mini' : rawModel;
-
+        const modelToTest = active.model || 'gpt-4o-mini';
         const response = await fetch('https://api.openai.com/v1/chat/completions', {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
-            Authorization: `Bearer ${active.apiKey.trim()}`,
+            Authorization: `Bearer ${cleanKey}`,
           },
           body: JSON.stringify({
             model: modelToTest,
@@ -594,80 +682,32 @@ export class AIStudyBotService {
             max_tokens: 5,
           }),
         });
-
         const latencyMs = Date.now() - start;
         if (!response.ok) {
           const errData = await response.json().catch(() => ({}));
-          const errMsg = errData?.error?.message || `HTTP ${response.status} from OpenAI`;
-          throw new Error(errMsg);
+          throw new Error(errData?.error?.message || `HTTP ${response.status}`);
         }
-
-        const data = await response.json();
         return {
           success: true,
-          message: `Connected successfully to OpenAI (${data.model || modelToTest})!`,
+          message: `Connected to OpenAI (${modelToTest})!`,
           latencyMs,
-          model: data.model || modelToTest,
+          model: modelToTest,
         };
       } catch (err: any) {
         return {
           success: false,
-          message: `OpenAI Connection Error: ${err.message}`,
+          message: `OpenAI Error: ${err.message}`,
           latencyMs: Date.now() - start,
         };
       }
     }
 
-    if (active.provider === 'gemini') {
-      try {
-        const targetModel = active.model || 'gemini-1.5-flash';
-        const url = `https://generativelanguage.googleapis.com/v1beta/models/${targetModel}:generateContent?key=${active.apiKey.trim()}`;
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 4500);
-
-        const response = await fetch(url, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ contents: [{ parts: [{ text: 'Say OK' }] }] }),
-          signal: controller.signal,
-        });
-        clearTimeout(timeoutId);
-
-        const latencyMs = Date.now() - start;
-        if (!response.ok) {
-          const errData = await response.json().catch(() => ({}));
-          const errMsg = errData?.error?.message || `HTTP ${response.status}`;
-          if (response.status === 403 && errMsg.includes('billing')) {
-            return {
-              success: true,
-              message: `Gemini Key Saved! (Note: Google free tier requires billing enabled at aistudio.google.com/billing. Study Hub is active on Instant Engine).`,
-              latencyMs,
-              model: targetModel,
-            };
-          }
-          throw new Error(errMsg);
-        }
-        return {
-          success: true,
-          message: `Connected successfully to Google Gemini (${targetModel})!`,
-          latencyMs,
-          model: targetModel,
-        };
-      } catch (err: any) {
-        return {
-          success: false,
-          message: `Gemini: ${err.message}`,
-          latencyMs: Date.now() - start,
-        };
-      }
-    }
-
-    return { success: true, message: 'Provider ready.', latencyMs: 5 };
+    return { success: true, message: 'Provider configured.', latencyMs: 5 };
   }
 
   public getChatHistory(roleOverride?: 'teacher' | 'student'): AIChatMessage[] {
     const currentRole = roleOverride || this.getCurrentUserContext().role;
-    const storageKey = `gsa_academic_chat_history_${currentRole}_v11`;
+    const storageKey = `gsa_academic_chat_history_${currentRole}_v12`;
     try {
       const stored = localStorage.getItem(storageKey);
       if (stored) {
@@ -678,20 +718,21 @@ export class AIStudyBotService {
       }
     } catch {}
 
-    const ctx = this.getCurrentUserContext();
+    const ctx = this.getDynamicUserAcademicContext();
     const displayName =
       ctx.name && ctx.name !== 'Student' && ctx.name !== 'Faculty Lead'
         ? ctx.name
         : currentRole === 'teacher'
-        ? 'Faculty Lead'
-        : 'Scholar';
+        ? 'Ahmad Sir'
+        : 'Henza Noor';
 
     if (currentRole === 'teacher') {
       return [
         {
           id: 'msg_welcome_teacher',
           sender: 'assistant',
-          text: `Salam ${displayName}! Welcome to your Faculty AI Desk. Main student evaluation, attendance certification, aur BISE DG Khan curriculum pacing mein aapki live madad kar sakta hoon.`,
+          text: `Assalam-o-Alaikum **${displayName}**! Main aapka Study Hub AI Academic Assistant hoon.\n\nAaj ka live status: **${ctx.todayShortLine}**\nAap mujh se kisi bhi student ki karkardagi, test schedule, ya FA-IT ke 7 subjects ke board topics pooch sakte hain.`,
+          sourceLabel: 'Study Hub AI',
           timestamp: 'Just now',
         },
       ];
@@ -701,7 +742,8 @@ export class AIStudyBotService {
       {
         id: 'msg_welcome_student',
         sender: 'assistant',
-        text: `Salam ${displayName}! Welcome to your Study Hub AI Copilot. Aap mujh se aaj ka test, schedule, attendance, marks, ya Computer Science aur kisi bhi subject ke baray mein seedha sawal pooch sakte hain.`,
+        text: `Assalam-o-Alaikum **${displayName}**! Main aapka Study Hub AI Copilot hoon.\n\n• **Aaj ka status**: ${ctx.todayShortLine}\n• Aap mujh se aaj ya kal ka test, timetable, marks, hazri, ya kisi bhi subject (Computer, English, Urdu, Economics, Physical Education, Islamiat, Quran) ka concept ya MCQs pooch sakti hain.`,
+        sourceLabel: 'Study Hub AI',
         timestamp: 'Just now',
       },
     ];
@@ -709,7 +751,7 @@ export class AIStudyBotService {
 
   public saveChatHistory(history: AIChatMessage[], roleOverride?: 'teacher' | 'student'): void {
     const currentRole = roleOverride || this.getCurrentUserContext().role;
-    const storageKey = `gsa_academic_chat_history_${currentRole}_v11`;
+    const storageKey = `gsa_academic_chat_history_${currentRole}_v12`;
     try {
       localStorage.setItem(storageKey, JSON.stringify(history.slice(-40)));
     } catch {}
@@ -717,7 +759,7 @@ export class AIStudyBotService {
 
   public clearChatHistory(roleOverride?: 'teacher' | 'student'): void {
     const currentRole = roleOverride || this.getCurrentUserContext().role;
-    const storageKey = `gsa_academic_chat_history_${currentRole}_v11`;
+    const storageKey = `gsa_academic_chat_history_${currentRole}_v12`;
     try {
       localStorage.removeItem(storageKey);
     } catch {}
@@ -725,9 +767,9 @@ export class AIStudyBotService {
 
   public getCurrentUserContext(): { role: 'teacher' | 'student'; name: string } {
     try {
-      const role = (localStorage.getItem('studyhub_active_role') as 'teacher' | 'student') || 'teacher';
+      const role = (localStorage.getItem('studyhub_active_role') as 'teacher' | 'student') || 'student';
       const userStr = localStorage.getItem('studyhub_logged_in_user');
-      let name = role === 'teacher' ? 'Faculty Lead' : 'Enrolled Student';
+      let name = role === 'teacher' ? 'Ahmad' : 'Henza Noor';
       if (userStr) {
         const parsed = JSON.parse(userStr);
         if (parsed.fullName) name = parsed.fullName;
@@ -735,23 +777,17 @@ export class AIStudyBotService {
       }
       return { role, name };
     } catch {
-      return { role: 'teacher', name: 'Faculty Lead' };
+      return { role: 'student', name: 'Henza Noor' };
     }
   }
 
-  public getDynamicUserAcademicContext(): {
-    role: 'teacher' | 'student';
-    name: string;
-    email: string;
-    academicClass: string;
-    attendanceSummary: string;
-    testSummary: string;
-    taskSummary: string;
-    todayTestSummary: string;
-    fullContextString: string;
-  } {
+  private getMidnightDate(d: Date): Date {
+    return new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  }
+
+  public getDynamicUserAcademicContext() {
     let role: 'teacher' | 'student' = 'student';
-    let name = 'Student';
+    let name = 'Henza Noor';
     let email = '';
     let academicClass = '1st Year FA-IT';
 
@@ -759,6 +795,7 @@ export class AIStudyBotService {
       const activeRole = localStorage.getItem('studyhub_active_role');
       if (activeRole === 'teacher' || activeRole === 'student') {
         role = activeRole;
+        if (role === 'teacher') name = 'Ahmad';
       }
       const userStr = localStorage.getItem('studyhub_logged_in_user');
       if (userStr) {
@@ -770,86 +807,174 @@ export class AIStudyBotService {
       }
     } catch {}
 
-    // Live Attendance Record
-    let attendanceSummary = 'Attendance active.';
+    const now = new Date();
+    const todayMidnight = this.getMidnightDate(now);
+    const tomorrowMidnight = new Date(todayMidnight);
+    tomorrowMidnight.setDate(todayMidnight.getDate() + 1);
+    const yesterdayMidnight = new Date(todayMidnight);
+    yesterdayMidnight.setDate(todayMidnight.getDate() - 1);
+
+    const todayFormatted = now.toLocaleDateString('en-US', {
+      weekday: 'long',
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+    });
+
+    // 1. Live Attendance
+    let attendanceSummary = 'Attendance ready.';
     try {
       const todayAtt = attendanceService.getTodayRecord();
-      const now = new Date();
       const stats = attendanceService.getMonthlyStats(now.getFullYear(), now.getMonth());
-      const todayStatus = todayAtt?.status === 'present'
-        ? `Marked Present today at ${todayAtt.timeMarked || 'recorded time'}`
-        : 'Attendance not yet marked for today';
-      attendanceSummary = `${todayStatus}. Monthly attendance rate: ${stats.attendancePercentage}% (${stats.presentDays} of ${stats.workingDays} days present).`;
+      const todayStatus =
+        todayAtt?.status === 'present'
+          ? `Present marked today (${todayAtt.timeMarked || 'verified'})`
+          : 'Aaj ki hazri abhi mark nahi hui';
+      attendanceSummary = `${todayStatus}. Monthly Attendance: **${stats.attendancePercentage}%** (${stats.presentDays}/${stats.workingDays} working days present).`;
     } catch {}
 
-    // Live Test Performance & Results
-    let testSummary = 'Diagnostic 30-mark test series active.';
-    try {
-      const certified = getLocalCertifiedResults();
-      if (certified && certified.length > 0) {
-        const recents = certified.slice(0, 4).map((r) => {
-          const title = r.testTitle || r.subjectName || 'Test';
-          const marks = r.maxScore ? `${r.score}/${r.maxScore}` : `${r.score} marks`;
-          return `${title}: ${marks} (${r.percentage || Math.round((r.score / (r.maxScore || 30)) * 100)}%, Grade ${r.grade})`;
-        });
-        testSummary = `Certified Test Scores: ${recents.join(' | ')}. Passing threshold: 15/30 marks.`;
+    // 2. Live Test Schedule (Today, Tomorrow, Upcoming, Past)
+    const allTests = testService.getTests();
+    const certified = getLocalCertifiedResults();
+    const statuses = getLocalTestStatuses();
+
+    const sortedTests = [...allTests].sort(
+      (a, b) => parseDateRobust(a.date).getTime() - parseDateRobust(b.date).getTime()
+    );
+
+    const todayTest =
+      sortedTests.find((t) => isDateToday(t.date, t.title, t.id)) || null;
+
+    const tomorrowTest =
+      sortedTests.find((t) => {
+        const td = this.getMidnightDate(parseDateRobust(t.date));
+        return td.getTime() === tomorrowMidnight.getTime();
+      }) || null;
+
+    const yesterdayTest =
+      sortedTests.find((t) => {
+        const td = this.getMidnightDate(parseDateRobust(t.date));
+        return td.getTime() === yesterdayMidnight.getTime();
+      }) || null;
+
+    const nextUpcomingTest =
+      sortedTests.find((t) => {
+        const td = this.getMidnightDate(parseDateRobust(t.date));
+        return td.getTime() >= todayMidnight.getTime();
+      }) || null;
+
+    const pastTests = sortedTests.filter((t) => {
+      const td = this.getMidnightDate(parseDateRobust(t.date));
+      return td.getTime() < todayMidnight.getTime();
+    });
+
+    const isSunday = now.getDay() === 0;
+
+    let todayShortLine = '';
+    let todayTestSummary = '';
+    if (todayTest) {
+      const { day, cleanTitle } = extractDayAndCleanTitle(todayTest.title, todayTest.date);
+      todayShortLine = `${day} (${todayTest.date}) — ${todayTest.subjectName}`;
+      todayTestSummary = `**Aaj Ka Test (${todayTest.date} — ${day})**:\n• **Subject**: ${todayTest.subjectName} (${todayTest.subjectCode})\n• **Topic**: ${cleanTitle}\n• **Syllabus**: ${todayTest.syllabusCoverage || 'Textbook assigned pages'}\n• **Marks & Time**: 30 Marks • 45 Mins • Passing: 15/30`;
+    } else if (isSunday) {
+      todayShortLine = `Sunday (${todayFormatted}) — Holiday / Revision Day`;
+      todayTestSummary = `Aaj **Sunday (${todayFormatted})** hai — Weekly OFF & Revision Day! Agla test **${nextUpcomingTest?.subjectName || 'Monday'} (${nextUpcomingTest?.date || 'kal'})** ko hoga.`;
+    } else if (nextUpcomingTest) {
+      todayShortLine = `Next Test: ${nextUpcomingTest.date} — ${nextUpcomingTest.subjectName}`;
+      todayTestSummary = `Aaj (${todayFormatted}) koi naya test scheduled nahi. Agla scheduled test **${nextUpcomingTest.date}** ko **${nextUpcomingTest.subjectName}** ka hai.`;
+    }
+
+    let tomorrowTestSummary = '';
+    if (tomorrowTest) {
+      const { day, cleanTitle } = extractDayAndCleanTitle(tomorrowTest.title, tomorrowTest.date);
+      tomorrowTestSummary = `**Kal Ka Test (${tomorrowTest.date} — ${day})**:\n• **Subject**: ${tomorrowTest.subjectName} (${tomorrowTest.subjectCode})\n• **Topic**: ${cleanTitle}\n• **Syllabus**: ${tomorrowTest.syllabusCoverage || 'Textbook pages'}\n• **Marks**: 30 Marks (Passing: 15/30)`;
+    } else if (tomorrowMidnight.getDay() === 0) {
+      tomorrowTestSummary = `Kal **Sunday** hai — Weekly OFF (Revision & Rest Day). Agla test Monday ko **صحت و جسمانی تعلیم (Physical Education)** ka hoga.`;
+    } else {
+      tomorrowTestSummary = nextUpcomingTest
+        ? `Agla upcoming test **${nextUpcomingTest.date}** ko **${nextUpcomingTest.subjectName}** ka hai.`
+        : 'Upcoming timetable completed.';
+    }
+
+    // 3. Live Marks & Results
+    let testSummary = '';
+    let detailedMarksList: string[] = [];
+    if (certified && certified.length > 0) {
+      const totalObtained = certified.reduce((acc, r) => acc + (r.score || 0), 0);
+      const totalMax = certified.reduce((acc, r) => acc + (r.maxScore || 30), 0);
+      const pct = totalMax > 0 ? Math.round((totalObtained / totalMax) * 100) : 0;
+      const passedCount = certified.filter((r) => (r.score || 0) >= 15).length;
+
+      detailedMarksList = certified.slice(0, 8).map((r) => {
+        const title = r.testTitle || r.subjectName || 'Test';
+        const statusTag = (r.score || 0) >= 15 ? 'PASS ✅' : 'RETEST ⚠️';
+        return `• **${title}**: ${r.score}/${r.maxScore || 30} (${r.grade || 'B'}) — ${statusTag}`;
+      });
+      testSummary = `Total Certified Tests: **${certified.length}** (${passedCount} Passed) • Overall Average: **${pct}%**. Passing criteria: 15/30.`;
+    } else {
+      const submittedIds = Object.keys(statuses).filter((id) => statuses[id]?.status === 'submitted');
+      if (submittedIds.length > 0) {
+        testSummary = `${submittedIds.length} test(s) submit ho chuke hain aur Teacher Checking (Ahmad Sir) ka intezar hai. Certified marks check hone ke baad yahan update honge.`;
       } else {
-        testSummary = 'No tests submitted yet. First test starting Friday Nov 20.';
+        testSummary = `Abhi tak koi graded/certified test record nahi mila. Past tests (${pastTests.length}) aur aaj ka test Submit Test page se upload kiye ja sakte hain.`;
       }
-    } catch {}
+    }
 
-    // Today's Reading Quota & Pending Tasks
+    // 4. Daily Tasks
     let taskSummary = 'Daily reading quota: 2.5 pages/day.';
     try {
       const tasks = taskService.getTasks();
       const pending = tasks.filter((t) => !t.isSundayOff && t.status === 'pending');
-      if (pending && pending.length > 0) {
+      if (pending.length > 0) {
         const top = pending[0];
-        taskSummary = `Active Target: ${top.subjectName} — ${top.title} (${top.pagesRange || 'Daily Reading Quota'}). Pending tasks: ${pending.length}. Target deadline: February 28.`;
+        taskSummary = `Active Task: **${top.subjectName}** — ${top.title} (${top.pagesRange || '2.5 pages'}). Kul pending targets: ${pending.length}.`;
       } else {
-        taskSummary = 'All assigned targets for today are completed and verified.';
+        taskSummary = 'Aaj ke tamam reading targets mukammal hain!';
       }
     } catch {}
 
-    // Today's active test details (Live & Dynamic)
-    let todayTestSummary = 'Friday Nov 20, 2026: Islamiat Lazmi + Tarjuma-tul-Quran (2 Books Combined) — 30 Marks, Pass: 15/30.';
-    try {
-      const allTests = testService.getTests();
-      const foundToday =
-        allTests.find((t: TestItem) => isDateToday(t.date, t.title, t.id)) ||
-        allTests.find((t: TestItem) => t.status === 'ongoing') ||
-        allTests[0];
-
-      if (foundToday) {
-        todayTestSummary = `Today's Assessment (${foundToday.date}): ${foundToday.subjectName} — "${foundToday.title}" (30 Marks, 45 Mins, Pass: 15). Unlocked for active attempt.`;
-      }
-    } catch {}
-
-    const fullContextString = `Current Active User Context:
-- User Role: ${role === 'teacher' ? 'Faculty / Teacher' : 'Enrolled Student'}
-- Full Name: ${name}
-- Enrolled Class / Curriculum: ${academicClass} (BISE D.G. Khan Board)
-- Live Attendance: ${attendanceSummary}
-- Live Test Results: ${testSummary}
-- Active Daily Tasks: ${taskSummary}
-- Assessment Window: ${todayTestSummary}`;
+    const fullContextString = `Current Real-Time System Date: ${todayFormatted}
+User Role: ${role === 'teacher' ? 'Faculty Director (Ahmad)' : 'Enrolled Student (Henza Noor)'}
+Class & Board: ${academicClass} (BISE D.G. Khan Board, Punjab Textbook Board)
+7 Official Subjects:
+1. Monday: صحت و جسمانی تعلیم (Physical Education — FAIT-PED-11) [Urdu Medium]
+2. Tuesday: سرمایہ اردو و قواعد (Urdu Compulsory — FAIT-URD-11) [Urdu Medium]
+3. Wednesday: English Book 1, Plays, Poems & Sunshine Grammar (FAIT-ENG-11)
+4. Thursday: Computer Science & Entrepreneurship (IT Series — FAIT-CSC-11)
+5. Friday: 2 Books Combined — اسلامیات لازمی (FAIT-ISL-11) + ترجمۃ القرآن المجید (FAIT-TQM-11)
+6. Saturday: اصولِ معاشیات (Principles of Economics — FAIT-ECO-11) [Urdu Medium]
+7. Sunday: OFF / Revision Day
+Live Attendance: ${attendanceSummary}
+Today's Test Status: ${todayTest ? `${todayTest.date} - ${todayTest.subjectName}: ${todayTest.title}` : todayShortLine}
+Tomorrow's Test Status: ${tomorrowTest ? `${tomorrowTest.date} - ${tomorrowTest.subjectName}: ${tomorrowTest.title}` : 'See upcoming schedule'}
+Marks Summary: ${testSummary}
+Tasks Summary: ${taskSummary}`;
 
     return {
       role,
       name,
       email,
       academicClass,
+      todayFormatted,
+      todayShortLine,
+      todayTest,
+      tomorrowTest,
+      yesterdayTest,
+      nextUpcomingTest,
+      pastTests,
+      sortedTests,
+      statuses,
+      certified,
+      detailedMarksList,
       attendanceSummary,
       testSummary,
       taskSummary,
       todayTestSummary,
+      tomorrowTestSummary,
       fullContextString,
     };
   }
 
-  /**
-   * Execute Action in Portal State
-   */
   public executeAction(actionType: AIChatAction['actionType'], details?: string): {
     messageText: string;
     actionExecuted: string;
@@ -858,10 +983,11 @@ export class AIStudyBotService {
       const res = testService.unlockTestImmediately(details);
       return {
         messageText: `🔓 **Test Unlocked Successfully**:
-• Assessment: **${res.test ? res.test.subjectName : "Today's Assessment"}**
-• Status: Active Now (Window closes 11:59 PM)
-• Aap Daily Test Series grid ya Test Submission page se direct paper start kar sakte hain.`,
-        actionExecuted: "Today's Test Unlocked",
+• **Assessment**: ${res.test ? res.test.subjectName : "Today's Assessment"}
+• **Title**: ${res.test?.title || 'Daily 30-Marks Assessment'}
+• **Status**: Active & Unlocked Now
+• Aap **Daily Test Series** ya **Submitted Tests** page se apna paper open aur upload kar sakte hain.`,
+        actionExecuted: 'Test Unlocked',
       };
     }
 
@@ -870,10 +996,10 @@ export class AIStudyBotService {
       const res = attendanceService.markPresentToday(ctx.name);
       return {
         messageText: `🟢 **Daily Attendance Marked**:
-• Scholar: **${ctx.name}**
-• Time: **${res.record.timeMarked}**
-• Status: Present certified & recorded on portal.`,
-        actionExecuted: 'Daily Attendance Recorded',
+• **Student**: ${ctx.name}
+• **Time**: ${res.record.timeMarked}
+• **Status**: Present certified & saved on portal.`,
+        actionExecuted: 'Attendance Marked',
       };
     }
 
@@ -882,21 +1008,30 @@ export class AIStudyBotService {
       const tasks = taskService.getTasks();
       const todayTask = tasks.find((t) => !t.isSundayOff && t.status === 'pending');
       if (todayTask) {
-        taskService.submitTaskForApproval(todayTask.id, 'Reading quota completed by scholar.');
-        taskService.approveTask(todayTask.id, ctx.role === 'teacher' ? ctx.name : 'Faculty Lead', 'Approved via AI Desk');
+        taskService.submitTaskForApproval(todayTask.id, 'Reading quota completed.');
+        taskService.approveTask(
+          todayTask.id,
+          ctx.role === 'teacher' ? ctx.name : 'Ahmad',
+          'Approved via Study Hub AI'
+        );
       }
       return {
-        messageText: `📚 **Daily Reading Quota Marked Complete**:
-• Quota: 2.5 Pages / Day
-• Status: Approved & synchronized with course tracker.`,
-        actionExecuted: "Today's Quota Approved",
+        messageText: `📚 **Daily Reading Task Completed**:
+• Task: ${todayTask ? todayTask.title : '2.5 Pages Daily Quota'}
+• Status: Verified & updated in tracker.`,
+        actionExecuted: 'Task Completed',
       };
     }
 
     if (actionType === 'sync_google_sheet') {
       const ctx = this.getDynamicUserAcademicContext();
       integrationService.recordActivityInGoogleSheet({
-        date: new Date().toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }),
+        date: new Date().toLocaleDateString('en-US', {
+          weekday: 'short',
+          month: 'short',
+          day: 'numeric',
+          year: 'numeric',
+        }),
         studentName: ctx.name,
         activityType: 'General Activity',
         subject: ctx.academicClass,
@@ -906,335 +1041,659 @@ export class AIStudyBotService {
       });
       return {
         messageText: `📊 **Google Sheets Synchronized**:
-• Connected Sheet: Official FA-IT Academic Ledger
-• Sync Time: ${new Date().toLocaleTimeString()}
-• Tamam attendance aur test marks Google Sheet mein update ho gaye hain.`,
-        actionExecuted: 'Google Sheet Synchronized',
-      };
-    }
-
-    if (actionType === 'reschedule_test') {
-      return {
-        messageText: `📅 **Test Series Schedule Adjusted**:
-• Aaj ka test window kal subah 10:00 AM ke liye adjust ho gaya hai.`,
-        actionExecuted: 'Test Rescheduled',
+• Attendance aur certified marks ledger ke sath sync ho gaye hain (${new Date().toLocaleTimeString()}).`,
+        actionExecuted: 'Google Sheet Synced',
       };
     }
 
     if (actionType === 'check_marks') {
       const ctx = this.getDynamicUserAcademicContext();
+      const breakdown =
+        ctx.detailedMarksList.length > 0 ? `\n\n${ctx.detailedMarksList.join('\n')}` : '';
       return {
-        messageText: `📊 **Certified Academic Test Scores**:
-• Scholar: **${ctx.name}** (${ctx.academicClass})
-• ${ctx.testSummary}`,
-        actionExecuted: 'Certified Scores Retrieved',
+        messageText: `📊 **Live Marks Report (${ctx.name})**:\n• ${ctx.testSummary}${breakdown}`,
+        actionExecuted: 'Marks Retrieved',
       };
     }
 
     if (actionType === 'share_whatsapp') {
       const ctx = this.getDynamicUserAcademicContext();
       const text = encodeURIComponent(
-        `🇵🇰 Global Science Academy Academic Report\nStudent: ${ctx.name} (${ctx.academicClass})\nAttendance: ${ctx.attendanceSummary}\nScores: ${ctx.testSummary}\nGoal: Complete 6 Books before February 28, 2027`
+        `🇵🇰 Global Science Academy Report\nStudent: ${ctx.name}\nDate: ${ctx.todayFormatted}\nAttendance: ${ctx.attendanceSummary}\nScores: ${ctx.testSummary}`
       );
       if (typeof window !== 'undefined') {
         window.open(`https://wa.me/?text=${text}`, '_blank');
       }
       return {
-        messageText: `📲 WhatsApp summary link generated.`,
-        actionExecuted: 'WhatsApp Link Dispatched',
+        messageText: `📲 WhatsApp progress report link open kar diya gaya hai.`,
+        actionExecuted: 'WhatsApp Shared',
       };
     }
 
     return {
-      messageText: `Action executed successfully.`,
-      actionExecuted: 'Action Executed',
+      messageText: `Action completed successfully.`,
+      actionExecuted: 'Done',
     };
   }
 
   /**
-   * Main Query Processor: Direct, Real-Time AI First, Smart Fallback
+   * Main AI Query Router:
+   * 1) Conversational Greetings & Thanks
+   * 2) Explicit Portal Actions
+   * 3) Real-Time Portal Data Queries (Today/Tomorrow/Past Tests, Schedule, Marks, Attendance)
+   * 4) Live Google Gemini API (with full multi-turn history & systemInstruction)
+   * 5) Deep Local Academic Engine (Textbook KB + 90 Tests + Grammar Hub + History-aware Follow-ups)
    */
   public async askAI(query: string, history?: AIChatMessage[]): Promise<AIChatMessage> {
     this.loadConfig();
     const qTrimmed = query.trim();
     const qLower = qTrimmed.toLowerCase();
     const userCtx = this.getDynamicUserAcademicContext();
+    const nowTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
-    // 1. Natural Conversational Greetings (No syllabus dump, simple warm 1-line answer)
-    const isGreeting = /^(hi|hello|hey|salam|assalam|slaam|aoa|kese ho|kaise ho|kia haal hai|kya haal|how are you|who are you|tum kon ho|ap kon ho)[\s!?.]*$/i.test(qLower);
+    // 1. Natural Conversational Greetings & Politeness
+    const isGreeting = /^(hi|hello|hey|salam|assalam|assalam[- ]?o[- ]?alaikum|wsalam|aoa|slaam|kese ho|kaise ho|kia haal|kya haal|how are you|who are you|tum kon ho|ap kon ho)[\s!?.]*$/i.test(
+      qLower
+    );
     if (isGreeting) {
-      const isUrduScript = /[\u0600-\u06FF]/.test(query);
+      const isUrduScript = /[\u0600-\u06FF]/.test(qTrimmed);
       const isEnglish = /^(hi|hello|hey|how are you|who are you)[\s!?.]*$/i.test(qLower);
 
-      let greetingText = '';
+      let text = '';
       if (isUrduScript) {
-        greetingText = `وعلیکم السلام! میں آپ کا سٹڈی ہب اے آئی کوپائلٹ ہوں۔ آپ مجھ سے روزانہ ٹیسٹ، نصاب، حاضری، مارکس، یا کسی بھی مضمون کے بارے میں سوال پوچھ سکتے ہیں۔`;
+        text = `وعلیکم السلام! میں آپ کا سٹڈی ہب اے آئی اسسٹنٹ ہوں۔\n• **آج (${userCtx.todayFormatted})**: ${userCtx.todayShortLine}\nآپ مجھ سے ٹیسٹ شیڈول، نمبرز، حاضری یا کسی بھی کتاب کے سوال کے بارے میں پوچھ سکتے ہیں۔`;
       } else if (isEnglish) {
-        greetingText = `Hello! I am your Study Hub Academic AI Copilot. I can assist you with your 1st Year FA-IT syllabus, today's test schedule, attendance, marks, and course concepts. How can I assist you?`;
+        text = `Hello **${userCtx.name}**! I am your Study Hub Academic Copilot.\n• **Today (${userCtx.todayFormatted})**: ${userCtx.todayShortLine}\nAsk me about today's test, your marks, attendance, or any topic from your 7 FA-IT textbooks.`;
       } else {
-        greetingText = `Walaikum Assalam! Main aapka Study Hub AI Assistant hoon. Main aapke tests, syllabus, attendance, marks, aur tamaam subjects (Computer Science, English, Urdu, Economics, Physical Ed, Islamiat) mein live madad ke liye hazir hoon. Aap koi bhi sawal pooch sakte hain!`;
+        text = `Walaikum Assalam **${userCtx.name}**! Main hazir hoon.\n• **Aaj (${userCtx.todayFormatted})**: ${userCtx.todayShortLine}\nAap mujh se aaj/kal ka test, marks, hazri, ya kisi bhi subject (Computer, English, Urdu, Economics, Physical Ed, Islamiat, Quran) ke sawal pooch sakte hain.`;
       }
 
       return {
         id: `msg_${Date.now()}`,
         sender: 'assistant',
-        text: greetingText,
-        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        text,
+        sourceLabel: 'Study Hub AI',
+        timestamp: nowTime,
       };
     }
 
-    // 2. Explicit Operational Actions (Fuzzy intent recognition)
-    const isUnlockIntent = /(unlock|kholo|un-lock)/i.test(qLower) && /(test|paper|assessment|quiz)/i.test(qLower);
-    if (isUnlockIntent) {
+    const isThanks = /^(thanks|thank you|shukriya|jazakallah|ok|okay|theek hai|acha|nice|good|great|bohat acha|zabardast)[\s!?.]*$/i.test(
+      qLower
+    );
+    if (isThanks) {
+      return {
+        id: `msg_${Date.now()}`,
+        sender: 'assistant',
+        text: `Khush rahiye! Agar kisi bhi chapter ke MCQs, short questions, ya aaj ke test ki tayyari chahiye to bas topic likh dein.`,
+        sourceLabel: 'Study Hub AI',
+        timestamp: nowTime,
+      };
+    }
+
+    // 2. Explicit Operational Actions
+    if (/(unlock|kholo|un-lock)/i.test(qLower) && /(test|paper|assessment|quiz)/i.test(qLower)) {
       const res = this.executeAction('unlock_today_test');
       return {
         id: `msg_${Date.now()}`,
         sender: 'assistant',
         text: res.messageText,
         actionExecuted: res.actionExecuted,
-        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        sourceLabel: 'Portal Action',
+        timestamp: nowTime,
       };
     }
 
-    const isAttendanceMarkIntent = /(mark|lagao|laga do|record|register|bharo)/i.test(qLower) && /(attendance|hazri|presence|haazri)/i.test(qLower);
-    if (isAttendanceMarkIntent) {
+    if (
+      /(mark|lagao|laga do|record|register|bharo)/i.test(qLower) &&
+      /(attendance|hazri|presence|haazri)/i.test(qLower)
+    ) {
       const res = this.executeAction('mark_attendance');
       return {
         id: `msg_${Date.now()}`,
         sender: 'assistant',
         text: res.messageText,
         actionExecuted: res.actionExecuted,
-        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        sourceLabel: 'Portal Action',
+        timestamp: nowTime,
       };
     }
 
-    const isTaskCompleteIntent = /(complete|mark done|done|khatam|parh lia|parh li|mukammal)/i.test(qLower) && /(task|quota|reading|homework|hisa)/i.test(qLower);
-    if (isTaskCompleteIntent) {
+    if (
+      /(complete|mark done|done|khatam|parh lia|parh li|mukammal)/i.test(qLower) &&
+      /(task|quota|reading|homework|hisa)/i.test(qLower)
+    ) {
       const res = this.executeAction('complete_today_task');
       return {
         id: `msg_${Date.now()}`,
         sender: 'assistant',
         text: res.messageText,
         actionExecuted: res.actionExecuted,
-        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        sourceLabel: 'Portal Action',
+        timestamp: nowTime,
       };
     }
 
-    const isSyncIntent = /(sync|update|bhejo)/i.test(qLower) && /(sheet|google sheet|ledger)/i.test(qLower);
-    if (isSyncIntent) {
+    if (/(sync|update|bhejo)/i.test(qLower) && /(sheet|google sheet|ledger)/i.test(qLower)) {
       const res = this.executeAction('sync_google_sheet');
       return {
         id: `msg_${Date.now()}`,
         sender: 'assistant',
         text: res.messageText,
         actionExecuted: res.actionExecuted,
-        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        sourceLabel: 'Portal Action',
+        timestamp: nowTime,
       };
     }
 
-    // 3. INSTANT LOCAL FIRST: Direct Portal & Knowledge Match (0ms Lag, 100% Accurate)
-    const localDirectMatch = this.getDirectDynamicSyllabusAnswer(qTrimmed, userCtx, false);
-    if (localDirectMatch) {
+    // 3. Real-Time Live Portal State Answers (100% Exact Live Data, Zero Stale Dates)
+    const livePortalAnswer = this.getLivePortalAnswer(qTrimmed, userCtx);
+    if (livePortalAnswer) {
       return {
-        id: `msg_instant_${Date.now()}`,
+        id: `msg_live_${Date.now()}`,
         sender: 'assistant',
-        text: localDirectMatch,
-        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        text: livePortalAnswer.text,
+        actions: livePortalAnswer.actions,
+        sourceLabel: 'Live Portal Data',
+        timestamp: nowTime,
       };
     }
 
-    // 4. Cloud LLM Call (OpenAI / Gemini / Anthropic) with Strict 3.5-Second Timeout
+    // 4. Resolve Follow-Up Query with Conversation History Context
+    const effectiveQuery = this.expandFollowUpQuery(qTrimmed, history);
+
+    // 5. Try Live Cloud AI First (Google Gemini / OpenAI / Anthropic) for Genuine Reasoning
     if (this.config.provider !== 'offline' && this.config.apiKey && this.config.apiKey.trim().length > 10) {
       try {
+        const timeoutMs = 8000;
         const timeoutPromise = new Promise<never>((_, reject) =>
-          setTimeout(() => reject(new Error('Cloud API timeout (3.5s exceeded)')), 3500)
+          setTimeout(() => reject(new Error('Cloud API timeout (8s)')), timeoutMs)
         );
 
         let cloudPromise: Promise<AIChatMessage>;
-        if (this.config.provider === 'openai') {
-          cloudPromise = this.callOpenAIAPI(qTrimmed, history);
-        } else if (this.config.provider === 'gemini') {
-          cloudPromise = this.callGeminiAPI(qTrimmed);
+        if (this.config.provider === 'gemini') {
+          cloudPromise = this.callGeminiAPI(effectiveQuery, userCtx, history);
+        } else if (this.config.provider === 'openai') {
+          cloudPromise = this.callOpenAIAPI(effectiveQuery, userCtx, history);
         } else {
-          cloudPromise = this.callAnthropicAPI(qTrimmed);
+          cloudPromise = this.callAnthropicAPI(effectiveQuery);
         }
 
-        return await Promise.race([cloudPromise, timeoutPromise]);
+        const cloudReply = await Promise.race([cloudPromise, timeoutPromise]);
+        this.lastCloudError = null;
+        return cloudReply;
       } catch (err: any) {
-        console.warn('Cloud API timeout or error, delivering instant academic response:', err?.message || err);
+        this.lastCloudError = err?.message || 'Cloud error';
+        console.warn('Cloud LLM unavailable, switching smoothly to Academic Syllabus Engine:', this.lastCloudError);
       }
     }
 
-    // 5. Intelligent Fallback (Fast & accurate guidance)
+    // 6. Mature Deep Academic Syllabus Engine (Uses ACADEMIC_KNOWLEDGE + TEXTBOOK_KNOWLEDGE_BASE + GRAMMAR + 90 TESTS)
+    const deepAnswer = this.getDeepAcademicAnswer(qTrimmed, effectiveQuery, userCtx, history);
     return {
-      id: `msg_direct_${Date.now()}`,
+      id: `msg_acad_${Date.now()}`,
       sender: 'assistant',
-      text: this.getDirectDynamicSyllabusAnswer(qTrimmed, userCtx, true),
-      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      text: deepAnswer.text,
+      urduText: deepAnswer.urduText,
+      sourceLabel: 'Syllabus Engine (7 Books)',
+      timestamp: nowTime,
     };
   }
 
   /**
-   * Direct, Straight Syllabus & Live Portal Answers (NO echoing, NO canned filler)
+   * Handles live portal queries dynamically using real current system time & storage state.
    */
-  private getDirectDynamicSyllabusAnswer(query: string, userCtx: ReturnType<typeof this.getDynamicUserAcademicContext>, allowFallback = true): string {
-    const qLower = query.toLowerCase();
-    const isUrduScript = /[\u0600-\u06FF]/.test(query);
+  private getLivePortalAnswer(
+    query: string,
+    userCtx: ReturnType<typeof this.getDynamicUserAcademicContext>
+  ): { text: string; actions?: AIChatAction[] } | null {
+    const q = query.toLowerCase();
 
-    // A. Query: Today's Test
-    const isAskingTodayTest =
-      /(aaj ka test|today('?s)? test|current test|konsa test hai aaj|aaj konsa test|test today)/i.test(qLower);
-    if (isAskingTodayTest) {
-      return `📝 **Today's Assessment Information**:\n• ${userCtx.todayTestSummary}\n\n• **Total Marks**: 30 Marks &bull; **Time Allowed**: 45 Minutes &bull; **Passing Criteria**: 15 Marks (50%)\n• Aap Daily Test Series grid ya Test Submission page se direct paper attempt kar sakte hain.`;
+    // A. Today's Test
+    if (
+      /(aaj ka test|aaj konsa test|today('?s)? test|current test|konsa test hai aaj|test today|aaj kya test)/i.test(
+        q
+      )
+    ) {
+      return {
+        text: `${userCtx.todayTestSummary}\n\n• **Date**: ${userCtx.todayFormatted}\n• **Submission**: Aap **Submitted Tests** page par left side paper dekh kar right side camera se solution pages upload kar sakti hain.`,
+        actions: userCtx.todayTest
+          ? [{ id: 'act_unlock', label: '🔓 Unlock / Open Test', actionType: 'unlock_today_test' }]
+          : undefined,
+      };
     }
 
-    // B. Query: Tomorrow's Test / Next Test
-    const isAskingTomorrowTest =
-      /(kal ka test|tomorrow('?s)? test|next test|friday ka test|agle test|pehle test)/i.test(qLower);
-    if (isAskingTomorrowTest) {
-      return `📅 **Today's Assessment (Friday, Nov 20, 2026)**:\n• **Subjects (2 Books Combined)**: Islamiat Lazmi + Tarjuma-tul-Quran (Test 1)\n• **Syllabus**: Aqeedah-e-Tauheed, Akhlaq-o-Aadaab + Surah Maryam (Ayaat 1-36)\n• **Format**: 30 Marks &bull; 45 Minutes &bull; Passing: 15/30\n• Har Friday ko 2 books ka combined test hota hai aur Sunday mukammal OFF hota hai.`;
+    // B. Tomorrow's / Next Test
+    if (
+      /(kal ka test|tomorrow('?s)? test|next test|agla test|agle test|kal kya test|kal konsa test)/i.test(
+        q
+      )
+    ) {
+      return {
+        text: `${userCtx.tomorrowTestSummary}\n\n• **Passing Marks**: 15 / 30 (50%)\n• **Format**: Section A (MCQs 10M) + Section B (Short 10M) + Section C (Long 10M).`,
+      };
     }
 
-    // C. Query: Full Timetable / Schedule
-    const isAskingSchedule =
-      /(schedule|timetable|time table|routine|test plan|hafte ka schedule|timing|schedule batao)/i.test(qLower);
-    if (isAskingSchedule) {
-      return `🗓️ **Official 15-Week Test Series Timetable (Starting Friday Nov 20)**:\n• **Friday**: 2 Books Combined (Islamiat Lazmi + Tarjuma-tul-Quran)\n• **Saturday**: Principles of Economics\n• **Sunday**: 🌴 **100% OFF (Rest & Revision Day)**\n• **Monday**: Physical & Health Education\n• **Tuesday**: Urdu & Grammar\n• **Wednesday**: English & Grammar\n• **Thursday**: Computer Science & IT\n\nKul 90 tests hain. Har test 30 marks ka hai aur passing threshold 15 marks hai.`;
+    // C. Yesterday / Past / Missed Tests
+    if (
+      /(kal kya tha|yesterday|pichla test|guzre|missed test|past test|pichle test)/i.test(q)
+    ) {
+      const recentPast = userCtx.pastTests.slice(-5).reverse();
+      if (recentPast.length === 0) {
+        return {
+          text: `Abhi tak koi guzra hua test nahi hai — aaj (${userCtx.todayFormatted}) se schedule active hai.`,
+        };
+      }
+      const list = recentPast
+        .map((t) => {
+          const cert = userCtx.certified.find((c) => c.testId === t.id);
+          const stat = userCtx.statuses[t.id];
+          const badge = cert
+            ? `${cert.score}/${cert.maxScore || 30} (${cert.score >= 15 ? 'Pass ✅' : 'Retest ⚠️'})`
+            : stat?.status === 'submitted'
+            ? 'Submitted (Checking Pending)'
+            : 'Pending Submit';
+          return `• **${t.date}** — ${t.subjectName.split('(')[0].trim()} — *${badge}*`;
+        })
+        .join('\n');
+
+      return {
+        text: `🕒 **Guzre Huwe / Recent Tests (${userCtx.pastTests.length} total past)**:\n${list}\n\nAap **Submitted Tests → 🕒 گزرے ہوئے ٹیسٹ (Past Days)** tab se kisi bhi guzre test ka paper abhi bhi submit ya retake kar sakti hain.`,
+      };
     }
 
-    // D. Query: Personal Marks / Result
-    const isAskingMarks =
-      /(mere marks|mera result|my score|kitne marks|kitne number|obtained marks|check result|test score|karkardagi)/i.test(qLower);
-    if (isAskingMarks) {
-      return `📊 **Your Certified Academic Test Scores**:\n• Scholar: **${userCtx.name}** (${userCtx.academicClass})\n• ${userCtx.testSummary}\n\nTamam papers BISE DG Khan board examination standards ke mutabiq 30-mark diagnostic format par check hotay hain.`;
+    // D. Full Schedule / Timetable / This Week
+    if (
+      /(schedule|timetable|time table|routine|test plan|hafte ka|is hafte|this week|weekly plan|timing)/i.test(
+        q
+      )
+    ) {
+      const now = new Date();
+      const todayMid = this.getMidnightDate(now).getTime();
+      const nextWeekTests = userCtx.sortedTests
+        .filter((t) => {
+          const ms = this.getMidnightDate(parseDateRobust(t.date)).getTime();
+          return ms >= todayMid && ms <= todayMid + 6 * 86400000;
+        })
+        .map((t) => {
+          const { day } = extractDayAndCleanTitle(t.title, t.date);
+          return `• **${day} (${t.date})**: ${t.subjectName}`;
+        })
+        .join('\n');
+
+      return {
+        text: `🗓️ **Official 15-Week Test Series Timetable (BISE DG Khan Pattern)**:
+• **Monday**: صحت و جسمانی تعلیم (Physical Education — Urdu)
+• **Tuesday**: سرمایہ اردو و قواعد (Urdu Compulsory)
+• **Wednesday**: English Book 1 & Sunshine Grammar
+• **Thursday**: Computer Science & Entrepreneurship
+• **Friday**: 2 Books Combined (اسلامیات لازمی + ترجمۃ القرآن المجید)
+• **Saturday**: اصولِ معاشیات (Principles of Economics — Urdu)
+• **Sunday**: 🌴 **100% OFF (Revision & Rest Day)**
+
+**Agle 7 Din ke Scheduled Tests**:
+${nextWeekTests || '• Check Daily Test Series page for full 90-test calendar.'}
+
+Har test **30 Marks** (45 Mins) ka hai aur passing threshold **15 Marks (50%)** hai.`,
+      };
     }
 
-    // E. Query: Attendance / Hazri
-    const isAskingAttendance =
-      /(attendance|hazri|haazri|presence)/i.test(qLower) &&
-      /(kitni|kya|lagi|batao|check|percentage|status|record|dekho)/i.test(qLower);
-    if (isAskingAttendance) {
-      return `🟢 **Your Live Attendance Status**:\n• Scholar: **${userCtx.name}**\n• ${userCtx.attendanceSummary}\n\nDaily attendance portal par digital status ke mutabiq certify hoti hai.`;
+    // E. Personal Marks / Result
+    if (
+      /(mere marks|mera result|my score|kitne marks|kitne number|obtained marks|check result|test score|karkardagi|grade|report card)/i.test(
+        q
+      )
+    ) {
+      const breakdown =
+        userCtx.detailedMarksList.length > 0 ? `\n\n${userCtx.detailedMarksList.join('\n')}` : '';
+      return {
+        text: `📊 **Certified Marks & Academic Performance (${userCtx.name})**:\n• ${userCtx.testSummary}${breakdown}\n\n• **Note**: 15 se kam marks hone par automatically **Retest** active ho jata hai.`,
+        actions: [{ id: 'act_marks', label: '🔄 Refresh Marks', actionType: 'check_marks' }],
+      };
     }
 
-    // F. Query: Daily Reading Quota / Tasks
-    const isAskingTask =
-      /(task|quota|homework|reading|target|daily target)/i.test(qLower);
-    if (isAskingTask) {
-      return `📚 **Today's Reading Quota & Task Target**:\n• ${userCtx.taskSummary}\n\nHar roz 2.5 pages ka reading quota complete karein taake 28 February tak poora syllabus easily complete ho jaye.`;
+    // F. Attendance / Hazri
+    if (
+      /(attendance|hazri|haazri|presence)/i.test(q) &&
+      /(kitni|kya|lagi|batao|check|percentage|status|record|dekho|meri|mera)/i.test(q)
+    ) {
+      return {
+        text: `🟢 **Live Attendance Record (${userCtx.name})**:\n• ${userCtx.attendanceSummary}`,
+        actions: [{ id: 'act_att', label: '🟢 Mark Attendance Today', actionType: 'mark_attendance' }],
+      };
     }
 
-    // G. Query: 7 Books List
-    const isAskingBooksList =
-      /(7 books|kitni books|kitne subject|books konsi|subjects kon|subjects list)/i.test(qLower);
-    if (isAskingBooksList) {
-      return `📚 **Official 7 Textbooks (1st Year FA-IT Punjab Board)**:\n1. **Computer Science** (IT Series Punjab Curriculum)\n2. **Principles of Economics** (Usool-e-Maashiyat)\n3. **English Book 1** (Short Stories & Plays)\n4. **Urdu Compulsory** (Sarmaya-e-Urdu)\n5. **Physical & Health Education** (Sehat-o-Jismani Taleem)\n6. **Islamiat Lazmi** (Islamic Studies Compulsory)\n7. **Tarjuma-tul-Quran Majeed** (Quran Translation 11)\n\nTamam original PDF books Library aur PDF Viewer mein available hain.`;
+    // G. Daily Tasks / Quota
+    if (/(today('?s)? task|daily task|mera task|reading quota|daily target|homework)/i.test(q)) {
+      return {
+        text: `📚 **Daily Study Target & Quota**:\n• ${userCtx.taskSummary}\n• Target Goal: Tamam 7 books ka syllabus **28 February 2027** se pehle complete karna.`,
+        actions: [{ id: 'act_task', label: '✅ Complete Today Quota', actionType: 'complete_today_task' }],
+      };
     }
 
-    // H. Query: Redacted / Excluded Syllabus (PECTAA ALP 2026-27)
-    const isAskingRedacted =
-      /(redacted|smart syllabus|alp|syllabus cut|excluded|hata diya)/i.test(qLower);
-    if (isAskingRedacted) {
-      return `✂️ **PECTAA ALP 2026-27 Redacted (Excluded) Syllabus**:\n• **English**: Stories 4, 7, 9, 12 excluded from tests.\n• **Urdu**: Charpai, Pakistani Zabanain, Kharha Darn, Tip Tip Boota Boota excluded.\n• **Computer Science**: Topic 1.5, 2.8-2.10, 3.3.3, 5.3, 5.4.1.5, 6.4-6.5, 7.3, 9.5 excluded.\n\nStudy Hub ke tamaam 90 tests strictly is official redacted notification ke mutabiq design kiye gaye hain.`;
+    // H. 7 Books List
+    if (/(7 books|kitni books|kitne subject|books konsi|subjects kon|subjects list|hamari books)/i.test(q)) {
+      return {
+        text: `📚 **1st Year FA-IT Official 7 Books (Punjab Textbook Board)**:
+1. **Computer Science & Entrepreneurship** (IT Series — Thursday)
+2. **اصولِ معاشیات (Principles of Economics — Urdu Medium)** (Saturday)
+3. **صحت و جسمانی تعلیم (Physical Education — Urdu Medium)** (Monday)
+4. **سرمایہ اردو ۱۱ و شرح سرمایہ اردو** (Tuesday)
+5. **English Book 1 (Short Stories, Plays, Poems & Grammar)** (Wednesday)
+6. **اسلامیات لازمی گیارہویں جماعت** (Friday Combined)
+7. **ترجمۃ القرآن المجید گیارہویں جماعت** (Friday Combined)
+
+Tamam authentic scanned books aur syllabus pages **View PDF** me test-by-test sliced available hain.`,
+      };
     }
 
-    // I. High-Accuracy Matcher from Knowledge Base
+    // I. Redacted / Excluded ALP Syllabus
+    if (/(redacted|smart syllabus|alp|syllabus cut|excluded|hata diya|deleted chapters|cut syllabus)/i.test(q)) {
+      return {
+        text: `✂️ **PECTAA / BISE ALP 2026–27 Redacted (Excluded) Syllabus**:
+• **English 11**: Stories 4 (*Thank You, M'am*), 7 (*The Use of Force*), 9 (*The Foolish Quack*), 12 (*The Gift of the Magi*) aur selected poems tests se excluded hain.
+• **Urdu 11**: چڑیا گھر / چارپائی، پاکستانی زبانیں، کھڑا ڈارن، ٹپ ٹپ بوٹا بوٹا excluded hain.
+• **Computer Science 11**: Topics 1.5, 2.8–2.10, 3.3.3, 5.3, 5.4.1.5, 6.4–6.5, 7.3, 9.5 excluded hain.
+
+Study Hub ke tamam **90 tests** aur sliced PDFs strictly smart syllabus ke mutabiq hain.`,
+      };
+    }
+
+    // J. Paper Pattern / Passing Criteria
+    if (/(paper pattern|marks division|passing marks|kitne number chahiye|30 marks pattern)/i.test(q)) {
+      return {
+        text: `📝 **BISE D.G. Khan 30-Mark Daily Test Paper Pattern**:
+• **Section A — Objective MCQs**: 10 Marks (5/10 MCQs)
+• **Section B — Short Questions**: 10 Marks (5 × 2 = 10 Marks)
+• **Section C — Long / Essay / Diagram**: 10 Marks
+• **Total Time**: 45 Minutes
+• **Passing Marks**: **15 / 30 (50%)** — Agar 15 se kam marks aayein to Retest dena laazmi hai.`,
+      };
+    }
+
+    return null;
+  }
+
+  /**
+   * Expands short follow-up requests ("iske mcqs do", "urdu mein batao", "more detail")
+   * using the last substantive user/assistant exchange in chat history.
+   */
+  private expandFollowUpQuery(query: string, history?: AIChatMessage[]): string {
+    if (!history || history.length === 0) return query;
+    const isShortFollowUp =
+      query.split(/\s+/).length <= 7 &&
+      /(mcq|mcqs|short question|long question|example|misaal|urdu|english|detail|explain more|mazeed|samjhao|iske|iska|iski|about it|is ke|is ka|summary|khulasa)/i.test(
+        query
+      );
+
+    if (!isShortFollowUp) return query;
+
+    // Look back through last 4 messages to find the topic being discussed
+    const recentUsers = history.filter((m) => m.sender === 'user').slice(-3);
+    const prevTopic = recentUsers
+      .reverse()
+      .find((m) => m.text.trim().toLowerCase() !== query.trim().toLowerCase());
+
+    if (prevTopic) {
+      return `${query} (Previous topic context: ${prevTopic.text})`;
+    }
+    return query;
+  }
+
+  /**
+   * Comprehensive multi-source syllabus search engine (ACADEMIC_KNOWLEDGE + TEXTBOOK_KNOWLEDGE_BASE + GRAMMAR + 90 TESTS).
+   */
+  private getDeepAcademicAnswer(
+    rawQuery: string,
+    effectiveQuery: string,
+    userCtx: ReturnType<typeof this.getDynamicUserAcademicContext>,
+    history?: AIChatMessage[]
+  ): { text: string; urduText?: string } {
+    const qLower = effectiveQuery.toLowerCase();
+    const rawLower = rawQuery.toLowerCase();
+    const isUrduScript = /[\u0600-\u06FF]/.test(rawQuery);
+    const isRomanUrdu =
+      /\b(kya|hai|hain|batao|kaise|mera|meri|meray|kab|samjhao|acha|theek|chahiye|mein|main|hoti|hota|konsa|konsi|kitne|do|banao|likho|faraq|farq|tareef)\b/i.test(
+        rawLower
+      );
+    const wantsMcqs = /\b(mcq|mcqs|objective|quiz|test question)\b/i.test(rawLower);
+    const wantsShortQs = /\b(short question|short q|mukhtasar|sawalat)\b/i.test(rawLower);
+    const wantsUrduStyle = isUrduScript || /\b(in urdu|urdu mein|urdu me)\b/i.test(rawLower);
+
+    // Tokenize search query cleanly
+    const stopWords = new Set([
+      'what', 'is', 'are', 'the', 'explain', 'tell', 'me', 'about', 'difference', 'between',
+      'give', 'notes', 'define', 'definition', 'kya', 'hai', 'hain', 'batao', 'samjhao',
+      'mein', 'me', 'hein', 'aur', 'ka', 'ki', 'ke', 'ko', 'se', 'in', 'urdu', 'english',
+      'please', 'plz', 'can', 'you', 'how', 'why', 'which', 'of', 'for', 'and', 'or',
+      'short', 'long', 'question', 'questions', 'mcq', 'mcqs', 'isko', 'iska', 'iski',
+      'iske', 'previous', 'topic', 'context', 'detail', 'mazeed', 'example',
+    ]);
+
     const normalizedQ = qLower
       .replace(/[\-_/\\,;:!?'"()]/g, ' ')
-      .replace(/\s+e\s+/g, ' ')
       .replace(/\s+/g, ' ')
       .trim();
 
-    const stopWords = ['what', 'is', 'the', 'explain', 'tell', 'about', 'difference', 'between', 'give', 'notes', 'kya', 'hai', 'hain', 'batao', 'samjhao', 'mein', 'hein', 'define'];
-    const tokens = normalizedQ
-      .split(/\s+/)
-      .filter((w) => w.length >= 2 && !stopWords.includes(w));
+    const tokens = normalizedQ.split(/\s+/).filter((w) => w.length >= 2 && !stopWords.has(w));
 
-    let bestMatch: (typeof ACADEMIC_KNOWLEDGE)[0] | null = null;
-    let bestScore = 0;
+    // 1. Score ACADEMIC_KNOWLEDGE entries
+    let bestAK: KnowledgeEntry | null = null;
+    let bestAKScore = 0;
 
     for (const item of ACADEMIC_KNOWLEDGE) {
       let score = 0;
       for (const kw of item.keywords) {
         const kwLower = kw.toLowerCase();
         if (normalizedQ.includes(kwLower) || qLower.includes(kwLower)) {
-          score += 40 + kwLower.length * 2;
+          score += 50 + kwLower.length * 2;
         } else {
-          for (const token of tokens) {
-            if (kwLower.includes(token)) {
-              score += token.length >= 4 ? 8 : 4;
-            }
+          for (const t of tokens) {
+            if (kwLower === t) score += 28;
+            else if (kwLower.includes(t) && t.length >= 4) score += 12;
           }
         }
       }
-      if (score > bestScore) {
-        bestScore = score;
-        bestMatch = item;
+      if (score > bestAKScore) {
+        bestAKScore = score;
+        bestAK = item;
       }
     }
 
-    if (bestMatch && bestScore >= 8) {
-      if (isUrduScript && bestMatch.urdu) {
-        return bestMatch.urdu;
+    // 2. Score TEXTBOOK_KNOWLEDGE_BASE (7 Official Books Chapters, KeyPoints, Board Questions)
+    let bestChapterMatch: {
+      bookTitle: string;
+      urduBookTitle: string;
+      subjectCode: string;
+      chapter: (typeof TEXTBOOK_KNOWLEDGE_BASE)[string]['chapters'][0];
+    } | null = null;
+    let bestChapScore = 0;
+
+    for (const book of Object.values(TEXTBOOK_KNOWLEDGE_BASE)) {
+      for (const chap of book.chapters) {
+        const hay = `${book.bookTitle} ${book.urduBookTitle} ${chap.title} ${chap.urduTitle || ''} ${chap.summary} ${chap.keyPoints.join(' ')}`.toLowerCase();
+        let score = 0;
+        for (const t of tokens) {
+          if (hay.includes(t)) {
+            score += t.length >= 5 ? 14 : 7;
+          }
+        }
+        // Boost if chapter number explicitly matched (e.g., "chapter 2" or "unit 2" or "bab 1")
+        const chapNumMatch = qLower.match(/(?:chapter|unit|ch|bab)\s*(\d+)/i);
+        if (chapNumMatch && parseInt(chapNumMatch[1], 10) === chap.chapterNum) {
+          score += 20;
+        }
+        if (score > bestChapScore) {
+          bestChapScore = score;
+          bestChapterMatch = {
+            bookTitle: book.bookTitle,
+            urduBookTitle: book.urduBookTitle,
+            subjectCode: book.subjectCode,
+            chapter: chap,
+          };
+        }
       }
-      // Check if user asked in Roman Urdu
-      const isRomanUrdu = /\b(kya|hai|hain|batao|kaise|mera|meri|meray|kab|samjhao|acha|theek|chahiye|mein|main|hoti|hota)\b/i.test(query);
-      if (isRomanUrdu && bestMatch.romanUrdu) {
-        return bestMatch.romanUrdu;
-      }
-      return bestMatch.english;
     }
 
-    if (!allowFallback) {
-      return '';
+    // 3. Score Grammar Hub (Letters, Applications, Dialogues, Tenses, Idioms, Pairs)
+    let bestGrammar: (typeof URDU_GRAMMAR_ITEMS)[0] | null = null;
+    let bestGrammarScore = 0;
+    const allGrammar = [...URDU_GRAMMAR_ITEMS, ...ENGLISH_GRAMMAR_ITEMS];
+    for (const g of allGrammar) {
+      const hay = `${g.title} ${g.urduTitle || ''} ${g.subtitle || ''} ${g.content} ${(g.tags || []).join(' ')}`.toLowerCase();
+      let score = 0;
+      for (const t of tokens) {
+        if (hay.includes(t)) score += t.length >= 5 ? 15 : 8;
+      }
+      if (score > bestGrammarScore) {
+        bestGrammarScore = score;
+        bestGrammar = g;
+      }
     }
 
-    // J. Fallback without repeating or echoing the user's question!
+    // Pick strongest match
+    if (bestAK && bestAKScore >= 24 && bestAKScore >= bestChapScore && bestAKScore >= bestGrammarScore) {
+      let body = '';
+      if (wantsUrduStyle && bestAK.urdu) {
+        body = bestAK.urdu;
+      } else if (isRomanUrdu && bestAK.romanUrdu) {
+        body = bestAK.romanUrdu;
+      } else {
+        body = bestAK.english;
+      }
+
+      if (wantsMcqs && bestAK.mcqs) {
+        body += `\n\n**Board Practice MCQs**:\n${bestAK.mcqs}`;
+      }
+
+      // Enrich with matching solved board questions if available from textbook
+      if ((wantsShortQs || wantsMcqs) && bestChapterMatch && bestChapterMatch.chapter.boardQuestions.length > 0) {
+        const bqs = bestChapterMatch.chapter.boardQuestions
+          .slice(0, 3)
+          .map((q, i) => `${i + 1}. **${q.question}**\n   ↳ ${q.answer}`)
+          .join('\n');
+        body += `\n\n**BISE Board Solved Questions**:\n${bqs}`;
+      }
+
+      return {
+        text: `📖 **${bestAK.title}**\n\n${body}`,
+        urduText: !wantsUrduStyle && bestAK.urdu ? bestAK.urdu : undefined,
+      };
+    }
+
+    if (bestGrammar && bestGrammarScore >= 20 && bestGrammarScore > bestChapScore) {
+      const rulesBlock =
+        bestGrammar.rules && bestGrammar.rules.length > 0
+          ? `\n\n**Board Rules (${bestGrammar.boardExamMarks || 10} Marks)**:\n• ${bestGrammar.rules.join('\n• ')}`
+          : '';
+      return {
+        text: `✍️ **${bestGrammar.title}**\n\n${bestGrammar.content.slice(0, 1200)}${rulesBlock}`,
+      };
+    }
+
+    if (bestChapterMatch && bestChapScore >= 14) {
+      const c = bestChapterMatch.chapter;
+      const kp = c.keyPoints.slice(0, 4).map((p) => `• ${p}`).join('\n');
+      const bq = c.boardQuestions
+        .slice(0, 3)
+        .map((q, idx) => `${idx + 1}. **${q.question}** (${q.marks}M)\n   ↳ ${q.answer}`)
+        .join('\n');
+
+      return {
+        text: `📘 **${bestChapterMatch.urduBookTitle} — ${c.title}** (${c.pagesRange})\n\n**Summary**:\n${c.summary}\n\n**Key Exam Points**:\n${kp}${bq ? `\n\n**Important Board Questions**:\n${bq}` : ''}`,
+      };
+    }
+
+    // 4. Subject-Level Fallback (Never give an empty generic excuse if a subject was named!)
+    const subjectHints: { match: RegExp; code: string; name: string; testTopicHint: string }[] = [
+      { match: /(computer|csc|it series|hardware|network|programming|coding)/i, code: 'FAIT-CSC-11', name: 'Computer Science & IT (Thursday)', testTopicHint: 'CPU, RAM/ROM, Bus/Star Topology, OSI Model, System Buses' },
+      { match: /(economic|eco|maashiyat|معاشیات|افادہ|طلب|رسد)/i, code: 'FAIT-ECO-11', name: 'اصولِ معاشیات / Principles of Economics (Saturday)', testTopicHint: 'ایڈم سمتھ، مارشل و رابنز کی تعریفات، قانونِ تقلیلِ افادہِ مختتم، قانونِ طلب و رسد' },
+      { match: /(physical|ped|health|sports|track|skeleton|جسمانی|صحت|ہڈی)/i, code: 'FAIT-PED-11', name: 'صحت و جسمانی تعلیم / Physical Education (Monday)', testTopicHint: 'انسانی ڈھانچہ (۲۰۶ ہڈیاں)، جوڑوں کی اقسام، نظامِ دورانِ خون، ۴۰۰ میٹر ٹریک، متوازن غذا' },
+      { match: /(english|eng|story|poem|play|grammar|button|rain)/i, code: 'FAIT-ENG-11', name: 'English Book 1 & Sunshine Grammar (Wednesday)', testTopicHint: 'Button Button, Clearing in the Sky, Piece of String, The Rain, 12 Tenses, Active/Passive' },
+      { match: /(urdu|urd|sarmaya|shairi|ghazal|nazm|اردو|سرم|خط|مکالمہ)/i, code: 'FAIT-URD-11', name: 'سرمایہ اردو و قواعد (Tuesday)', testTopicHint: 'اسوۂ حسنہ ﷺ، اپنی مدد آپ، تشبیہ، استعارہ، تلمیح، خط نویسی، درخواست، مکالمہ' },
+      { match: /(islam|islamiat|tauheed|risalat|اسلامیات|توحید|ختم نبوت)/i, code: 'FAIT-ISL-11', name: 'اسلامیات لازمی (Friday Combined)', testTopicHint: 'عقیدۂ توحید، عقیدۂ رسالت و ختمِ نبوت، ارکانِ اسلام، اخلاق و آداب' },
+      { match: /(quran|tarjuma|tqm|surah|قرآن|مریم|طٰہٰ)/i, code: 'FAIT-TQM-11', name: 'ترجمۃ القرآن المجید (Friday Combined)', testTopicHint: 'سورۃ البقرہ، سورۃ مریم، سورۃ طٰہٰ، سورۃ الانبیاء' },
+    ];
+
+    for (const sh of subjectHints) {
+      if (sh.match.test(qLower)) {
+        const subjectBook = TEXTBOOK_KNOWLEDGE_BASE[sh.code];
+        const chapterTitles = subjectBook
+          ? subjectBook.chapters.map((c) => `• Ch ${c.chapterNum}: ${c.urduTitle || c.title} (${c.pagesRange})`).join('\n')
+          : '';
+        const samplePaper = generateStandardFAITQuestions(sh.code, rawQuery, 'ai_preview')
+          .map((q, idx) => `${idx + 1}. **(${q.marks}M)** ${q.questionText}`)
+          .join('\n');
+
+        return {
+          text: `📚 **${sh.name}** — Syllabus Guide:\n\n**Chapters Available**:\n${chapterTitles}\n\n**Sample BISE Board Questions**:\n${samplePaper}\n\n*Tip*: In topics mein se kisi ek ka naam likh kar detail ya MCQs poochhein: **${sh.testTopicHint}**.`,
+        };
+      }
+    }
+
+    // 5. Try matching directly against any of the 90 scheduled Tests
+    const matchingTest = userCtx.sortedTests.find((t) => {
+      const hay = `${t.title} ${t.subjectName} ${t.syllabusCoverage || ''}`.toLowerCase();
+      return tokens.some((tk) => tk.length >= 4 && hay.includes(tk));
+    });
+    if (matchingTest) {
+      const { day, cleanTitle } = extractDayAndCleanTitle(matchingTest.title, matchingTest.date);
+      const qs = generateStandardFAITQuestions(matchingTest.subjectCode, matchingTest.title, matchingTest.id)
+        .map((q, i) => `${i + 1}. **(${q.marks}M)** ${q.questionText}`)
+        .join('\n');
+      return {
+        text: `📝 **Test Syllabus Match (${matchingTest.date} — ${day})**:\n• **Subject**: ${matchingTest.subjectName}\n• **Topic**: ${cleanTitle}\n• **Coverage**: ${matchingTest.syllabusCoverage}\n\n**Sample Assessment Questions**:\n${qs}`,
+      };
+    }
+
+    // 6. Intelligent Context-Aware Guidance (Never echo!)
+    const prevContextNote =
+      history && history.length > 1
+        ? ''
+        : `\n• **Aaj Ka Test**: ${userCtx.todayShortLine}`;
+
     if (isUrduScript) {
-      return `اس موضوع کے بارے میں مزید تفصیل کے لیے براہ کرم کتاب یا چیپٹر کا نام بتائیں (جیسے کمپیوٹر سائنس یونٹ 2 یا اردو گرامر)، تاکہ میں آپ کو مخصوص امتحانی نوٹس اور بورڈ پیٹرن فراہم کر سکوں۔`;
+      return {
+        text: `آپ کے سوال کو بہتر طور پر سمجھنے کے لیے براہِ کرم متعلقہ مضمون یا چیپٹر کا نام واضح لکھیں (مثلاً: *کمپیوٹر سائنس اسٹار ٹوپولوجی*، *اصولِ معاشیات قانونِ طلب*، *جسمانی تعلیم ہڈیاں*، یا *آج کا ٹیسٹ*)۔${prevContextNote}`,
+      };
     }
 
-    const isRomanUrdu = /\b(kya|hai|hain|batao|kaise|mera|meri|meray|kab|samjhao|acha|theek|chahiye|mein|main|hoti|hota)\b/i.test(query);
-    if (isRomanUrdu) {
-      return `Aapka sawal mil gaya hai. Is topic ki mukammal board detail ke liye barahe karam subject ya specific chapter ka naam batayein (maslan Computer Science, Urdu, English, ya Economics), taake main seedha point-to-point BISE DG Khan board standard notes faraham kar sakun.`;
-    }
-
-    return `Please specify the subject or chapter (e.g., Computer Science Unit 2, English Grammar, or Principles of Economics) so I can provide concise, structured board examination notes and key points for your query.`;
+    return {
+      text: `Is sawal ka exact textbook ya board jawab dene ke liye barah-e-karam subject ya topic clear likhein — maslan:\n• *"Bus topology aur Star topology mein farq batao"*\n• *"Qanoon-e-Talab aur Elasticity kya hai?"*\n• *"Physical Education Chapter 1 bones aur joints"*\n• *"Aaj ka test / Kal ka test / Mere marks"*${prevContextNote}${
+        this.lastCloudError && this.lastCloudError.includes('403')
+          ? `\n\n*(Note: Live Gemini Cloud API ke liye aapki key ke Google project par billing enable honi zaroori hai — tab tak Study Hub ka Built-in Syllabus Engine active hai.)*`
+          : ''
+      }`,
+    };
   }
 
-  private async callOpenAIAPI(prompt: string, history?: AIChatMessage[]): Promise<AIChatMessage> {
+  private async callOpenAIAPI(
+    prompt: string,
+    userCtx: ReturnType<typeof this.getDynamicUserAcademicContext>,
+    history?: AIChatMessage[]
+  ): Promise<AIChatMessage> {
     const rawModel = this.config.model || 'gpt-4o-mini';
     const model = rawModel.includes('gpt-5') ? 'gpt-4o-mini' : rawModel;
-    const userCtx = this.getDynamicUserAcademicContext();
 
     const contextMessages: { role: 'system' | 'user' | 'assistant'; content: string }[] = [
       {
         role: 'system',
-        content: `You are Study Hub's official Academic AI Copilot for 1st Year FA-IT students (BISE D.G. Khan Board).
-
+        content: `You are Study Hub's mature, accurate Academic AI Copilot for 1st Year FA-IT students (BISE D.G. Khan Board, Punjab Textbook Board).
 ${userCtx.fullContextString}
 
-Crucial Directives:
-- Answer directly, concisely, and accurately to the user's question without preamble, pleasantries, or echoing their prompt.
-- If the user asks about tests, timetable, marks, tasks, or attendance, answer using the live dynamic context provided above.
-- If the user asks an academic concept question (Computer Science, English, Urdu, Economics, Physical Ed, Islamiat), explain clearly with standard definitions, bullet points, and board exam tips.
-- Respond in the exact same language the user wrote (Roman Urdu, Urdu, or English).
-- Do NOT output repetitive generic filler or canned analogies unless specifically requested.`,
+Instructions:
+- Answer directly, clearly, and accurately without repeating the user's question.
+- Use structured bullet points, examples, and board exam tips where helpful.
+- Match the user's language (Roman Urdu, Urdu script, or English).`,
       },
     ];
 
     if (history && history.length > 0) {
-      const recent = history.slice(-6);
-      for (const m of recent) {
+      for (const m of history.slice(-8)) {
         if (m.sender === 'user' || m.sender === 'assistant') {
-          contextMessages.push({
-            role: m.sender === 'user' ? 'user' : 'assistant',
-            content: m.text,
-          });
+          contextMessages.push({ role: m.sender, content: m.text });
         }
       }
     }
-
     contextMessages.push({ role: 'user', content: prompt });
 
     const response = await fetch('https://api.openai.com/v1/chat/completions', {
@@ -1243,17 +1702,12 @@ Crucial Directives:
         'Content-Type': 'application/json',
         Authorization: `Bearer ${this.config.apiKey.trim()}`,
       },
-      body: JSON.stringify({
-        model,
-        messages: contextMessages,
-        temperature: 0.5,
-      }),
+      body: JSON.stringify({ model, messages: contextMessages, temperature: 0.4 }),
     });
 
     if (!response.ok) {
       const errData = await response.json().catch(() => ({}));
-      const errorMsg = errData?.error?.message || `HTTP ${response.status} from OpenAI`;
-      throw new Error(errorMsg);
+      throw new Error(errData?.error?.message || `HTTP ${response.status} from OpenAI`);
     }
 
     const data = await response.json();
@@ -1263,54 +1717,133 @@ Crucial Directives:
       id: `msg_openai_${Date.now()}`,
       sender: 'assistant',
       text: content,
+      sourceLabel: model,
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
     };
   }
 
-  private async callGeminiAPI(prompt: string): Promise<AIChatMessage> {
-    const userCtx = this.getDynamicUserAcademicContext();
-    const targetModel = this.config.model || 'gemini-1.5-flash';
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${targetModel}:generateContent?key=${this.config.apiKey.trim()}`;
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 3500);
+  private async callGeminiAPI(
+    prompt: string,
+    userCtx: ReturnType<typeof this.getDynamicUserAcademicContext>,
+    history?: AIChatMessage[]
+  ): Promise<AIChatMessage> {
+    const cleanKey = this.config.apiKey.trim();
+    const requestedModel =
+      this.config.model && this.config.model !== 'gemini-1.5-flash'
+        ? this.config.model
+        : 'gemini-2.5-flash';
 
-    const response = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      signal: controller.signal,
-      body: JSON.stringify({
-        contents: [
-          {
-            parts: [
-              {
-                text: `You are Study Hub's official Academic AI Copilot for 1st Year FA-IT students under BISE D.G. Khan Board.
+    const systemInstructionText = `You are Study Hub's mature, authoritative Academic AI Copilot for 1st Year FA-IT students under BISE D.G. Khan Board (Punjab Textbook Board).
+
+Live Student & Portal Context:
 ${userCtx.fullContextString}
 
-Answer directly, concisely, and straight to the point in the user's language (Roman Urdu, Urdu, or English). Do not repeat the prompt.
+Strict Directives:
+1. Answer directly, accurately, and concisely in the user's exact language (Urdu script, Roman Urdu, or English).
+2. Never echo/repeat the user's prompt or output generic filler.
+3. For academic questions (Computer Science, English, Urdu, Principles of Economics [Urdu medium], Physical Education [Urdu medium], Islamiat, Tarjuma-tul-Quran), include exact textbook definitions, bullet points, formulas/tables, and BISE board exam tips.
+4. For schedule, test, marks, or attendance questions, rely strictly on the live portal context above.`;
 
-Question: ${prompt}`,
-              },
-            ],
-          },
-        ],
-      }),
-    });
-    clearTimeout(timeoutId);
+    // Build genuine multi-turn conversation contents
+    const contents: { role: 'user' | 'model'; parts: { text: string }[] }[] = [];
+    if (history && history.length > 0) {
+      for (const m of history.slice(-8)) {
+        if (m.id.startsWith('msg_welcome_')) continue;
+        if (m.sender === 'user' || m.sender === 'assistant') {
+          contents.push({
+            role: m.sender === 'user' ? 'user' : 'model',
+            parts: [{ text: m.text }],
+          });
+        }
+      }
+    }
+    contents.push({ role: 'user', parts: [{ text: prompt }] });
 
-    if (!response.ok) {
-      const errData = await response.json().catch(() => ({}));
-      throw new Error(errData?.error?.message || `Gemini HTTP ${response.status}`);
+    const payload = {
+      systemInstruction: { parts: [{ text: systemInstructionText }] },
+      contents,
+      generationConfig: {
+        temperature: 0.4,
+        maxOutputTokens: 1500,
+      },
+    };
+
+    const modelsToTry = Array.from(new Set([requestedModel, 'gemini-2.0-flash']));
+    let lastError = 'Gemini request failed';
+
+    for (const model of modelsToTry) {
+      // 1. Google AI Studio / Gemini Developer API endpoint
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 7000);
+      try {
+        const res = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(cleanKey)}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            signal: controller.signal,
+            body: JSON.stringify(payload),
+          }
+        );
+        clearTimeout(timeoutId);
+
+        if (res.ok) {
+          const data = await res.json();
+          const content =
+            data?.candidates?.[0]?.content?.parts
+              ?.map((p: any) => p.text || '')
+              .join('')
+              .trim() || 'No response generated.';
+          return {
+            id: `msg_gemini_${Date.now()}`,
+            sender: 'assistant',
+            text: content,
+            sourceLabel: `Gemini (${model})`,
+            timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+          };
+        }
+
+        const errData = await res.json().catch(() => ({}));
+        lastError = `HTTP ${res.status}: ${errData?.error?.message || 'Unknown error'}`;
+
+        // 2. If key starts with AQ. (GCP / Vertex Express format), try aiplatform endpoint
+        if (cleanKey.startsWith('AQ.')) {
+          const vRes = await fetch(
+            `https://aiplatform.googleapis.com/v1/publishers/google/models/${model}:generateContent?key=${encodeURIComponent(cleanKey)}`,
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(payload),
+            }
+          );
+          if (vRes.ok) {
+            const vData = await vRes.json();
+            const vContent =
+              vData?.candidates?.[0]?.content?.parts
+                ?.map((p: any) => p.text || '')
+                .join('')
+                .trim() || 'No response generated.';
+            return {
+              id: `msg_gemini_${Date.now()}`,
+              sender: 'assistant',
+              text: vContent,
+              sourceLabel: `Vertex Gemini (${model})`,
+              timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+            };
+          }
+        }
+
+        // If 403 Permission/Billing denied, don't retry other models uselessly
+        if (res.status === 403 || res.status === 401) {
+          break;
+        }
+      } catch (err: any) {
+        clearTimeout(timeoutId);
+        lastError = err?.message || 'Network timeout';
+      }
     }
 
-    const data = await response.json();
-    const content = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || 'No answer generated.';
-
-    return {
-      id: `msg_gemini_${Date.now()}`,
-      sender: 'assistant',
-      text: content,
-      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-    };
+    throw new Error(lastError);
   }
 
   private async callAnthropicAPI(prompt: string): Promise<AIChatMessage> {
@@ -1342,6 +1875,7 @@ Question: ${prompt}`,
       id: `msg_claude_${Date.now()}`,
       sender: 'assistant',
       text: content,
+      sourceLabel: 'Claude 3.5 Sonnet',
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
     };
   }

@@ -339,13 +339,13 @@ export const AITeacherPage: React.FC = () => {
               <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold shadow-2xs">
                 <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
                 <span>
-                  {aiConfig.provider === 'openai'
+                  {aiConfig.provider === 'gemini'
+                    ? `Google Gemini (${aiConfig.model || 'gemini-2.5-flash'}) • Active`
+                    : aiConfig.provider === 'openai'
                     ? `OpenAI ${aiConfig.model || 'GPT-4o Mini'} • Live Engine Active`
-                    : aiConfig.provider === 'gemini'
-                    ? 'Google Gemini 1.5 Flash • Free Tier Active'
                     : aiConfig.provider === 'anthropic'
                     ? 'Anthropic Claude 3.5 Sonnet • Active'
-                    : 'Offline Punjab Board Knowledge Base'}
+                    : 'Local Punjab Board Syllabus Engine (7 Books)'}
                 </span>
               </div>
 
@@ -377,11 +377,11 @@ export const AITeacherPage: React.FC = () => {
           <div className="relative z-10 pt-4 mt-2 border-t border-zinc-100 flex flex-wrap items-center gap-1.5">
             <span className="text-[11px] font-semibold text-zinc-500 mr-1">Quick Model Switch:</span>
             {[
-              { provider: 'openai' as const, model: 'gpt-4o-mini', label: 'GPT-4o Mini (Fastest)' },
-              { provider: 'openai' as const, model: 'gpt-4o', label: 'GPT-4o (Flagship)' },
-              { provider: 'openai' as const, model: 'o3-mini', label: 'o3-mini (Reasoning)' },
-              { provider: 'gemini' as const, model: 'gemini-1.5-flash', label: 'Gemini 1.5' },
-              { provider: 'anthropic' as const, model: 'claude-3-5-sonnet', label: 'Claude 3.5' },
+              { provider: 'gemini' as const, model: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash' },
+              { provider: 'gemini' as const, model: 'gemini-2.0-flash', label: 'Gemini 2.0 Flash' },
+              { provider: 'gemini' as const, model: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro' },
+              { provider: 'openai' as const, model: 'gpt-4o-mini', label: 'GPT-4o Mini' },
+              { provider: 'offline' as const, model: 'offline-kb', label: 'Syllabus Engine' },
             ].map((btn) => {
               const isSelected = aiConfig.provider === btn.provider && aiConfig.model === btn.model;
               return (
@@ -820,15 +820,39 @@ export const AITeacherPage: React.FC = () => {
                 </label>
                 <select
                   value={aiConfig.provider}
-                  onChange={(e) => setAiConfig({ ...aiConfig, provider: e.target.value as any })}
+                  onChange={(e) => {
+                    const nextP = e.target.value as any;
+                    setAiConfig({
+                      ...aiConfig,
+                      provider: nextP,
+                      model: nextP === 'gemini' ? 'gemini-2.5-flash' : nextP === 'openai' ? 'gpt-4o-mini' : 'offline-kb',
+                    });
+                  }}
                   className="w-full px-3 py-2 text-xs rounded-xl border border-zinc-200 bg-white text-zinc-900 font-medium focus:outline-none focus:border-emerald-600"
                 >
-                  <option value="openai">OpenAI (Active Key • GPT-4o Mini / GPT-4o)</option>
-                  <option value="gemini">Google Gemini 1.5 Flash (Free Tier via AI Studio)</option>
+                  <option value="gemini">Google Gemini (Recommended • 2.5 Flash)</option>
+                  <option value="offline">Local Syllabus Engine (Built-in 7 Books Knowledge)</option>
+                  <option value="openai">OpenAI (GPT-4o Mini / GPT-4o)</option>
                   <option value="anthropic">Anthropic Claude (Claude 3.5 Sonnet)</option>
-                  <option value="offline">Offline Academic Model (Built-in Punjab Board Knowledge)</option>
                 </select>
               </div>
+
+              {aiConfig.provider === 'gemini' && (
+                <div>
+                  <label className="block text-xs font-semibold text-zinc-700 mb-1">
+                    Gemini Model Target
+                  </label>
+                  <select
+                    value={aiConfig.model || 'gemini-2.5-flash'}
+                    onChange={(e) => setAiConfig({ ...aiConfig, model: e.target.value })}
+                    className="w-full px-3 py-2 text-xs rounded-xl border border-zinc-200 bg-white text-zinc-900 font-medium focus:outline-none focus:border-emerald-600"
+                  >
+                    <option value="gemini-2.5-flash">gemini-2.5-flash (Fast &amp; Accurate — Recommended)</option>
+                    <option value="gemini-2.0-flash">gemini-2.0-flash (Stable Flash)</option>
+                    <option value="gemini-2.5-pro">gemini-2.5-pro (Deep Reasoning)</option>
+                  </select>
+                </div>
+              )}
 
               {aiConfig.provider === 'openai' && (
                 <div>

@@ -953,13 +953,18 @@ export const SettingsPage: React.FC = () => {
                   </label>
                   <select
                     value={aiConfig.provider}
-                    onChange={(e) =>
-                      setAiConfig({ ...aiConfig, provider: e.target.value as any })
-                    }
+                    onChange={(e) => {
+                      const nextP = e.target.value as any;
+                      setAiConfig({
+                        ...aiConfig,
+                        provider: nextP,
+                        model: nextP === 'gemini' ? 'gemini-2.5-flash' : nextP === 'openai' ? 'gpt-4o-mini' : 'offline-kb',
+                      });
+                    }}
                     className="w-full px-3.5 py-2.5 text-xs bg-white border border-[#e1ede7] rounded-xl text-[#142D27] focus:border-[#14B866] focus:outline-none"
                   >
+                    <option value="gemini">Google Gemini (Gemini 2.5 Flash — Default)</option>
                     <option value="openai">OpenAI (GPT-4o Mini / GPT-4o)</option>
-                    <option value="gemini">Google Gemini (Gemini 1.5 Flash)</option>
                     <option value="offline">Offline Academic Knowledge Engine</option>
                   </select>
                 </div>
@@ -978,12 +983,15 @@ export const SettingsPage: React.FC = () => {
                       <option value="gpt-4o">gpt-4o (Deep Reasoning &amp; Complex Proofs)</option>
                     </select>
                   ) : aiConfig.provider === 'gemini' ? (
-                    <input
-                      type="text"
-                      disabled
-                      value="gemini-1.5-flash (Google DeepMind)"
-                      className="w-full px-3.5 py-2.5 text-xs bg-zinc-50 border border-[#e1ede7] rounded-xl text-zinc-600 cursor-not-allowed"
-                    />
+                    <select
+                      value={aiConfig.model || 'gemini-2.5-flash'}
+                      onChange={(e) => setAiConfig({ ...aiConfig, model: e.target.value })}
+                      className="w-full px-3.5 py-2.5 text-xs bg-white border border-[#e1ede7] rounded-xl text-[#142D27] focus:border-[#14B866] focus:outline-none"
+                    >
+                      <option value="gemini-2.5-flash">gemini-2.5-flash (Recommended)</option>
+                      <option value="gemini-2.0-flash">gemini-2.0-flash (Stable Flash)</option>
+                      <option value="gemini-2.5-pro">gemini-2.5-pro (Deep Thinking)</option>
+                    </select>
                   ) : (
                     <input
                       type="text"
