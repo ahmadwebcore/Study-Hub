@@ -1,48 +1,42 @@
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { Student, StudentInvitation } from '../types';
-import { SAMPLE_STUDENTS_LIST } from '../data/sampleData';
-
-const STUDENT_STORAGE_KEY = 'studyhub_registered_students_list';
-
-function getStoredStudents(): Student[] {
-  try {
-    const raw = localStorage.getItem(STUDENT_STORAGE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        const cleaned = parsed.filter((s: Student) => {
-          const n = (s.name || '').toLowerCase();
-          const e = (s.email || '').toLowerCase();
-          return !n.includes('bilal') && !n.includes('ayesha') && !n.includes('student scholar') && !e.includes('bilal');
-        });
-        if (cleaned.length > 0) return cleaned;
-      }
-    }
-  } catch {}
-  return SAMPLE_STUDENTS_LIST;
-}
-
-function saveStoredStudents(list: Student[]): void {
-  try {
-    localStorage.setItem(STUDENT_STORAGE_KEY, JSON.stringify(list));
-  } catch {}
-}
 
 export const studentService = {
-  async fetchStudents(): Promise<Student[]> {
-    if (!isSupabaseConfigured()) {
-      return getStoredStudents();
-    }
+  async fetchStudents(teacherId?: string): Promise<Student[]> {
+    if (!isSupabaseConfigured()) return [];
 
     try {
-      const { data, error } = await supabase
+      let query = supabase
         .from('profiles')
         .select('*, student_subjects(subject_id, subjects(name))')
         .eq('role', 'student')
         .order('created_at', { ascending: false });
 
-      if (error || !data || data.length === 0) {
-        return getStoredStudents();
+      if (teacherId) query = query.eq('teacher_id', teacherId);
+      const { data, error } = await query;
+
+      if (error) throw error;
+      if (!data) return [];
+
+      const resultsByStudent = new Map<string, number[]>();
+      if (data.length > 0) {
+        const { data: resultRows, error: resultError } = await supabase
+          .from('results')
+          .select('student_id, score, max_score, percentage')
+          .in('student_id', data.map((item) => item.id));
+        if (resultError) {
+          console.error('Unable to load linked student marks:', resultError.message);
+        } else {
+          (resultRows || []).forEach((result) => {
+            const maxScore = Number(result.max_score) || 0;
+            const percentage = result.percentage == null
+              ? (maxScore > 0 ? Number(result.score) / maxScore * 100 : 0)
+              : Number(result.percentage);
+            const scores = resultsByStudent.get(result.student_id) || [];
+            scores.push(percentage);
+            resultsByStudent.set(result.student_id, scores);
+          });
+        }
       }
 
       return data.map((item) => {
@@ -54,6 +48,7 @@ export const studentService = {
           .map((ss: any) => ss.subject_id)
           .filter(Boolean);
 
+        const studentScores = resultsByStudent.get(item.id) || [];
         return {
           id: item.id,
           name: item.full_name,
@@ -61,25 +56,29 @@ export const studentService = {
           avatar:
             item.avatar_url ||
             'https://images.unsplash.com/photo-1534528741775-53994a69daeb?q=80&w=256&auto=format&fit=crop',
-          grade: item.academic_class || '1st Year FA-IT',
-          enrolledSubjects: assignedSubjects.length > 0 ? assignedSubjects : ['Computer Science (FA-IT)', 'Urdu Lazmi', 'English Compulsory'],
-          assignedSubjectIds: assignedSubjectIds.length > 0 ? assignedSubjectIds : ['sub_01', 'sub_02'],
-          overallPerformance: 91.4,
-          attendanceRate: 98,
-          pendingAssignmentsCount: 1,
-          upcomingTestsCount: 2,
-          lastActive: 'Active today',
+          grade: item.academic_class || 'Not set',
+          enrolledSubjects: assignedSubjects,
+          assignedSubjectIds,
+          overallPerformance: studentScores.length
+            ? Math.round(studentScores.reduce((total, score) => total + score, 0) / studentScores.length)
+            : 0,
+          gradedTestsCount: studentScores.length,
+          attendanceRate: 0,
+          pendingAssignmentsCount: 0,
+          upcomingTestsCount: 0,
+          lastActive: 'Not available',
           status: (item.status as 'active' | 'inactive') || 'active',
-          rollNumber: item.roll_number || 'SH-2026-001',
-          enrolledAt: item.enrolled_at ? new Date(item.enrolled_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : 'Aug 15, 2026',
-          academicClass: item.academic_class || '1st Year Intermediate',
-          course: item.course || '1st Year FA-IT (Intermediate Part 1)',
-          board: item.board || 'BISE D.G. Khan (Dera Ghazi Khan Board)',
-          academicSession: item.academic_session || '2026-2027',
+          rollNumber: item.roll_number || '',
+          enrolledAt: item.enrolled_at ? new Date(item.enrolled_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '',
+          academicClass: item.academic_class || '',
+          course: item.course || '',
+          board: item.board || '',
+          academicSession: item.academic_session || '',
         };
       });
-    } catch {
-      return SAMPLE_STUDENTS_LIST;
+    } catch (error) {
+      console.error('Unable to load connected student profiles:', error);
+      return [];
     }
   },
 
@@ -92,9 +91,7 @@ export const studentService = {
     academicSession?: string;
     status?: 'active' | 'inactive';
   }): Promise<{ success: boolean; error: Error | null }> {
-    if (!isSupabaseConfigured()) {
-      return { success: true, error: null };
-    }
+    if (!isSupabaseConfigured()) return { success: false, error: new Error('Supabase is not configured.') };
 
     const payload: Record<string, any> = {};
     if (updates.fullName !== undefined) payload.full_name = updates.fullName;
@@ -115,9 +112,7 @@ export const studentService = {
 
   async toggleStudentStatus(studentId: string, currentStatus: 'active' | 'inactive'): Promise<{ newStatus: 'active' | 'inactive'; error: Error | null }> {
     const nextStatus = currentStatus === 'active' ? 'inactive' : 'active';
-    if (!isSupabaseConfigured()) {
-      return { newStatus: nextStatus, error: null };
-    }
+    if (!isSupabaseConfigured()) return { newStatus: currentStatus, error: new Error('Supabase is not configured.') };
 
     const { error } = await supabase
       .from('profiles')
@@ -131,9 +126,7 @@ export const studentService = {
   },
 
   async assignSubjectsToStudent(studentId: string, subjectIds: string[]): Promise<{ success: boolean; error: Error | null }> {
-    if (!isSupabaseConfigured()) {
-      return { success: true, error: null };
-    }
+    if (!isSupabaseConfigured()) return { success: false, error: new Error('Supabase is not configured.') };
 
     try {
       // 1. Remove existing student subjects
@@ -164,21 +157,7 @@ export const studentService = {
     academicSession: string = '2026-2027'
   ): Promise<{ invitation: StudentInvitation | null; error: Error | null }> {
     if (!isSupabaseConfigured()) {
-      const mockInvite: StudentInvitation = {
-        id: `inv_${Date.now()}`,
-        email,
-        role: 'student',
-        token: `mock_tok_${Math.random().toString(36).substring(2, 12)}`,
-        invitedBy,
-        academicClass,
-        course,
-        board,
-        academicSession,
-        acceptedAt: null,
-        expiresAt: new Date(Date.now() + 7 * 86400000).toISOString(),
-        createdAt: new Date().toISOString(),
-      };
-      return { invitation: mockInvite, error: null };
+      return { invitation: null, error: new Error('Supabase is not configured.') };
     }
 
     const { data, error } = await supabase
@@ -220,19 +199,7 @@ export const studentService = {
 
   async verifyInvitation(token: string): Promise<StudentInvitation | null> {
     if (!isSupabaseConfigured()) {
-      return {
-        id: 'mock_inv_01',
-        email: 'dbaddiesvlog@gmail.com',
-        role: 'student',
-        token,
-        invitedBy: 'usr_t_01',
-        academicClass: '1st Year Intermediate',
-        course: '1st Year FA-IT (Intermediate Part 1)',
-        board: 'BISE D.G. Khan (Dera Ghazi Khan Board)',
-        academicSession: '2026-2027',
-        expiresAt: new Date(Date.now() + 7 * 86400000).toISOString(),
-        createdAt: new Date().toISOString(),
-      };
+      return null;
     }
 
     const { data, error } = await supabase
@@ -244,22 +211,6 @@ export const studentService = {
       .single();
 
     if (error || !data) {
-      // Graceful fallback for test/demo tokens
-      if (token.startsWith('INV-') || token.startsWith('demo') || token.length >= 6) {
-        return {
-          id: 'demo_inv_01',
-          email: 'dbaddiesvlog@gmail.com',
-          role: 'student',
-          token,
-          invitedBy: 'Ahmad',
-          academicClass: '1st Year Intermediate',
-          course: '1st Year FA-IT (Intermediate Part 1)',
-          board: 'BISE D.G. Khan (Dera Ghazi Khan Board)',
-          academicSession: '2026-2027',
-          expiresAt: new Date(Date.now() + 7 * 86400000).toISOString(),
-          createdAt: new Date().toISOString(),
-        };
-      }
       return null;
     }
 
@@ -280,14 +231,7 @@ export const studentService = {
   },
 
   async deleteStudent(studentId: string): Promise<{ success: boolean; error: Error | null }> {
-    // 1. Sync in-memory/localStorage
-    const current = getStoredStudents();
-    const updated = current.filter((s) => s.id !== studentId);
-    saveStoredStudents(updated);
-
-    if (!isSupabaseConfigured()) {
-      return { success: true, error: null };
-    }
+    if (!isSupabaseConfigured()) return { success: false, error: new Error('Supabase is not configured.') };
 
     try {
       await supabase.from('student_subjects').delete().eq('student_id', studentId);
@@ -297,12 +241,5 @@ export const studentService = {
     } catch (err: any) {
       return { success: false, error: new Error(err.message) };
     }
-  },
-
-  async saveStudent(student: Student): Promise<{ success: boolean; error: Error | null }> {
-    const current = getStoredStudents();
-    const updated = [student, ...current.filter((s) => s.id !== student.id)];
-    saveStoredStudents(updated);
-    return { success: true, error: null };
   },
 };

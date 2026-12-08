@@ -6,16 +6,15 @@ import {
   GraduationCap,
   ClipboardList,
   Award,
-  ChevronRight,
   ShieldCheck,
   Library,
   CheckCircle2,
   FolderArchive,
   BookMarked,
   Share2,
-  Eye,
   X,
   FileText,
+  Users,
 } from 'lucide-react';
 import { useRole } from '../../hooks/useRole';
 import { cn } from '../../lib/utils';
@@ -41,6 +40,7 @@ const navSections: NavSection[] = [
     title: 'Core Workspace',
     items: [
       { name: 'Dashboard', path: '/dashboard', icon: LayoutDashboard },
+      { name: 'Student Access', path: '/students', icon: Users, teacherOnly: true },
       { name: 'Daily Test Series', path: '/tests', icon: GraduationCap, badge: '30 Marks', badgeVariant: 'primary' },
       { name: 'Submitted Tests', path: '/submissions', icon: ClipboardList, badge: 'Review', badgeVariant: 'warning' },
       { name: 'Completed Work', path: '/completed-work', icon: CheckCircle2, badge: 'Verified', badgeVariant: 'primary' },
@@ -75,7 +75,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onCloseMobile,
   isCollapsed = false,
 }) => {
-  const { role, toggleRole, canSwitchRole } = useRole();
+  const { role, user } = useRole();
   const [isBoardModalOpen, setIsBoardModalOpen] = useState(false);
 
   return (
@@ -126,82 +126,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </button>
         )}
       </div>
-
-      {/* Role Perspective Switcher Pill (Only visible to Teacher account - Completely locked from Students) */}
-      {!isCollapsed && canSwitchRole && (
-        <div
-          className={cn(
-            'p-3 mx-3 my-2.5 rounded-2xl border transition-all shadow-2xs',
-            role === 'teacher'
-              ? 'bg-[#2e3533] border-white/10'
-              : 'bg-emerald-950/80 border-emerald-500/40 ring-1 ring-emerald-500/30'
-          )}
-        >
-          <div className="flex items-center justify-between text-xs mb-1.5">
-            <span
-              className={cn(
-                'font-semibold uppercase tracking-wider text-[9px] flex items-center gap-1',
-                role === 'teacher' ? 'text-zinc-400' : 'text-emerald-300'
-              )}
-            >
-              {role === 'teacher' ? (
-                <>
-                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-                  Faculty Authority
-                </>
-              ) : (
-                <>
-                  <Eye className="w-3.5 h-3.5 text-emerald-400 animate-pulse" />
-                  Student Preview
-                </>
-              )}
-            </span>
-            <span
-              className={cn(
-                'text-[10px] font-bold px-1.5 py-0.2 rounded-full',
-                role === 'teacher'
-                  ? 'bg-[#222826] text-white border border-white/10'
-                  : 'bg-emerald-700 text-white shadow-2xs'
-              )}
-            >
-              {role === 'teacher' ? 'Ahmad' : 'Henza View'}
-            </span>
-          </div>
-
-          <button
-            type="button"
-            onClick={toggleRole}
-            className={cn(
-              'w-full flex items-center justify-between py-2 px-2.5 rounded-xl text-xs font-bold transition-all duration-150 active:scale-[0.98] cursor-pointer shadow-2xs',
-              role === 'teacher'
-                ? 'bg-[#222826] border border-white/10 text-white hover:bg-white/10 hover:border-white/20'
-                : 'bg-emerald-600 hover:bg-emerald-500 text-white border border-emerald-500 shadow-sm'
-            )}
-            title={
-              role === 'teacher'
-                ? 'Preview student perspective (Henza Noor)'
-                : 'Convert / Switch back to Teacher (Faculty Lead Ahmad)'
-            }
-          >
-            <span className="flex items-center gap-1.5">
-              {role === 'teacher' ? (
-                <>
-                  <Eye className="w-3.5 h-3.5 text-emerald-400" />
-                  Preview Student View
-                </>
-              ) : (
-                <>
-                  <ShieldCheck className="w-3.5 h-3.5 text-white" />
-                  Convert to Teacher (Ahmad)
-                </>
-              )}
-            </span>
-            <ChevronRight
-              className={cn('w-3.5 h-3.5', role === 'teacher' ? 'text-zinc-400' : 'text-emerald-200')}
-            />
-          </button>
-        </div>
-      )}
 
       {/* Main Navigation Links Grouped by Section */}
       <nav className={cn('flex-1 overflow-y-auto py-2 space-y-4', isCollapsed ? 'px-2' : 'px-3')}>
@@ -328,15 +252,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
         >
           <div className="flex items-center gap-2 min-w-0">
             <div className="w-7 h-7 rounded-lg bg-emerald-600/20 border border-emerald-500/30 text-emerald-400 flex items-center justify-center text-xs font-bold shrink-0">
-              {role === 'teacher' ? 'A' : 'H'}
+              {user.name?.trim()?.[0]?.toUpperCase() || (role === 'teacher' ? 'T' : 'S')}
             </div>
             {!isCollapsed && (
               <div className="min-w-0">
                 <span className="text-xs font-bold text-white block truncate leading-tight">
-                  {role === 'teacher' ? 'Ahmad' : 'Henza Noor'}
+                  {user.name || (role === 'teacher' ? 'Teacher' : 'Student')}
                 </span>
                 <span className="text-[10px] text-zinc-400 block leading-tight">
-                  {role === 'teacher' ? 'Faculty Lead' : '1st Year FA-IT'}
+                  {role === 'teacher' ? (user.title || 'Teacher') : (user.academicClass || user.course || 'Student')}
                 </span>
               </div>
             )}

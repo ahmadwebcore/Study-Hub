@@ -1,12 +1,9 @@
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { Subject, SyllabusUnit } from '../types';
-import { SAMPLE_SUBJECTS, SAMPLE_SYLLABUS } from '../data/sampleData';
 
 export const subjectService = {
   async fetchSubjects(): Promise<Subject[]> {
-    if (!isSupabaseConfigured()) {
-      return SAMPLE_SUBJECTS;
-    }
+    if (!isSupabaseConfigured()) return [];
 
     try {
       const { data, error } = await supabase
@@ -14,32 +11,32 @@ export const subjectService = {
         .select('*, profiles:teacher_id(full_name), syllabus_units(count), student_subjects(count)')
         .order('name');
 
-      if (error || !data || data.length === 0) {
-        return SAMPLE_SUBJECTS;
-      }
+      if (error) throw error;
+      if (!data) return [];
 
       return data.map((item) => ({
         id: item.id,
         name: item.name,
         code: item.code,
-        teacherName: item.profiles?.full_name || 'Ahmad',
+        teacherName: item.profiles?.full_name || '',
         teacherId: item.teacher_id,
         accentColor: item.accent_color || '#14B866',
-        totalModules: item.total_modules || 12,
-        completedModules: Math.floor((item.total_modules || 12) * 0.7),
-        nextClassTime: item.next_class_time || 'Today at 02:30 PM',
-        scheduleDays: item.schedule_days || ['Mon', 'Wed', 'Fri'],
-        progress: 72,
+        totalModules: item.total_modules || 0,
+        completedModules: 0,
+        nextClassTime: item.next_class_time || '',
+        scheduleDays: item.schedule_days || [],
+        progress: 0,
         category: (item.category as Subject['category']) || 'Compulsory',
         course: item.course || '1st Year FA-IT (Intermediate Part 1)',
         academicSession: item.academic_session || '2026-2027',
         description: item.description || '',
-        chapterCount: item.syllabus_units?.[0]?.count ?? 4,
-        assignedStudentCount: item.student_subjects?.[0]?.count ?? 3,
-        createdAt: item.created_at ? new Date(item.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : 'Aug 10, 2026',
+        chapterCount: item.syllabus_units?.[0]?.count ?? 0,
+        assignedStudentCount: item.student_subjects?.[0]?.count ?? 0,
+        createdAt: item.created_at ? new Date(item.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '',
       }));
-    } catch {
-      return SAMPLE_SUBJECTS;
+    } catch (error) {
+      console.error('Unable to load subjects from Supabase:', error);
+      return [];
     }
   },
 
@@ -54,28 +51,7 @@ export const subjectService = {
     accentColor?: string;
     teacherId?: string;
   }): Promise<{ subject: Subject | null; error: Error | null }> {
-    if (!isSupabaseConfigured()) {
-      const mockSubject: Subject = {
-        id: `sub_${Date.now()}`,
-        name: subject.name,
-        code: subject.code.toUpperCase(),
-        teacherName: 'Ahmad',
-        accentColor: subject.accentColor || '#14B866',
-        totalModules: subject.totalModules,
-        completedModules: 0,
-        nextClassTime: 'Next Monday at 10:00 AM',
-        scheduleDays: ['Mon', 'Wed'],
-        progress: 0,
-        category: subject.category,
-        course: subject.course || '1st Year FA-IT (Intermediate Part 1)',
-        academicSession: subject.academicSession || '2026-2027',
-        description: subject.description || '',
-        chapterCount: 0,
-        assignedStudentCount: 0,
-        createdAt: new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
-      };
-      return { subject: mockSubject, error: null };
-    }
+    if (!isSupabaseConfigured()) return { subject: null, error: new Error('Supabase is not configured. Subject was not saved.') };
 
     const { data, error } = await supabase
       .from('subjects')
@@ -102,7 +78,7 @@ export const subjectService = {
         id: data.id,
         name: data.name,
         code: data.code,
-        teacherName: 'Ahmad',
+        teacherName: '',
         accentColor: data.accent_color,
         totalModules: data.total_modules,
         completedModules: 0,
@@ -134,9 +110,7 @@ export const subjectService = {
       accentColor?: string;
     }
   ): Promise<{ success: boolean; error: Error | null }> {
-    if (!isSupabaseConfigured()) {
-      return { success: true, error: null };
-    }
+    if (!isSupabaseConfigured()) return { success: false, error: new Error('Supabase is not configured. Subject changes were not saved.') };
 
     const payload: Record<string, any> = {};
     if (updates.name !== undefined) payload.name = updates.name;
@@ -157,9 +131,7 @@ export const subjectService = {
   },
 
   async deleteSubject(subjectId: string): Promise<{ success: boolean; error: Error | null }> {
-    if (!isSupabaseConfigured()) {
-      return { success: true, error: null };
-    }
+    if (!isSupabaseConfigured()) return { success: false, error: new Error('Supabase is not configured. Subject was not deleted.') };
 
     const { error } = await supabase.from('subjects').delete().eq('id', subjectId);
     if (error) {
@@ -169,22 +141,22 @@ export const subjectService = {
   },
 
   async fetchSubjectStudents(subjectId: string): Promise<string[]> {
-    if (!isSupabaseConfigured()) {
-      return ['usr_s_01', 'usr_s_02', 'usr_s_03'];
-    }
+    if (!isSupabaseConfigured()) return [];
 
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from('student_subjects')
       .select('student_id')
       .eq('subject_id', subjectId);
 
+    if (error) {
+      console.error('Unable to load subject enrollments:', error.message);
+      return [];
+    }
     return (data || []).map((row) => row.student_id);
   },
 
   async assignStudentsToSubject(subjectId: string, studentIds: string[]): Promise<{ success: boolean; error: Error | null }> {
-    if (!isSupabaseConfigured()) {
-      return { success: true, error: null };
-    }
+    if (!isSupabaseConfigured()) return { success: false, error: new Error('Supabase is not configured. Student enrollments were not updated.') };
 
     try {
       await supabase.from('student_subjects').delete().eq('subject_id', subjectId);
@@ -203,9 +175,7 @@ export const subjectService = {
   },
 
   async fetchSyllabus(subjectId: string): Promise<SyllabusUnit[]> {
-    if (!isSupabaseConfigured()) {
-      return SAMPLE_SYLLABUS.filter((u) => u.subjectId === subjectId);
-    }
+    if (!isSupabaseConfigured()) return [];
 
     try {
       const { data, error } = await supabase
@@ -214,9 +184,8 @@ export const subjectService = {
         .eq('subject_id', subjectId)
         .order('unit_number');
 
-      if (error || !data || data.length === 0) {
-        return SAMPLE_SYLLABUS.filter((u) => u.subjectId === subjectId);
-      }
+      if (error) throw error;
+      if (!data) return [];
 
       return data.map((unit) => {
         const topics = (unit.syllabus_topics || []).map((t: any) => ({
@@ -233,7 +202,7 @@ export const subjectService = {
         return {
           id: unit.id,
           subjectId: unit.subject_id,
-          subjectName: 'Computer Science',
+          subjectName: '',
           unitNumber: unit.unit_number,
           title: unit.title,
           description: unit.description || '',
@@ -241,8 +210,9 @@ export const subjectService = {
           progress,
         };
       });
-    } catch {
-      return SAMPLE_SYLLABUS.filter((u) => u.subjectId === subjectId);
+    } catch (error) {
+      console.error('Unable to load syllabus from Supabase:', error);
+      return [];
     }
   },
 

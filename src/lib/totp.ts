@@ -1,9 +1,6 @@
 // StudyHub RFC 6238 Standard Time-based One-Time Password (TOTP)
 // Compatible with Google Authenticator, Microsoft Authenticator, and 1Password
 
-export const BASE32_SECRET = 'AHMADWEBCORE2345';
-export const TEACHER_EMAIL = 'ahmadwebcore@gmail.com';
-
 const BASE32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 
 // In-memory server time drift in seconds (calibrated against Supabase / server)

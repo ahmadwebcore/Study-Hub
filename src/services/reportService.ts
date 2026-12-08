@@ -7,9 +7,9 @@ import {
 
 export interface AcademicAnalyticsSummary {
   overallAverage: number;
-  attendanceIndex: number;
-  submissionRate: number;
-  syllabusCompletion: number;
+  attendanceIndex: number | null;
+  submissionRate: number | null;
+  syllabusCompletion: number | null;
   strongSubjects: string[];
   weakSubjects: string[];
   upcomingDeadlines: number;
@@ -20,58 +20,19 @@ export const reportService = {
    * Fetch aggregate academic analytics
    */
   async fetchAnalyticsSummary(studentId?: string): Promise<AcademicAnalyticsSummary> {
-    if (!isSupabaseConfigured()) {
-      return {
-        overallAverage: 88.5,
-        attendanceIndex: 96.8,
-        submissionRate: 98.2,
-        syllabusCompletion: 74.0,
-        strongSubjects: ['Computer Science (FSC-CSC-11)', 'Urdu & Grammar (FSC-URD-11)'],
-        weakSubjects: ['Economics (FSC-ECO-11)'],
-        upcomingDeadlines: 3,
-      };
-    }
-
-    try {
-      // 1. Fetch results average
-      let resultsQuery = supabase.from('results').select('score, max_score');
-      if (studentId) {
-        resultsQuery = resultsQuery.eq('student_id', studentId);
-      }
-      const { data: resultsData } = await resultsQuery;
-
-      let avg = 88.5;
-      if (resultsData && resultsData.length > 0) {
-        const totalScore = resultsData.reduce((acc, curr) => acc + Number(curr.score), 0);
-        const totalMax = resultsData.reduce((acc, curr) => acc + Number(curr.max_score), 0);
-        avg = totalMax > 0 ? Math.round((totalScore / totalMax) * 100) : 88.5;
-      }
-
-      // 2. Fetch assignments submission rate
-      const { data: asgData } = await supabase.from('assignments').select('id, due_date');
-      const now = new Date();
-      const upcoming = (asgData || []).filter((a) => new Date(a.due_date) > now).length;
-
-      return {
-        overallAverage: avg,
-        attendanceIndex: 96.8,
-        submissionRate: 95.4,
-        syllabusCompletion: 76.5,
-        strongSubjects: ['Computer Science (FSC-CSC-11)', 'Urdu & Grammar (FSC-URD-11)'],
-        weakSubjects: ['Economics (FSC-ECO-11)'],
-        upcomingDeadlines: upcoming || 3,
-      };
-    } catch {
-      return {
-        overallAverage: 88.5,
-        attendanceIndex: 96.8,
-        submissionRate: 98.2,
-        syllabusCompletion: 74.0,
-        strongSubjects: ['Computer Science (FSC-CSC-11)', 'Urdu & Grammar (FSC-URD-11)'],
-        weakSubjects: ['Economics (FSC-ECO-11)'],
-        upcomingDeadlines: 3,
-      };
-    }
+    const empty: AcademicAnalyticsSummary = { overallAverage: 0, attendanceIndex: null, submissionRate: null, syllabusCompletion: null, strongSubjects: [], weakSubjects: [], upcomingDeadlines: 0 };
+    if (!isSupabaseConfigured()) return empty;
+    let query = supabase.from('results').select('score, max_score');
+    if (studentId) query = query.eq('student_id', studentId);
+    const { data, error } = await query;
+    if (error) throw new Error(error.message);
+    let assignments = supabase.from('assignments').select('id, due_date');
+    if (studentId) assignments = assignments.or(`assigned_to.is.null,assigned_to.eq.${studentId}`);
+    const { data: deadlines, error: deadlineError } = await assignments;
+    if (deadlineError) throw new Error(deadlineError.message);
+    const total = (data || []).reduce((sum, row) => sum + Number(row.max_score), 0);
+    const score = (data || []).reduce((sum, row) => sum + Number(row.score), 0);
+    return { ...empty, overallAverage: total ? Math.round(score / total * 100) : 0, upcomingDeadlines: (deadlines || []).filter(row => new Date(row.due_date).getTime() > Date.now()).length };
   },
 
   /**

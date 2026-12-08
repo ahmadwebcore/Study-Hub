@@ -1,56 +1,8 @@
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { SyllabusUnit, SyllabusTopic } from '../types';
-import { SAMPLE_SYLLABUS } from '../data/sampleData';
-
-const SYLLABUS_PROGRESS_KEY = 'studyhub_syllabus_progress_v3';
-
-function getLocalProgressMap(): Record<string, 'not_started' | 'in_progress' | 'completed'> {
-  try {
-    const raw = localStorage.getItem(SYLLABUS_PROGRESS_KEY);
-    return raw ? JSON.parse(raw) : {};
-  } catch {
-    return {};
-  }
-}
-
-function saveLocalProgress(topicId: string, status: 'not_started' | 'in_progress' | 'completed') {
-  try {
-    const map = getLocalProgressMap();
-    map[topicId] = status;
-    localStorage.setItem(SYLLABUS_PROGRESS_KEY, JSON.stringify(map));
-  } catch (e) {
-    console.error('Failed to save syllabus progress locally', e);
-  }
-}
-
-function applyLocalProgress(units: SyllabusUnit[]): SyllabusUnit[] {
-  const localMap = getLocalProgressMap();
-  return units.map((unit) => {
-    const topics = unit.topics.map((t) => {
-      const savedStatus = localMap[t.id];
-      const effectiveStatus = savedStatus || (t.completed ? 'completed' : t.progressStatus || 'not_started');
-      return {
-        ...t,
-        completed: effectiveStatus === 'completed',
-        progressStatus: effectiveStatus,
-      };
-    });
-    const completedCount = topics.filter((t) => t.completed).length;
-    const progress = topics.length > 0 ? Math.round((completedCount / topics.length) * 100) : 0;
-    return {
-      ...unit,
-      topics,
-      progress,
-    };
-  });
-}
-
 export const syllabusService = {
   async fetchHierarchicalSyllabus(subjectId: string, studentId?: string): Promise<SyllabusUnit[]> {
-    if (!isSupabaseConfigured()) {
-      const filtered = SAMPLE_SYLLABUS.filter((u) => u.subjectId === subjectId || subjectId === 'all');
-      return applyLocalProgress(filtered);
-    }
+    if (!isSupabaseConfigured() || !subjectId) return [];
 
     try {
       // 1. Fetch chapters and topics
@@ -61,8 +13,8 @@ export const syllabusService = {
         .order('sort_order', { ascending: true });
 
       if (error || !units || units.length === 0) {
-        const filtered = SAMPLE_SYLLABUS.filter((u) => u.subjectId === subjectId);
-        return applyLocalProgress(filtered);
+        if (error) throw new Error(error.message);
+        return [];
       }
 
       // 2. Fetch student-specific topic progress if studentId is provided
@@ -117,9 +69,8 @@ export const syllabusService = {
           progress: progressPercentage,
         };
       });
-    } catch {
-      const filtered = SAMPLE_SYLLABUS.filter((u) => u.subjectId === subjectId);
-      return applyLocalProgress(filtered);
+    } catch (error) {
+      throw error;
     }
   },
 
@@ -129,20 +80,7 @@ export const syllabusService = {
     description: string;
     unitNumber: number;
   }): Promise<{ chapter: SyllabusUnit | null; error: Error | null }> {
-    if (!isSupabaseConfigured()) {
-      const mockChapter: SyllabusUnit = {
-        id: `unit_${Date.now()}`,
-        subjectId: params.subjectId,
-        subjectName: 'Curriculum Course',
-        unitNumber: params.unitNumber,
-        title: params.title,
-        description: params.description,
-        sortOrder: params.unitNumber,
-        topics: [],
-        progress: 0,
-      };
-      return { chapter: mockChapter, error: null };
-    }
+    if (!isSupabaseConfigured()) return { chapter: null, error: new Error('Database is not configured.') };
 
     const { data, error } = await supabase
       .from('syllabus_units')
@@ -180,9 +118,7 @@ export const syllabusService = {
     chapterId: string,
     updates: { title?: string; description?: string; unitNumber?: number; sortOrder?: number }
   ): Promise<{ success: boolean; error: Error | null }> {
-    if (!isSupabaseConfigured()) {
-      return { success: true, error: null };
-    }
+    if (!isSupabaseConfigured()) return { success: false, error: new Error('Database is not configured.') };
 
     const payload: Record<string, any> = {};
     if (updates.title !== undefined) payload.title = updates.title;
@@ -196,9 +132,7 @@ export const syllabusService = {
   },
 
   async deleteChapter(chapterId: string): Promise<{ success: boolean; error: Error | null }> {
-    if (!isSupabaseConfigured()) {
-      return { success: true, error: null };
-    }
+    if (!isSupabaseConfigured()) return { success: false, error: new Error('Database is not configured.') };
 
     const { error } = await supabase.from('syllabus_units').delete().eq('id', chapterId);
     if (error) return { success: false, error: new Error(error.message) };
@@ -214,21 +148,7 @@ export const syllabusService = {
     attachmentName?: string;
     attachmentUrl?: string;
   }): Promise<{ topic: SyllabusTopic | null; error: Error | null }> {
-    if (!isSupabaseConfigured()) {
-      const mockTopic: SyllabusTopic = {
-        id: `top_${Date.now()}`,
-        title: params.title,
-        description: params.description,
-        estimatedHours: params.estimatedHours,
-        completed: false,
-        notesAvailable: Boolean(params.notesContent || params.attachmentUrl),
-        notesContent: params.notesContent,
-        attachmentName: params.attachmentName,
-        attachmentUrl: params.attachmentUrl,
-        progressStatus: 'not_started',
-      };
-      return { topic: mockTopic, error: null };
-    }
+    if (!isSupabaseConfigured()) return { topic: null, error: new Error('Database is not configured.') };
 
     const { data, error } = await supabase
       .from('syllabus_topics')
@@ -276,9 +196,7 @@ export const syllabusService = {
       sortOrder?: number;
     }
   ): Promise<{ success: boolean; error: Error | null }> {
-    if (!isSupabaseConfigured()) {
-      return { success: true, error: null };
-    }
+    if (!isSupabaseConfigured()) return { success: false, error: new Error('Database is not configured.') };
 
     const payload: Record<string, any> = {};
     if (updates.title !== undefined) payload.title = updates.title;
@@ -295,9 +213,7 @@ export const syllabusService = {
   },
 
   async deleteTopic(topicId: string): Promise<{ success: boolean; error: Error | null }> {
-    if (!isSupabaseConfigured()) {
-      return { success: true, error: null };
-    }
+    if (!isSupabaseConfigured()) return { success: false, error: new Error('Database is not configured.') };
 
     const { error } = await supabase.from('syllabus_topics').delete().eq('id', topicId);
     if (error) return { success: false, error: new Error(error.message) };
@@ -312,17 +228,7 @@ export const syllabusService = {
     topicId: string,
     status: 'not_started' | 'in_progress' | 'completed'
   ): Promise<{ success: boolean; error: Error | null }> {
-    // 1. Immediately persist locally so changes are instantaneous and resilient
-    saveLocalProgress(topicId, status);
-
-    // 2. Broadcast local update
-    try {
-      window.dispatchEvent(new CustomEvent('studyhub_syllabus_updated', { detail: { topicId, status } }));
-    } catch {}
-
-    if (!isSupabaseConfigured()) {
-      return { success: true, error: null };
-    }
+    if (!isSupabaseConfigured()) return { success: false, error: new Error('Database is not configured.') };
 
     const completedAt = status === 'completed' ? new Date().toISOString() : null;
 
@@ -341,13 +247,13 @@ export const syllabusService = {
       if (error) return { success: false, error: new Error(error.message) };
       return { success: true, error: null };
     } catch (err: any) {
-      return { success: true, error: null };
+      return { success: false, error: new Error(err.message) };
     }
   },
 
   async uploadTopicAttachment(topicId: string, file: File): Promise<{ url: string | null; error: Error | null }> {
     if (!isSupabaseConfigured()) {
-      return { url: `#preview-notes-${file.name}`, error: null };
+      return { url: null, error: new Error('Database is not configured.') };
     }
 
     try {

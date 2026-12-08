@@ -30,10 +30,7 @@ export const LoginPage: React.FC = () => {
   const { completeTwoFactorAuth, user, profile } = useAuth();
 
   useEffect(() => {
-    const isExplicitLoggedOut = localStorage.getItem('studyhub_logged_out') === 'true';
-    const hasSavedUser = !!localStorage.getItem('studyhub_logged_in_user');
-    const isAuthed = !isExplicitLoggedOut && hasSavedUser && (!!user || !!profile);
-    if (isAuthed) {
+    if (user && profile) {
       navigate('/dashboard', { replace: true });
     }
   }, [user, profile, navigate]);
@@ -75,6 +72,10 @@ export const LoginPage: React.FC = () => {
   const loadEnrollmentQrCode = useCallback(async (targetEmail: string, secret: string) => {
     try {
       const uri = twoFactorService.getProvisioningUri(targetEmail, secret);
+      if (!uri) {
+        setQrCodeUrl('');
+        return;
+      }
       const url = await QRCode.toDataURL(uri, {
         width: 190,
         margin: 1.5,
@@ -88,15 +89,6 @@ export const LoginPage: React.FC = () => {
       console.error('Failed to generate QR Code:', err);
     }
   }, []);
-
-  // When step changes to verification, prepare configs & load QR code
-  useEffect(() => {
-    if (step === 'verification' && verifiedEmail) {
-      const config = twoFactorService.getConfig(verifiedEmail);
-      setTfaConfig(config);
-      loadEnrollmentQrCode(verifiedEmail, config.secret || 'AHMADWEBCORE2345');
-    }
-  }, [step, verifiedEmail, loadEnrollmentQrCode]);
 
   // ==========================================
   // STEP 1: VALIDATE PRIMARY CREDENTIALS
@@ -113,14 +105,9 @@ export const LoginPage: React.FC = () => {
     setIsSubmitting(true);
 
     try {
+      sessionStorage.removeItem('studyhub_2fa_verified');
       const cleanEmail = email.trim().toLowerCase();
-      let activeRole: 'teacher' | 'student' = roleMode;
-      if (cleanEmail === 'ahmadwebcore@gmail.com' || cleanEmail.includes('ahmad') || cleanEmail.includes('teacher')) {
-        activeRole = 'teacher';
-      } else {
-        activeRole = 'student';
-      }
-      setRoleMode(activeRole);
+      const activeRole = roleMode;
 
       // 1. Verify credentials strictly
       const result = await authService.validateCredentials(cleanEmail, password, activeRole);
@@ -131,16 +118,22 @@ export const LoginPage: React.FC = () => {
         return;
       }
 
-      // Mandatory 2FA challenge for BOTH Teacher and Student: Google Authenticator / TOTP
+      const prepared = await twoFactorService.beginChallenge(cleanEmail);
+      if (!prepared.config || prepared.error) {
+        await authService.signOut();
+        setIsSubmitting(false);
+        setAuthError(prepared.error || 'Could not prepare the secure authenticator challenge.');
+        return;
+      }
+
+      // Use Supabase Auth MFA for the second factor; no seed or passcode is stored in this app.
       setVerifiedEmail(cleanEmail);
+      setTfaConfig(prepared.config);
       sessionStorage.setItem(
         'studyhub_pending_2fa',
         JSON.stringify({ email: cleanEmail, roleMode: activeRole })
       );
-
-      const config = twoFactorService.getConfig(cleanEmail);
-      setTfaConfig(config);
-      await loadEnrollmentQrCode(cleanEmail, config.secret);
+      if (prepared.config.secret) await loadEnrollmentQrCode(cleanEmail, prepared.config.secret);
 
       setIsSubmitting(false);
       setStep('verification');
@@ -174,7 +167,13 @@ export const LoginPage: React.FC = () => {
       }
 
       // SUCCESS: complete session & enter appropriate portal strictly according to roleMode
-      completeTwoFactorAuth(verifiedEmail, roleMode);
+      const completed = await completeTwoFactorAuth(verifiedEmail, roleMode);
+      if (!completed) {
+        setIsSubmitting(false);
+        setAuthError('The verified account session could not be confirmed. Please sign in again.');
+        setStep('credentials');
+        return;
+      }
       setIsSubmitting(false);
       navigate('/dashboard', { replace: true });
     } catch {
@@ -480,7 +479,7 @@ export const LoginPage: React.FC = () => {
                       </span>
                       <div className="flex items-center justify-center gap-2">
                         <code className="text-xs font-mono font-bold text-zinc-900 bg-white px-3 py-1.5 rounded-xl border border-zinc-200 select-all tracking-wider">
-                          {tfaConfig?.secret || (roleMode === 'teacher' ? 'AHMADWEBCORE2345' : 'STUDENTHENZA2345')}
+                          {tfaConfig?.secret || 'Authenticator already linked to this account'}
                         </code>
                         <button
                           type="button"
@@ -494,7 +493,6 @@ export const LoginPage: React.FC = () => {
                       <p className="text-[10px] text-zinc-500">
                         In Google Authenticator tap <strong>+ &gt; Enter a setup key</strong> and paste this key.
                         <br />
-                        <span className="text-emerald-700 font-semibold">Or enter test passcode: <strong>123456</strong></span>
                       </p>
 
                       {qrCodeUrl && (

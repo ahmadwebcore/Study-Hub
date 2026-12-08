@@ -45,6 +45,7 @@ export interface Student {
   grade: string;
   enrolledSubjects: string[];
   overallPerformance: number; // percentage e.g. 88
+  gradedTestsCount?: number;
   attendanceRate: number; // e.g. 96
   pendingAssignmentsCount: number;
   upcomingTestsCount: number;
@@ -328,11 +329,13 @@ export interface TestItem {
 
 export interface Submission {
   id: string;
+  recordType?: 'assignment' | 'test_paper';
   assignmentId: string;
   assignmentTitle: string;
   subjectName?: string;
   studentId: string;
   studentName: string;
+  studentEmail?: string;
   studentAvatar: string;
   submittedAt: string;
   status: 'submitted' | 'under-review' | 'graded';
@@ -391,6 +394,8 @@ export interface NotificationItem {
   actionLabel?: string;
   badge?: string;
   urgent?: boolean;
+  audience?: UserRole | 'all';
+  recipientId?: string;
 }
 
 export interface BISEDGKhanUpdate {

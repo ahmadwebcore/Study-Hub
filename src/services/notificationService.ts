@@ -1,162 +1,41 @@
 // StudyHub Platform Notifications Service
-// Manages real-time in-app alerts, dynamic daily test notifications,
-// daily reading quotas, BISE DG Khan board feeds, and browser/mobile native push notifications.
+// Manages saved dashboard notifications and browser/mobile push alerts.
 
 import { NotificationItem } from '../types';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 
-const STORAGE_KEY = 'studyhub_in_app_notifications_v6';
+const STORAGE_KEY = 'studyhub_in_app_notifications_v8';
+
+export interface NotificationPreferences {
+  submissionNotify: boolean;
+  testReminders: boolean;
+  gradeAlerts: boolean;
+  holidayNotices: boolean;
+  dailyTaskGen: boolean;
+}
+
+const DEFAULT_NOTIFICATION_PREFERENCES: NotificationPreferences = {
+  submissionNotify: true,
+  testReminders: true,
+  gradeAlerts: true,
+  holidayNotices: true,
+  dailyTaskGen: true,
+};
+
+const notificationPreferencesKey = (userId: string) => `studyhub_notification_preferences_${userId}`;
 
 try {
-  ['v1', 'v2', 'v3', 'v4', 'v5'].forEach((v) =>
+  ['v1', 'v2', 'v3', 'v4', 'v5', 'v6', 'v7'].forEach((v) =>
     localStorage.removeItem('studyhub_in_app_notifications_' + v)
   );
 } catch {}
 
 function getDayScheduleAlerts(): NotificationItem[] {
-  const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-  const todayIndex = new Date().getDay();
-  const dayName = days[todayIndex];
-
-  const scheduleMap: Record<
-    string,
-    {
-      testTitle: string;
-      testMessage: string;
-      quotaTitle: string;
-      quotaMessage: string;
-      subject: string;
-    }
-  > = {
-    Tuesday: {
-      subject: 'Physical Education',
-      testTitle: "Today's 30-Mark Test: Physical Education (Human Anatomy & 400m Track)",
-      testMessage: 'Chapter 1 Assessment (30 Marks, Passing: 15) is scheduled for today. Complete MCQs and upload handwritten sheet.',
-      quotaTitle: 'Daily Book Quota: 2.5 Pages — Health & Physical Education',
-      quotaMessage: 'Prof. Syed Basharat Hussain Gilani (pp. 1–3). Complete target reading before 11:59 PM to maintain your Feb 28 pace.',
-    },
-    Wednesday: {
-      subject: 'Urdu & Grammar',
-      testTitle: "Today's 30-Mark Test: Urdu Lazmi & Sharh Sarmaya (Uswa-e-Hasna)",
-      testMessage: '30-Mark assessment on Uswa-e-Hasna, Tashbeeh, and formal letter writing is live today. Passing mark: 15/30.',
-      quotaTitle: 'Daily Book Quota: 2.5 Pages — Sharh Sarmaya-e-Urdu',
-      quotaMessage: 'Prof. Rao Khalid Mahmood (pp. 1–3). Study one-third summary and exam letter patterns.',
-    },
-    Thursday: {
-      subject: 'English & Grammar',
-      testTitle: "Today's 30-Mark Test: English & Sunshine Grammar (Button Button)",
-      testMessage: 'Story 1 Button Button short answers, active/passive voice, and formal letter assessment (30 Marks).',
-      quotaTitle: 'Daily Book Quota: 2.5 Pages — Sunshine English Comprehensive',
-      quotaMessage: 'Prof. Musarrat Hussain (pp. 1–3). Practice 10 tenses conversions and first 10 word pairs.',
-    },
-    Friday: {
-      subject: 'Tarjuma-tul-Quran',
-      testTitle: "Today's 30-Mark Test: Tarjuma-tul-Quran (Surah Al-Baqarah)",
-      testMessage: 'Surah Al-Baqarah verses 1–25 word-by-word and contextual translation assessment (30 Marks). Passing: 15/30.',
-      quotaTitle: 'Daily Book Quota: 2 Pages — Tarjuma-tul-Quran Hamdard Notes',
-      quotaMessage: 'Hamdard Notes Series (pp. 1–2). Review attributes of Muttaqeen and short questions.',
-    },
-    Saturday: {
-      subject: 'Islamiyat Lazmi',
-      testTitle: "Today's 30-Mark Test: Islamiyat Lazmi (Tauheed & Zakat System)",
-      testMessage: 'Creed, worship, and Islamic economic system 30-mark unit assessment is open today.',
-      quotaTitle: 'Daily Book Quota: 2.5 Pages — Islamiyat Lazmi PECTAA',
-      quotaMessage: 'PECTAA textbook (pp. 1–3). Prepare core short questions on Tauheed and Risalat.',
-    },
-    Sunday: {
-      subject: 'Rest & Consolidation',
-      testTitle: 'Sunday Rest Day Policy: Strictly OFF (Zero Tests)',
-      testMessage: 'Sunday is strictly OFF according to Pakistan Academic Calendar. Zero assignments and zero tests scheduled today.',
-      quotaTitle: 'Scheduled Mental Relaxation & Consolidation',
-      quotaMessage: 'Relax and recharge for the upcoming week. Optional: lightly review completed notes.',
-    },
-    Monday: {
-      subject: 'Weekly Revision Drill',
-      testTitle: "Today's 30-Mark Test: BISE DG Khan 5-Year Past Papers Drill",
-      testMessage: 'Comprehensive multi-subject past paper questions drill (30 Marks, Passing: 15).',
-      quotaTitle: 'Weekly Past Papers Drill: 4 Pages Review',
-      quotaMessage: 'Solve Section B & C board model short questions from past 5 years collection.',
-    },
-  };
-
-  const curr = scheduleMap[dayName] || scheduleMap['Tuesday'];
-
-  const items: NotificationItem[] = [];
-
-  if (dayName !== 'Sunday') {
-    items.push({
-      id: `dyn_test_${dayName.toLowerCase()}`,
-      title: curr.testTitle,
-      message: curr.testMessage,
-      timestamp: 'Today, 09:00 AM',
-      read: false,
-      category: 'test',
-      actionUrl: '/tests',
-      actionLabel: 'Take 30M Test',
-      badge: '30 Marks',
-      urgent: true,
-    });
-
-    items.push({
-      id: `dyn_quota_${dayName.toLowerCase()}`,
-      title: curr.quotaTitle,
-      message: curr.quotaMessage,
-      timestamp: 'Today, 07:30 AM',
-      read: false,
-      category: 'assignment',
-      actionUrl: '/library',
-      actionLabel: 'Open Book',
-      badge: 'Daily Quota',
-      urgent: false,
-    });
-  } else {
-    items.push({
-      id: 'dyn_sunday_rest',
-      title: curr.testTitle,
-      message: curr.testMessage,
-      timestamp: 'Today, 08:00 AM',
-      read: false,
-      category: 'schedule',
-      actionUrl: '/weekly-tasks',
-      actionLabel: 'View Policy',
-      badge: 'Sundays OFF',
-      urgent: false,
-    });
-  }
-
-  // Board circulars
-  items.push({
-    id: 'dyn_board_01',
-    title: 'BISE DG Khan: Annual Exam 2027 Schedule Released',
-    message: 'Intermediate Part-1 (11th Class FA-IT) Annual Exams commence in May 2027. Full syllabus coverage strictly required by Feb 28.',
-    timestamp: '15 minutes ago',
-    read: false,
-    category: 'board',
-    actionUrl: '/board',
-    actionLabel: 'View Circular',
-    badge: 'BISE DGK',
-    urgent: true,
-  });
-
-  items.push({
-    id: 'dyn_board_02',
-    title: 'FA-IT Official Pairing Scheme 2026-2027 Notified',
-    message: 'Official paper patterns and MCQs/Short/Long question distribution published for all 6 subjects by BISE DG Khan.',
-    timestamp: '1 hour ago',
-    read: false,
-    category: 'board',
-    actionUrl: '/board',
-    actionLabel: 'Check Pairing',
-    badge: 'Pairing Scheme',
-    urgent: false,
-  });
-
-  return items;
+  return [];
 }
 
 class NotificationService {
   private notifications: NotificationItem[] = [];
-  private realtimeChannel: any = null;
   private broadcastChannel: any = null;
 
   constructor() {
@@ -167,26 +46,7 @@ class NotificationService {
   private initRealtimeSync(): void {
     if (typeof window === 'undefined') return;
 
-    // 1. Supabase Realtime across different devices (Phone <-> PC)
-    if (isSupabaseConfigured()) {
-      try {
-        this.realtimeChannel = supabase.channel('studyhub_realtime_alerts', {
-          config: { broadcast: { self: false } },
-        });
-
-        this.realtimeChannel
-          .on('broadcast', { event: 'push_alert' }, ({ payload }: { payload: NotificationItem }) => {
-            if (payload && payload.id) {
-              this.receiveRemoteNotification(payload);
-            }
-          })
-          .subscribe();
-      } catch (err) {
-        console.warn('Realtime notifications channel fallback:', err);
-      }
-    }
-
-    // 2. BroadcastChannel API for multi-tab sync on same device
+    // Keep same-browser tabs in sync. Cross-device alerts come from saved DB rows.
     if ('BroadcastChannel' in window) {
       try {
         this.broadcastChannel = new BroadcastChannel('studyhub_broadcast_notifications');
@@ -201,6 +61,10 @@ class NotificationService {
 
   private receiveRemoteNotification(notif: NotificationItem): void {
     if (!notif || !notif.id) return;
+    const activeRole = (localStorage.getItem('studyhub_active_role') || localStorage.getItem('studyhub_authenticated_role') || 'student') as 'teacher' | 'student';
+    const activeUserId = localStorage.getItem('studyhub_logged_in_user') ? JSON.parse(localStorage.getItem('studyhub_logged_in_user') as string).id : undefined;
+    if (notif.audience && notif.audience !== 'all' && notif.audience !== activeRole) return;
+    if (notif.recipientId && notif.recipientId !== activeUserId) return;
     this.load();
     // Prevent duplicate entries
     if (this.notifications.some((n) => n.id === notif.id)) return;
@@ -223,7 +87,30 @@ class NotificationService {
       if (stored) {
         const parsed = JSON.parse(stored);
         if (Array.isArray(parsed) && parsed.length > 0) {
-          this.notifications = parsed;
+          this.notifications = parsed.map((item: NotificationItem) => {
+            const title = item.title.toLowerCase();
+            const actionUrl = item.actionUrl || (title.includes('invitation dispatched') ? '/students'
+              : title.includes('submission') ? '/submissions'
+              : title.includes('new message') || title.includes('student message') ? '/chat'
+              : item.category === 'board' ? '/board'
+              : item.category === 'test' || item.category === 'schedule' ? '/tests'
+              : item.category === 'grade' ? '/results'
+              : item.category === 'assignment' ? '/library' : '/dashboard');
+            const actionLabel = item.actionLabel || (title.includes('invitation dispatched') ? 'View students'
+              : title.includes('submission') ? 'Review submission'
+              : title.includes('new message') || title.includes('student message') ? 'Open chat'
+              : item.category === 'board' ? 'View circular'
+              : item.category === 'test' || item.category === 'schedule' ? 'Open tests'
+              : item.category === 'grade' ? 'View result'
+              : item.category === 'assignment' ? 'Open library' : 'View details');
+            if (item.audience && item.actionUrl && item.actionLabel) return item;
+            const audience = item.category === 'board' ? 'all'
+              : item.category === 'grade' || item.category === 'test' || item.category === 'assignment' || item.category === 'schedule' ? 'student'
+              : title.includes('submission') || title.includes('student message') || title.includes('presence marked') ? 'teacher'
+              : title.includes('new message from ahmad') || title.includes('welcome to studyhub') ? 'student' : 'all';
+            return { ...item, audience: item.audience || audience, actionUrl, actionLabel };
+          });
+          try { localStorage.setItem(STORAGE_KEY, JSON.stringify(this.notifications)); } catch {}
           return;
         }
       }
@@ -241,14 +128,75 @@ class NotificationService {
     } catch {}
   }
 
-  public getNotifications(): NotificationItem[] {
+  public getNotifications(requestedRole?: 'teacher' | 'student', userId?: string): NotificationItem[] {
     this.load();
+    const role = requestedRole || (localStorage.getItem('studyhub_active_role') || localStorage.getItem('studyhub_authenticated_role') || 'student') as 'teacher' | 'student';
+    return this.notifications.filter((n) => (!n.audience || n.audience === 'all' || n.audience === role) && (!n.recipientId || n.recipientId === userId));
+  }
+
+  public getPreferences(userId: string): NotificationPreferences {
+    try {
+      const stored = localStorage.getItem(notificationPreferencesKey(userId));
+      return stored
+        ? { ...DEFAULT_NOTIFICATION_PREFERENCES, ...JSON.parse(stored) }
+        : { ...DEFAULT_NOTIFICATION_PREFERENCES };
+    } catch {
+      return { ...DEFAULT_NOTIFICATION_PREFERENCES };
+    }
+  }
+
+  public savePreferences(userId: string, preferences: NotificationPreferences): void {
+    try {
+      localStorage.setItem(notificationPreferencesKey(userId), JSON.stringify(preferences));
+      window.dispatchEvent(new Event('studyhub_notification_preferences_updated'));
+    } catch {}
+  }
+
+  public isEnabledByPreference(notification: NotificationItem, preferences: NotificationPreferences): boolean {
+    switch (notification.category) {
+      case 'assignment': return preferences.submissionNotify;
+      case 'test': return preferences.testReminders;
+      case 'grade': return preferences.gradeAlerts;
+      case 'board': return preferences.holidayNotices;
+      case 'schedule': return preferences.dailyTaskGen;
+      default: return true;
+    }
+  }
+
+  public async fetchNotifications(role: 'teacher' | 'student', userId: string): Promise<NotificationItem[]> {
+    if (!isSupabaseConfigured() || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(userId)) {
+      return this.getNotifications(role, userId);
+    }
+
+    const { data, error } = await supabase
+      .from('notifications')
+      .select('id, title, message, category, action_url, action_label, badge, urgent, recipient_id, read_at, created_at')
+      .eq('recipient_id', userId)
+      .order('created_at', { ascending: false })
+      .limit(100);
+    if (error) return this.getNotifications(role, userId);
+
+    this.notifications = (data || []).map((row) => ({
+      id: row.id,
+      title: row.title,
+      message: row.message,
+      timestamp: row.created_at ? new Date(row.created_at).toLocaleString() : '',
+      read: Boolean(row.read_at),
+      category: row.category,
+      actionUrl: row.action_url || undefined,
+      actionLabel: row.action_label || undefined,
+      badge: row.badge || undefined,
+      urgent: Boolean(row.urgent),
+      audience: role,
+      recipientId: row.recipient_id,
+    }));
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(this.notifications)); } catch {}
     return [...this.notifications];
   }
 
-  public getUnreadCount(): number {
+  public getUnreadCount(role?: 'teacher' | 'student', userId?: string): number {
     this.load();
-    return this.notifications.filter((n) => !n.read).length;
+    return this.getNotifications(role, userId).filter((n) => !n.read).length;
   }
 
   public addNotification(item: {
@@ -259,6 +207,8 @@ class NotificationService {
     actionLabel?: string;
     badge?: string;
     urgent?: boolean;
+    audience?: NotificationItem['audience'];
+    recipientId?: string;
   }): NotificationItem {
     this.load();
     const newNotif: NotificationItem = {
@@ -268,31 +218,35 @@ class NotificationService {
       timestamp: 'Just now',
       read: false,
       category: item.category || 'system',
-      actionUrl: item.actionUrl,
-      actionLabel: item.actionLabel,
       badge: item.badge,
       urgent: item.urgent,
+      audience: item.audience || 'all',
+      recipientId: item.recipientId,
+      actionUrl: item.actionUrl || (item.title.toLowerCase().includes('invitation') ? '/students'
+        : item.title.toLowerCase().includes('submission') ? '/submissions'
+        : item.category === 'board' ? '/board'
+        : item.category === 'test' || item.category === 'schedule' ? '/tests'
+        : item.category === 'grade' ? '/results'
+        : item.category === 'chat' ? '/chat'
+        : item.category === 'assignment' ? '/library' : '/dashboard'),
+      actionLabel: item.actionLabel || (item.title.toLowerCase().includes('invitation') ? 'View students'
+        : item.title.toLowerCase().includes('submission') ? 'Review submission'
+        : item.category === 'board' ? 'View circular'
+        : item.category === 'test' || item.category === 'schedule' ? 'Open tests'
+        : item.category === 'grade' ? 'View result'
+        : item.category === 'chat' ? 'Open chat'
+        : item.category === 'assignment' ? 'Open library' : 'View details'),
     };
     this.notifications.unshift(newNotif);
     this.save();
 
     // Trigger instant native mobile push banner and browser push notification
-    if (typeof window !== 'undefined') {
+    const activeRole = (localStorage.getItem('studyhub_active_role') || localStorage.getItem('studyhub_authenticated_role') || 'student') as 'teacher' | 'student';
+    if (typeof window !== 'undefined' && (!newNotif.audience || newNotif.audience === 'all' || newNotif.audience === activeRole)) {
       window.dispatchEvent(
         new CustomEvent('studyhub_native_push_alert', { detail: newNotif })
       );
       this.dispatchNativeNotification(newNotif.title, newNotif.message, newNotif.actionUrl);
-    }
-
-    // Broadcast across devices via Supabase Realtime channel
-    if (this.realtimeChannel) {
-      try {
-        this.realtimeChannel.send({
-          type: 'broadcast',
-          event: 'push_alert',
-          payload: newNotif,
-        });
-      } catch {}
     }
 
     // Broadcast across browser tabs via BroadcastChannel API
@@ -321,7 +275,7 @@ class NotificationService {
       if (permission === 'granted') {
         this.dispatchNativeNotification(
           '🔔 StudyHub Push Notifications Active',
-          'You will now receive real-time 30-mark test alerts and daily book reading quotas directly on your device!'
+          'Browser notifications are enabled for dashboard alerts.'
         );
         return true;
       }
@@ -355,118 +309,45 @@ class NotificationService {
   }
 
   public triggerTestPushAlert(): NotificationItem {
-    const samples = [
-      {
-        title: '📋 30-Mark Daily Test: Physical Education Anatomy Assessment',
-        message: 'Your Tuesday 30-mark assessment is live. Attempt 5 MCQs, short questions, and upload handwritten sheet.',
-        category: 'test' as const,
-        actionUrl: '/tests',
-        actionLabel: 'Take Test Now',
-        badge: '30 Marks',
-        urgent: true,
-      },
-      {
-        title: '📖 Daily Book Quota: 2.5 Pages Target',
-        message: 'Sharh Sarmaya-e-Urdu (pp. 1–3). Complete today\'s quota to stay on track for the Feb 28 deadline.',
-        category: 'assignment' as const,
-        actionUrl: '/library',
-        actionLabel: 'Open Library',
-        badge: 'Daily Quota',
-        urgent: false,
-      },
-      {
-        title: '🇵🇰 BISE DG Khan: Annual Board Schedule Released',
-        message: '1st Year FA-IT Annual Exams commence May 2027. Full syllabus coverage strictly required by Feb 28.',
-        category: 'board' as const,
-        actionUrl: '/board',
-        actionLabel: 'View Circular',
-        badge: 'DG Khan Board',
-        urgent: true,
-      },
-      {
-        title: '🎓 Certified Grade Released by Sir Ahmad',
-        message: 'Urdu & Grammar Uswa-e-Hasna assessment marked: 28/30 (93% Grade A*).',
-        category: 'grade' as const,
-        actionUrl: '/results',
-        actionLabel: 'View Certificate',
-        badge: 'Passed A*',
-        urgent: false,
-      },
-    ];
-
-    const pick = samples[Math.floor(Math.random() * samples.length)];
-    return this.addNotification(pick);
-  }
-
-  public notifyStudentAttendance(studentName: string, timeMarked?: string): NotificationItem {
     return this.addNotification({
-      title: `🟢 Student Presence Marked: ${studentName}`,
-      message: `${studentName} checked in as PRESENT today at ${timeMarked || 'Morning'}. Attendance ledger synchronized with Sir Ahmad.`,
+      title: 'Notification check',
+      message: 'This is a test alert to confirm that dashboard notifications can open.',
       category: 'system',
       actionUrl: '/dashboard',
-      actionLabel: 'View Attendance',
-      badge: 'Present',
-      urgent: false,
+      actionLabel: 'Open dashboard',
+      audience: 'all',
     });
   }
 
-  public notifyStudentSubmission(studentName: string, testTitle: string): NotificationItem {
-    return this.addNotification({
-      title: `📄 New Test Submission: ${studentName}`,
-      message: `${studentName} has submitted "${testTitle}" for verification. Ready for grading and marks entry.`,
-      category: 'assignment',
-      actionUrl: '/submissions',
-      actionLabel: 'Review Submission',
-      badge: 'Submission',
-      urgent: true,
-    });
-  }
-
-  public notifyCertifiedGrade(
-    testTitle: string,
-    score: number,
-    totalMarks: number,
-    grade: string,
-    feedback?: string
-  ): NotificationItem {
-    const isPassed = score >= Math.ceil(totalMarks * 0.5);
-    return this.addNotification({
-      title: `🎓 Certified Grade: ${score}/${totalMarks} (${grade}) by Sir Ahmad`,
-      message: feedback
-        ? `Faculty Lead Ahmad certified your submission: "${feedback}"`
-        : `Assessment "${testTitle}" graded: ${score}/${totalMarks} (${isPassed ? 'Passed' : 'Retest Required'}).`,
-      category: 'grade',
-      actionUrl: '/results',
-      actionLabel: 'View Certified Result',
-      badge: `${score}/${totalMarks} (${grade})`,
-      urgent: !isPassed,
-    });
-  }
-
-  public notifyTestUnlocked(testTitle: string, subjectName: string): NotificationItem {
-    return this.addNotification({
-      title: `🟢 Today's 30-Mark Test Unlocked: ${subjectName}`,
-      message: `"${testTitle}" is now active. Please solve questions and upload handwritten sheets before 11:59 PM.`,
-      category: 'test',
-      actionUrl: '/tests',
-      actionLabel: 'Attempt Test',
-      badge: '30 Marks',
-      urgent: true,
-    });
-  }
-
-  public markAsRead(id: string): void {
+  public markAsRead(id: string, userId?: string): void {
     this.load();
     this.notifications = this.notifications.map((n) =>
       n.id === id ? { ...n, read: true } : n
     );
-    this.save();
+    const persistent = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id) && Boolean(userId);
+    if (persistent) {
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(this.notifications)); } catch {}
+      void supabase.from('notifications').update({ read_at: new Date().toISOString() })
+        .eq('id', id).eq('recipient_id', userId!)
+        .then(() => window.dispatchEvent(new Event('studyhub_notification_update')));
+    } else {
+      this.save();
+    }
   }
 
-  public markAllAsRead(): void {
+  public markAllAsRead(role?: 'teacher' | 'student', userId?: string): void {
     this.load();
-    this.notifications = this.notifications.map((n) => ({ ...n, read: true }));
-    this.save();
+    const visibleIds = new Set(this.getNotifications(role, userId).map((n) => n.id));
+    this.notifications = this.notifications.map((n) => visibleIds.has(n.id) ? { ...n, read: true } : n);
+    const persistentUser = userId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(userId);
+    if (persistentUser) {
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(this.notifications)); } catch {}
+      void supabase.from('notifications').update({ read_at: new Date().toISOString() })
+        .eq('recipient_id', userId).is('read_at', null)
+        .then(() => window.dispatchEvent(new Event('studyhub_notification_update')));
+    } else {
+      this.save();
+    }
   }
 }
 

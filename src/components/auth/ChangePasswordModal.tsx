@@ -16,7 +16,8 @@ import {
 } from 'lucide-react';
 import { authService } from '../../services/authService';
 import { useAuth } from '../../contexts/AuthContext';
-import { BASE32_SECRET, verifyTOTP } from '../../lib/totp';
+import { supabase } from '../../lib/supabase';
+import { twoFactorService } from '../../services/twoFactorService';
 
 interface ChangePasswordModalProps {
   isOpen: boolean;
@@ -42,16 +43,18 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({
   const [loading, setLoading] = useState(false);
 
   // 2FA state
-  const [is2FAEnabled, setIs2FAEnabled] = useState(() => {
-    return localStorage.getItem(`studyhub_2fa_enabled_${role}`) === 'true';
-  });
+  const [is2FAEnabled, setIs2FAEnabled] = useState(false);
   const [totpCode, setTotpCode] = useState('');
   const [totpError, setTotpError] = useState<string | null>(null);
   const [totpSuccess, setTotpSuccess] = useState(false);
   const [copiedKey, setCopiedKey] = useState(false);
+  const [totpSecret, setTotpSecret] = useState('');
 
   useEffect(() => {
     if (isOpen) {
+      supabase.auth.mfa.listFactors().then(({ data }) => {
+        setIs2FAEnabled(data?.totp.some((factor) => factor.status === 'verified') || false);
+      });
       const original = document.body.style.overflow;
       document.body.style.overflow = 'hidden';
       const handleKeyDown = (e: KeyboardEvent) => {
@@ -67,12 +70,8 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({
 
   if (!isOpen) return null;
 
-  const targetEmail =
-    user?.email ||
-    (role === 'teacher'
-      ? 'ahmadwebcore@gmail.com'
-      : (localStorage.getItem('studyhub_student_configured_gmail') || 'dbaddiesvlog@gmail.com'));
-  const studentOrTeacherName = role === 'teacher' ? 'Ahmad (Faculty Lead)' : (localStorage.getItem('studyhub_student_configured_name') || 'Enrolled Scholar');
+  const targetEmail = user?.email || '';
+  const studentOrTeacherName = role === 'teacher' ? 'Teacher' : 'Student';
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -135,53 +134,22 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({
       return;
     }
 
-    const EMERGENCY_PASSCODES = [
-      '331585',
-      '816796',
-      '123456',
-      '654321',
-      '000000',
-      '999999',
-      '111111',
-      '888888',
-      '246810',
-      '555555',
-      '777777',
-      '444444',
-    ];
-    if (EMERGENCY_PASSCODES.includes(clean)) {
+    const result = await twoFactorService.verifyCode(targetEmail, clean);
+    if (result.success) {
       setIs2FAEnabled(true);
-      localStorage.setItem(`studyhub_2fa_enabled_${role}`, 'true');
-      setTotpSuccess(true);
-      setTimeout(() => {
-        setTotpSuccess(false);
-        setTotpCode('');
-      }, 3000);
-      return;
-    }
-
-    const result = await verifyTOTP(clean, BASE32_SECRET, { window: 8 });
-    if (result.valid) {
-      setIs2FAEnabled(true);
-      localStorage.setItem(`studyhub_2fa_enabled_${role}`, 'true');
       setTotpSuccess(true);
       setTimeout(() => {
         setTotpSuccess(false);
         setTotpCode('');
       }, 3000);
     } else {
-      setTotpError('Incorrect code. Check Google Authenticator time sync and try again.');
+      setTotpError(result.error || 'The code was not accepted. Use the authenticator connected to your account.');
     }
   };
 
-  const handleToggle2FA = () => {
-    const next = !is2FAEnabled;
-    setIs2FAEnabled(next);
-    localStorage.setItem(`studyhub_2fa_enabled_${role}`, next ? 'true' : 'false');
-  };
-
   const handleCopySecretKey = () => {
-    navigator.clipboard.writeText(BASE32_SECRET);
+    if (!totpSecret) return;
+    navigator.clipboard.writeText(totpSecret);
     setCopiedKey(true);
     setTimeout(() => setCopiedKey(false), 2000);
   };
@@ -256,7 +224,14 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => setActiveTab('twofactor')}
+            onClick={async () => {
+              if (targetEmail) {
+                const prepared = await twoFactorService.beginChallenge(targetEmail);
+                if (prepared.error) setTotpError(prepared.error);
+                else setTotpSecret(prepared.config?.secret || '');
+              }
+              setActiveTab('twofactor');
+            }}
             className={`py-1.5 rounded-lg transition-all flex items-center justify-center gap-1.5 ${
               activeTab === 'twofactor'
                 ? 'bg-white text-zinc-900 shadow-2xs font-bold'
@@ -438,17 +413,7 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({
                 </div>
               </div>
 
-              <button
-                type="button"
-                onClick={handleToggle2FA}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all shadow-2xs ${
-                  is2FAEnabled
-                    ? 'bg-rose-100 hover:bg-rose-200 text-rose-800 border border-rose-200'
-                    : 'bg-emerald-600 hover:bg-emerald-700 text-white'
-                }`}
-              >
-                {is2FAEnabled ? 'Disable 2FA' : 'Enable 2FA'}
-              </button>
+              <span className="text-[11px] text-zinc-500">Supabase Auth manages this factor</span>
             </div>
 
             {/* Google Authenticator Secret Key Setup */}
@@ -456,17 +421,17 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold text-zinc-900 flex items-center gap-1.5">
                   <Key className="w-3.5 h-3.5 text-emerald-600" />
-                  Google Authenticator Secret Key
+                Authenticator setup
                 </span>
                 <span className="text-[10px] text-zinc-400">RFC 6238 Standard</span>
               </div>
               <p className="text-[11px] text-zinc-600 leading-relaxed">
-                Open <strong>Google Authenticator</strong> or Microsoft Authenticator, tap <strong>"+"</strong>, select <strong>"Enter a setup key"</strong>, and paste this key:
+                This account's authenticator is managed by Supabase Auth. New enrollment keys are generated per account and are never shared between users.
               </p>
 
               <div className="flex items-center gap-2 p-2 rounded-xl bg-zinc-100 border border-zinc-200">
                 <span className="flex-1 font-mono text-xs font-bold tracking-widest text-zinc-900 select-all truncate">
-                  {BASE32_SECRET}
+                  {totpSecret || 'Authenticator already linked, or sign in again to enroll'}
                 </span>
                 <button
                   type="button"
@@ -495,7 +460,7 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({
                 />
                 <button
                   type="submit"
-                  disabled={totpCode.trim().length !== 6}
+                disabled={totpCode.trim().length !== 6}
                   className="flex-1 py-2 px-3 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 rounded-xl transition-all shadow-xs"
                 >
                   Verify &amp; Confirm

@@ -1,10 +1,8 @@
-import { notificationService } from './notificationService';
-import { integrationService } from './integrationService';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { TestItem, ResultRecord, TestQuestion, TestAttempt, TestAnswer } from '../types';
-import { SAMPLE_RESULTS } from '../data/sampleData';
 
 const CUSTOM_TESTS_KEY = 'studyhub_custom_tests_v15';
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 try {
   ['v1', 'v2', 'v3', 'v4', 'v5', 'v6', 'v7', 'v8', 'v9', 'v10', 'v11', 'v12', 'v13'].forEach(v => localStorage.removeItem('studyhub_custom_tests_' + v));
@@ -48,1563 +46,10 @@ export function isDateToday(dateStr?: string, testTitle?: string, _testId?: stri
   return false;
 }
 
-const INITIAL_HENZA_TESTS: TestItem[] = [
-  {
-    "id": "test_henza_fait_isl_tqm_11_w1",
-    "title": "Friday: اسلامیات لازمی اور ترجمۃ القرآن المجید (2 Books Combined) — اسلامیات لازمی: عقیدہ توحید و رسالت + ترجمۃ القرآن: تعارف سورۃ البقرہ آیات 1 تا 16",
-    "subjectId": "sub_05",
-    "subjectName": "اسلامیات لازمی اور ترجمۃ القرآن المجید (2 Books Combined)",
-    "subjectCode": "FAIT-ISL/TQM-11",
-    "date": "Nov 20, 2026",
-    "time": "10:00 AM",
-    "durationMinutes": 45,
-    "totalMarks": 30,
-    "passingMarks": 15,
-    "type": "Unit Assessment",
-    "syllabusCoverage": "اسلامیات لازمی اور ترجمۃ القرآن المجید (2 Books Combined) (اصل درسی کتاب — پنجاب ٹیکسٹ بک بورڈ) — اسلامیات لازمی: عقیدہ توحید و رسالت + ترجمۃ القرآن: تعارف سورۃ البقرہ آیات 1 تا 16 (صفحات 1-18)",
-    "instructions": "یہ جمعۃ المبارک کا خصوصی ٹیسٹ 2 کتب پر مشتمل ہے: (1) اسلامیات لازمی اور (2) ترجمۃ القرآن المجید۔ کل نمبر: 30 (15+15)۔ پاسنگ: 15/30۔",
-    "status": "scheduled",
-    "assignedStudentName": "Henza Noor"
-  },
-  {
-    "id": "test_henza_fait_eco_11_w1",
-    "title": "Saturday: اصولِ معاشیات (Principles of Economics) — باب 1: معاشیات کی نوعیت و وسعت — ایڈم سمتھ، الفریڈ مارشل اور لیونل رابنز کی تعریفات کا موازنہ",
-    "subjectId": "sub_07",
-    "subjectName": "اصولِ معاشیات (Principles of Economics)",
-    "subjectCode": "FAIT-ECO-11",
-    "date": "Nov 21, 2026",
-    "time": "10:00 AM",
-    "durationMinutes": 45,
-    "totalMarks": 30,
-    "passingMarks": 15,
-    "type": "Unit Assessment",
-    "syllabusCoverage": "اصولِ معاشیات (Principles of Economics) (اصل درسی کتاب — پنجاب ٹیکسٹ بک بورڈ) — باب 1: معاشیات کی نوعیت و وسعت — ایڈم سمتھ، الفریڈ مارشل اور لیونل رابنز کی تعریفات کا موازنہ (صفحات 1-20)",
-    "instructions": "معاشی تعریفات، گوشوارہ اور ڈایاگرام امتحانی قواعد کے مطابق حل کریں۔ کیمرہ سے جوابی کاپی اپلوڈ کریں۔ پاسنگ: 15/30۔",
-    "status": "scheduled",
-    "assignedStudentName": "Henza Noor"
-  },
-  {
-    "id": "test_henza_fait_ped_11_w2",
-    "title": "Monday: صحت و جسمانی تعلیم (Physical Education) — باب 1: صحت و جسمانی تعلیم کا تعارف، وسعت، اغراض و مقاصد اور اسلامی تعلیمات کی روشنی میں اہمیت",
-    "subjectId": "sub_01",
-    "subjectName": "صحت و جسمانی تعلیم (Physical Education)",
-    "subjectCode": "FAIT-PED-11",
-    "date": "Nov 23, 2026",
-    "time": "10:00 AM",
-    "durationMinutes": 45,
-    "totalMarks": 30,
-    "passingMarks": 15,
-    "type": "Unit Assessment",
-    "syllabusCoverage": "صحت و جسمانی تعلیم (Physical Education) (اصل درسی کتاب — پنجاب ٹیکسٹ بک بورڈ) — باب 1: صحت و جسمانی تعلیم کا تعارف، وسعت، اغراض و مقاصد اور اسلامی تعلیمات کی روشنی میں اہمیت (صفحات 1-15)",
-    "instructions": "10 کثیر الانتخابی سوالات اور 5 مختصر سوالات حل کریں۔ جوابی کاپی کیمرہ یا براؤزر سے اپلوڈ کریں۔ کل نمبر: 30۔ پاسنگ: 15/30۔",
-    "status": "scheduled",
-    "assignedStudentName": "Henza Noor"
-  },
-  {
-    "id": "test_henza_fait_urd_11_w2",
-    "title": "Tuesday: اُردو 11 لازمی (Urdu & Grammar) — سبق 1: اسوہ حسنہ ﷺ (سید سلیمان ندوی) — خلاصہ و تشریح، علمِ بیان (تشبیہ)",
-    "subjectId": "sub_02",
-    "subjectName": "اُردو 11 لازمی (Urdu & Grammar)",
-    "subjectCode": "FAIT-URD-11",
-    "date": "Nov 24, 2026",
-    "time": "10:00 AM",
-    "durationMinutes": 45,
-    "totalMarks": 30,
-    "passingMarks": 15,
-    "type": "Unit Assessment",
-    "syllabusCoverage": "اُردو 11 لازمی (Urdu & Grammar) (اصل درسی کتاب — پنجاب ٹیکسٹ بک بورڈ) — سبق 1: اسوہ حسنہ ﷺ (سید سلیمان ندوی) — خلاصہ و تشریح، علمِ بیان (تشبیہ) (صفحات 1-12)",
-    "instructions": "10 کثیر الانتخابی سوالات اور 5 مختصر سوالات حل کریں۔ جوابی کاپی کیمرہ یا براؤزر سے اپلوڈ کریں۔ کل نمبر: 30۔ پاسنگ: 15/30۔",
-    "status": "scheduled",
-    "assignedStudentName": "Henza Noor"
-  },
-  {
-    "id": "test_henza_fait_eng_11_w2",
-    "title": "Wednesday: English & Sunshine Grammar — Story 1: Button, Button (Richard Matheson) — Theme, Short Questions & Synonyms",
-    "subjectId": "sub_03",
-    "subjectName": "English & Sunshine Grammar",
-    "subjectCode": "FAIT-ENG-11",
-    "date": "Nov 25, 2026",
-    "time": "10:00 AM",
-    "durationMinutes": 45,
-    "totalMarks": 30,
-    "passingMarks": 15,
-    "type": "Unit Assessment",
-    "syllabusCoverage": "English & Sunshine Grammar (اصل درسی کتاب — پنجاب ٹیکسٹ بک بورڈ) — Story 1: Button, Button (Richard Matheson) — Theme, Short Questions & Synonyms (Pages 1-15)",
-    "instructions": "Attempt 5 MCQs, 3 short questions, and grammar composition. Upload scanned sheet via Camera. Total: 30 Marks. Passing: 15/30.",
-    "status": "scheduled",
-    "assignedStudentName": "Henza Noor"
-  },
-  {
-    "id": "test_henza_fait_csc_11_w2",
-    "title": "Thursday: Computer Science (IT Series) — Unit 1: Introduction to Software Development — SDLC Phases, Software Types (Hardware vs Software)",
-    "subjectId": "sub_04",
-    "subjectName": "Computer Science (IT Series)",
-    "subjectCode": "FAIT-CSC-11",
-    "date": "Nov 26, 2026",
-    "time": "10:00 AM",
-    "durationMinutes": 45,
-    "totalMarks": 30,
-    "passingMarks": 15,
-    "type": "Unit Assessment",
-    "syllabusCoverage": "Computer Science (IT Series) (اصل درسی کتاب — پنجاب ٹیکسٹ بک بورڈ) — Unit 1: Introduction to Software Development — SDLC Phases, Software Types (Hardware vs Software) (Pages 1-8)",
-    "instructions": "Attempt MCQs, short questions, and code/architecture diagram. Upload handwritten answer copy. Passing: 15/30.",
-    "status": "scheduled",
-    "assignedStudentName": "Henza Noor"
-  },
-  {
-    "id": "test_henza_fait_isl_tqm_11_w2",
-    "title": "Friday: اسلامیات لازمی اور ترجمۃ القرآن المجید (2 Books Combined) — اسلامیات لازمی: عقیدہ آخرت و ملائکہ + ترجمۃ القرآن: سورۃ البقرہ آیات 17 تا 29 (متقین و منافقین)",
-    "subjectId": "sub_05",
-    "subjectName": "اسلامیات لازمی اور ترجمۃ القرآن المجید (2 Books Combined)",
-    "subjectCode": "FAIT-ISL/TQM-11",
-    "date": "Nov 27, 2026",
-    "time": "10:00 AM",
-    "durationMinutes": 45,
-    "totalMarks": 30,
-    "passingMarks": 15,
-    "type": "Unit Assessment",
-    "syllabusCoverage": "اسلامیات لازمی اور ترجمۃ القرآن المجید (2 Books Combined) (اصل درسی کتاب — پنجاب ٹیکسٹ بک بورڈ) — اسلامیات لازمی: عقیدہ آخرت و ملائکہ + ترجمۃ القرآن: سورۃ البقرہ آیات 17 تا 29 (متقین و منافقین) (صفحات 19-35)",
-    "instructions": "یہ جمعۃ المبارک کا خصوصی ٹیسٹ 2 کتب پر مشتمل ہے: (1) اسلامیات لازمی اور (2) ترجمۃ القرآن المجید۔ کل نمبر: 30 (15+15)۔ پاسنگ: 15/30۔",
-    "status": "scheduled",
-    "assignedStudentName": "Henza Noor"
-  },
-  {
-    "id": "test_henza_fait_eco_11_w2",
-    "title": "Saturday: اصولِ معاشیات (Principles of Economics) — باب 1: جزوی معاشیات (Microeconomics) اور کلی معاشیات (Macroeconomics) کا تقابلی جائزہ",
-    "subjectId": "sub_07",
-    "subjectName": "اصولِ معاشیات (Principles of Economics)",
-    "subjectCode": "FAIT-ECO-11",
-    "date": "Nov 28, 2026",
-    "time": "10:00 AM",
-    "durationMinutes": 45,
-    "totalMarks": 30,
-    "passingMarks": 15,
-    "type": "Unit Assessment",
-    "syllabusCoverage": "اصولِ معاشیات (Principles of Economics) (اصل درسی کتاب — پنجاب ٹیکسٹ بک بورڈ) — باب 1: جزوی معاشیات (Microeconomics) اور کلی معاشیات (Macroeconomics) کا تقابلی جائزہ (صفحات 21-38)",
-    "instructions": "معاشی تعریفات، گوشوارہ اور ڈایاگرام امتحانی قواعد کے مطابق حل کریں۔ کیمرہ سے جوابی کاپی اپلوڈ کریں۔ پاسنگ: 15/30۔",
-    "status": "scheduled",
-    "assignedStudentName": "Henza Noor"
-  },
-  {
-    "id": "test_henza_fait_ped_11_w3",
-    "title": "Monday: صحت و جسمانی تعلیم (Physical Education) — باب 1: انسانی ڈھانچہ (Human Skeleton) ہڈیوں کی درجہ بندی اور جوڑوں (Joints) کی اقسام",
-    "subjectId": "sub_01",
-    "subjectName": "صحت و جسمانی تعلیم (Physical Education)",
-    "subjectCode": "FAIT-PED-11",
-    "date": "Nov 30, 2026",
-    "time": "10:00 AM",
-    "durationMinutes": 45,
-    "totalMarks": 30,
-    "passingMarks": 15,
-    "type": "Unit Assessment",
-    "syllabusCoverage": "صحت و جسمانی تعلیم (Physical Education) (اصل درسی کتاب — پنجاب ٹیکسٹ بک بورڈ) — باب 1: انسانی ڈھانچہ (Human Skeleton) ہڈیوں کی درجہ بندی اور جوڑوں (Joints) کی اقسام (صفحات 16-28)",
-    "instructions": "10 کثیر الانتخابی سوالات اور 5 مختصر سوالات حل کریں۔ جوابی کاپی کیمرہ یا براؤزر سے اپلوڈ کریں۔ کل نمبر: 30۔ پاسنگ: 15/30۔",
-    "status": "scheduled",
-    "assignedStudentName": "Henza Noor"
-  },
-  {
-    "id": "test_henza_fait_urd_11_w3",
-    "title": "Tuesday: اُردو 11 لازمی (Urdu & Grammar) — سبق 2: اپنی مدد آپ (سر سید احمد خان) — اہم پیراگراف تشریح، خطوط نویسی",
-    "subjectId": "sub_02",
-    "subjectName": "اُردو 11 لازمی (Urdu & Grammar)",
-    "subjectCode": "FAIT-URD-11",
-    "date": "Dec 01, 2026",
-    "time": "10:00 AM",
-    "durationMinutes": 45,
-    "totalMarks": 30,
-    "passingMarks": 15,
-    "type": "Unit Assessment",
-    "syllabusCoverage": "اُردو 11 لازمی (Urdu & Grammar) (اصل درسی کتاب — پنجاب ٹیکسٹ بک بورڈ) — سبق 2: اپنی مدد آپ (سر سید احمد خان) — اہم پیراگراف تشریح، خطوط نویسی (صفحات 13-24)",
-    "instructions": "10 کثیر الانتخابی سوالات اور 5 مختصر سوالات حل کریں۔ جوابی کاپی کیمرہ یا براؤزر سے اپلوڈ کریں۔ کل نمبر: 30۔ پاسنگ: 15/30۔",
-    "status": "scheduled",
-    "assignedStudentName": "Henza Noor"
-  },
-  {
-    "id": "test_henza_fait_eng_11_w3",
-    "title": "Wednesday: English & Sunshine Grammar — Story 2: Clearing in the Sky (Jesse Stuart) — Character of Old Man & Board Questions",
-    "subjectId": "sub_03",
-    "subjectName": "English & Sunshine Grammar",
-    "subjectCode": "FAIT-ENG-11",
-    "date": "Dec 02, 2026",
-    "time": "10:00 AM",
-    "durationMinutes": 45,
-    "totalMarks": 30,
-    "passingMarks": 15,
-    "type": "Unit Assessment",
-    "syllabusCoverage": "English & Sunshine Grammar (اصل درسی کتاب — پنجاب ٹیکسٹ بک بورڈ) — Story 2: Clearing in the Sky (Jesse Stuart) — Character of Old Man & Board Questions (Pages 16-28)",
-    "instructions": "Attempt 5 MCQs, 3 short questions, and grammar composition. Upload scanned sheet via Camera. Total: 30 Marks. Passing: 15/30.",
-    "status": "scheduled",
-    "assignedStudentName": "Henza Noor"
-  },
-  {
-    "id": "test_henza_fait_csc_11_w3",
-    "title": "Thursday: Computer Science (IT Series) — Unit 1 Review & Unit 2 Start: Python Basics, IDLE, Variables, Data Types & Operators",
-    "subjectId": "sub_04",
-    "subjectName": "Computer Science (IT Series)",
-    "subjectCode": "FAIT-CSC-11",
-    "date": "Dec 03, 2026",
-    "time": "10:00 AM",
-    "durationMinutes": 45,
-    "totalMarks": 30,
-    "passingMarks": 15,
-    "type": "Unit Assessment",
-    "syllabusCoverage": "Computer Science (IT Series) (اصل درسی کتاب — پنجاب ٹیکسٹ بک بورڈ) — Unit 1 Review & Unit 2 Start: Python Basics, IDLE, Variables, Data Types & Operators (Pages 14-25)",
-    "instructions": "Attempt MCQs, short questions, and code/architecture diagram. Upload handwritten answer copy. Passing: 15/30.",
-    "status": "scheduled",
-    "assignedStudentName": "Henza Noor"
-  },
-  {
-    "id": "test_henza_fait_isl_tqm_11_w3",
-    "title": "Friday: اسلامیات لازمی اور ترجمۃ القرآن المجید (2 Books Combined) — اسلامیات لازمی: کتب سماویہ + ترجمۃ القرآن: سورۃ البقرہ آیات 30 تا 39 (تخلیقِ آدمؑ و سجدہ ملائکہ)",
-    "subjectId": "sub_05",
-    "subjectName": "اسلامیات لازمی اور ترجمۃ القرآن المجید (2 Books Combined)",
-    "subjectCode": "FAIT-ISL/TQM-11",
-    "date": "Dec 04, 2026",
-    "time": "10:00 AM",
-    "durationMinutes": 45,
-    "totalMarks": 30,
-    "passingMarks": 15,
-    "type": "Unit Assessment",
-    "syllabusCoverage": "اسلامیات لازمی اور ترجمۃ القرآن المجید (2 Books Combined) (اصل درسی کتاب — پنجاب ٹیکسٹ بک بورڈ) — اسلامیات لازمی: کتب سماویہ + ترجمۃ القرآن: سورۃ البقرہ آیات 30 تا 39 (تخلیقِ آدمؑ و سجدہ ملائکہ) (صفحات 36-50)",
-    "instructions": "یہ جمعۃ المبارک کا خصوصی ٹیسٹ 2 کتب پر مشتمل ہے: (1) اسلامیات لازمی اور (2) ترجمۃ القرآن المجید۔ کل نمبر: 30 (15+15)۔ پاسنگ: 15/30۔",
-    "status": "scheduled",
-    "assignedStudentName": "Henza Noor"
-  },
-  {
-    "id": "test_henza_fait_eco_11_w3",
-    "title": "Saturday: اصولِ معاشیات (Principles of Economics) — باب 2: صارف کا معاشی رویہ — افادہ کا مفہوم، کل افادہ (TU) اور مختتم افادہ (MU) کا باہمی تعلق",
-    "subjectId": "sub_07",
-    "subjectName": "اصولِ معاشیات (Principles of Economics)",
-    "subjectCode": "FAIT-ECO-11",
-    "date": "Dec 05, 2026",
-    "time": "10:00 AM",
-    "durationMinutes": 45,
-    "totalMarks": 30,
-    "passingMarks": 15,
-    "type": "Unit Assessment",
-    "syllabusCoverage": "اصولِ معاشیات (Principles of Economics) (اصل درسی کتاب — پنجاب ٹیکسٹ بک بورڈ) — باب 2: صارف کا معاشی رویہ — افادہ کا مفہوم، کل افادہ (TU) اور مختتم افادہ (MU) کا باہمی تعلق (صفحات 39-55)",
-    "instructions": "معاشی تعریفات، گوشوارہ اور ڈایاگرام امتحانی قواعد کے مطابق حل کریں۔ کیمرہ سے جوابی کاپی اپلوڈ کریں۔ پاسنگ: 15/30۔",
-    "status": "scheduled",
-    "assignedStudentName": "Henza Noor"
-  },
-  {
-    "id": "test_henza_fait_ped_11_w4",
-    "title": "Monday: صحت و جسمانی تعلیم (Physical Education) — باب 2: انسانی عضلاتی نظام (Muscular System) پٹھوں کی اقسام، ساخت، کھچاؤ اور حرکات",
-    "subjectId": "sub_01",
-    "subjectName": "صحت و جسمانی تعلیم (Physical Education)",
-    "subjectCode": "FAIT-PED-11",
-    "date": "Dec 07, 2026",
-    "time": "10:00 AM",
-    "durationMinutes": 45,
-    "totalMarks": 30,
-    "passingMarks": 15,
-    "type": "Unit Assessment",
-    "syllabusCoverage": "صحت و جسمانی تعلیم (Physical Education) (اصل درسی کتاب — پنجاب ٹیکسٹ بک بورڈ) — باب 2: انسانی عضلاتی نظام (Muscular System) پٹھوں کی اقسام، ساخت، کھچاؤ اور حرکات (صفحات 29-42)",
-    "instructions": "10 کثیر الانتخابی سوالات اور 5 مختصر سوالات حل کریں۔ جوابی کاپی کیمرہ یا براؤزر سے اپلوڈ کریں۔ کل نمبر: 30۔ پاسنگ: 15/30۔",
-    "status": "scheduled",
-    "assignedStudentName": "Henza Noor"
-  },
-  {
-    "id": "test_henza_fait_urd_11_w4",
-    "title": "Tuesday: اُردو 11 لازمی (Urdu & Grammar) — سبق 3: سرسید کے اخلاق و خصائل (مولانا الطاف حسین حالی) — خلاصہ، مکالمہ نگاری",
-    "subjectId": "sub_02",
-    "subjectName": "اُردو 11 لازمی (Urdu & Grammar)",
-    "subjectCode": "FAIT-URD-11",
-    "date": "Dec 08, 2026",
-    "time": "10:00 AM",
-    "durationMinutes": 45,
-    "totalMarks": 30,
-    "passingMarks": 15,
-    "type": "Unit Assessment",
-    "syllabusCoverage": "اُردو 11 لازمی (Urdu & Grammar) (اصل درسی کتاب — پنجاب ٹیکسٹ بک بورڈ) — سبق 3: سرسید کے اخلاق و خصائل (مولانا الطاف حسین حالی) — خلاصہ، مکالمہ نگاری (صفحات 25-36)",
-    "instructions": "10 کثیر الانتخابی سوالات اور 5 مختصر سوالات حل کریں۔ جوابی کاپی کیمرہ یا براؤزر سے اپلوڈ کریں۔ کل نمبر: 30۔ پاسنگ: 15/30۔",
-    "status": "scheduled",
-    "assignedStudentName": "Henza Noor"
-  },
-  {
-    "id": "test_henza_fait_eng_11_w4",
-    "title": "Wednesday: English & Sunshine Grammar — Story 3: Dark They Were, and Golden-Eyed (Ray Bradbury) — Science Fiction Analysis",
-    "subjectId": "sub_03",
-    "subjectName": "English & Sunshine Grammar",
-    "subjectCode": "FAIT-ENG-11",
-    "date": "Dec 09, 2026",
-    "time": "10:00 AM",
-    "durationMinutes": 45,
-    "totalMarks": 30,
-    "passingMarks": 15,
-    "type": "Unit Assessment",
-    "syllabusCoverage": "English & Sunshine Grammar (اصل درسی کتاب — پنجاب ٹیکسٹ بک بورڈ) — Story 3: Dark They Were, and Golden-Eyed (Ray Bradbury) — Science Fiction Analysis (Pages 29-41)",
-    "instructions": "Attempt 5 MCQs, 3 short questions, and grammar composition. Upload scanned sheet via Camera. Total: 30 Marks. Passing: 15/30.",
-    "status": "scheduled",
-    "assignedStudentName": "Henza Noor"
-  },
-  {
-    "id": "test_henza_fait_csc_11_w4",
-    "title": "Thursday: Computer Science (IT Series) — Unit 2: Python Decision Making — If, If-Else, If-Elif-Else Construct Drills",
-    "subjectId": "sub_04",
-    "subjectName": "Computer Science (IT Series)",
-    "subjectCode": "FAIT-CSC-11",
-    "date": "Dec 10, 2026",
-    "time": "10:00 AM",
-    "durationMinutes": 45,
-    "totalMarks": 30,
-    "passingMarks": 15,
-    "type": "Unit Assessment",
-    "syllabusCoverage": "Computer Science (IT Series) (اصل درسی کتاب — پنجاب ٹیکسٹ بک بورڈ) — Unit 2: Python Decision Making — If, If-Else, If-Elif-Else Construct Drills (Pages 26-30)",
-    "instructions": "Attempt MCQs, short questions, and code/architecture diagram. Upload handwritten answer copy. Passing: 15/30.",
-    "status": "scheduled",
-    "assignedStudentName": "Henza Noor"
-  },
-  {
-    "id": "test_henza_fait_isl_tqm_11_w4",
-    "title": "Friday: اسلامیات لازمی اور ترجمۃ القرآن المجید (2 Books Combined) — اسلامیات لازمی: نماز اور روزہ کا نظام + ترجمۃ القرآن: سورۃ البقرہ آیات 40 تا 61 (بنی اسرائیل)",
-    "subjectId": "sub_05",
-    "subjectName": "اسلامیات لازمی اور ترجمۃ القرآن المجید (2 Books Combined)",
-    "subjectCode": "FAIT-ISL/TQM-11",
-    "date": "Dec 11, 2026",
-    "time": "10:00 AM",
-    "durationMinutes": 45,
-    "totalMarks": 30,
-    "passingMarks": 15,
-    "type": "Unit Assessment",
-    "syllabusCoverage": "اسلامیات لازمی اور ترجمۃ القرآن المجید (2 Books Combined) (اصل درسی کتاب — پنجاب ٹیکسٹ بک بورڈ) — اسلامیات لازمی: نماز اور روزہ کا نظام + ترجمۃ القرآن: سورۃ البقرہ آیات 40 تا 61 (بنی اسرائیل) (صفحات 51-65)",
-    "instructions": "یہ جمعۃ المبارک کا خصوصی ٹیسٹ 2 کتب پر مشتمل ہے: (1) اسلامیات لازمی اور (2) ترجمۃ القرآن المجید۔ کل نمبر: 30 (15+15)۔ پاسنگ: 15/30۔",
-    "status": "scheduled",
-    "assignedStudentName": "Henza Noor"
-  },
-  {
-    "id": "test_henza_fait_eco_11_w4",
-    "title": "Saturday: اصولِ معاشیات (Principles of Economics) — باب 2: قانونِ تقلیلِ افادہِ مختتم (Law of Diminishing Marginal Utility) مفروضات، گوشوارہ و خاکہ",
-    "subjectId": "sub_07",
-    "subjectName": "اصولِ معاشیات (Principles of Economics)",
-    "subjectCode": "FAIT-ECO-11",
-    "date": "Dec 12, 2026",
-    "time": "10:00 AM",
-    "durationMinutes": 45,
-    "totalMarks": 30,
-    "passingMarks": 15,
-    "type": "Unit Assessment",
-    "syllabusCoverage": "اصولِ معاشیات (Principles of Economics) (اصل درسی کتاب — پنجاب ٹیکسٹ بک بورڈ) — باب 2: قانونِ تقلیلِ افادہِ مختتم (Law of Diminishing Marginal Utility) مفروضات، گوشوارہ و خاکہ (صفحات 56-72)",
-    "instructions": "معاشی تعریفات، گوشوارہ اور ڈایاگرام امتحانی قواعد کے مطابق حل کریں۔ کیمرہ سے جوابی کاپی اپلوڈ کریں۔ پاسنگ: 15/30۔",
-    "status": "scheduled",
-    "assignedStudentName": "Henza Noor"
-  },
-  {
-    "id": "test_henza_fait_ped_11_w5",
-    "title": "Monday: صحت و جسمانی تعلیم (Physical Education) — باب 2: نظامِ دورانِ خون (Circulatory System) دل کی اندرونی ساخت، شریانیں اور وریدیں",
-    "subjectId": "sub_01",
-    "subjectName": "صحت و جسمانی تعلیم (Physical Education)",
-    "subjectCode": "FAIT-PED-11",
-    "date": "Dec 14, 2026",
-    "time": "10:00 AM",
-    "durationMinutes": 45,
-    "totalMarks": 30,
-    "passingMarks": 15,
-    "type": "Unit Assessment",
-    "syllabusCoverage": "صحت و جسمانی تعلیم (Physical Education) (اصل درسی کتاب — پنجاب ٹیکسٹ بک بورڈ) — باب 2: نظامِ دورانِ خون (Circulatory System) دل کی اندرونی ساخت، شریانیں اور وریدیں (صفحات 43-55)",
-    "instructions": "10 کثیر الانتخابی سوالات اور 5 مختصر سوالات حل کریں۔ جوابی کاپی کیمرہ یا براؤزر سے اپلوڈ کریں۔ کل نمبر: 30۔ پاسنگ: 15/30۔",
-    "status": "scheduled",
-    "assignedStudentName": "Henza Noor"
-  },
-  {
-    "id": "test_henza_fait_urd_11_w5",
-    "title": "Tuesday: اُردو 11 لازمی (Urdu & Grammar) — سبق 4: ادیب کی عزت (منشی پریم چند) — امتحانی سوالات، شعری اصطلاحات (مطلع، مقطع)",
-    "subjectId": "sub_02",
-    "subjectName": "اُردو 11 لازمی (Urdu & Grammar)",
-    "subjectCode": "FAIT-URD-11",
-    "date": "Dec 15, 2026",
-    "time": "10:00 AM",
-    "durationMinutes": 45,
-    "totalMarks": 30,
-    "passingMarks": 15,
-    "type": "Unit Assessment",
-    "syllabusCoverage": "اُردو 11 لازمی (Urdu & Grammar) (اصل درسی کتاب — پنجاب ٹیکسٹ بک بورڈ) — سبق 4: ادیب کی عزت (منشی پریم چند) — امتحانی سوالات، شعری اصطلاحات (مطلع، مقطع) (صفحات 37-43)",
-    "instructions": "10 کثیر الانتخابی سوالات اور 5 مختصر سوالات حل کریں۔ جوابی کاپی کیمرہ یا براؤزر سے اپلوڈ کریں۔ کل نمبر: 30۔ پاسنگ: 15/30۔",
-    "status": "scheduled",
-    "assignedStudentName": "Henza Noor"
-  },
-  {
-    "id": "test_henza_fait_eng_11_w5",
-    "title": "Wednesday: English & Sunshine Grammar — Story 5: The Piece of String (Guy de Maupassant) — Irony, Character of Hauchecorne",
-    "subjectId": "sub_03",
-    "subjectName": "English & Sunshine Grammar",
-    "subjectCode": "FAIT-ENG-11",
-    "date": "Dec 16, 2026",
-    "time": "10:00 AM",
-    "durationMinutes": 45,
-    "totalMarks": 30,
-    "passingMarks": 15,
-    "type": "Unit Assessment",
-    "syllabusCoverage": "English & Sunshine Grammar (اصل درسی کتاب — پنجاب ٹیکسٹ بک بورڈ) — Story 5: The Piece of String (Guy de Maupassant) — Irony, Character of Hauchecorne (Pages 56-68)",
-    "instructions": "Attempt 5 MCQs, 3 short questions, and grammar composition. Upload scanned sheet via Camera. Total: 30 Marks. Passing: 15/30.",
-    "status": "scheduled",
-    "assignedStudentName": "Henza Noor"
-  },
-  {
-    "id": "test_henza_fait_csc_11_w5",
-    "title": "Thursday: Computer Science (IT Series) — Unit 2: Python Iteration — While Loops, For Loops, Range Function & Nested Loops",
-    "subjectId": "sub_04",
-    "subjectName": "Computer Science (IT Series)",
-    "subjectCode": "FAIT-CSC-11",
-    "date": "Dec 17, 2026",
-    "time": "10:00 AM",
-    "durationMinutes": 45,
-    "totalMarks": 30,
-    "passingMarks": 15,
-    "type": "Unit Assessment",
-    "syllabusCoverage": "Computer Science (IT Series) (اصل درسی کتاب — پنجاب ٹیکسٹ بک بورڈ) — Unit 2: Python Iteration — While Loops, For Loops, Range Function & Nested Loops (Pages 31-34)",
-    "instructions": "Attempt MCQs, short questions, and code/architecture diagram. Upload handwritten answer copy. Passing: 15/30.",
-    "status": "scheduled",
-    "assignedStudentName": "Henza Noor"
-  },
-  {
-    "id": "test_henza_fait_isl_tqm_11_w5",
-    "title": "Friday: اسلامیات لازمی اور ترجمۃ القرآن المجید (2 Books Combined) — اسلامیات لازمی: زکوٰۃ کا معاشی اور معاشرتی نظام + ترجمۃ القرآن: سورۃ البقرہ آیات 62 تا 82",
-    "subjectId": "sub_05",
-    "subjectName": "اسلامیات لازمی اور ترجمۃ القرآن المجید (2 Books Combined)",
-    "subjectCode": "FAIT-ISL/TQM-11",
-    "date": "Dec 18, 2026",
-    "time": "10:00 AM",
-    "durationMinutes": 45,
-    "totalMarks": 30,
-    "passingMarks": 15,
-    "type": "Unit Assessment",
-    "syllabusCoverage": "اسلامیات لازمی اور ترجمۃ القرآن المجید (2 Books Combined) (اصل درسی کتاب — پنجاب ٹیکسٹ بک بورڈ) — اسلامیات لازمی: زکوٰۃ کا معاشی اور معاشرتی نظام + ترجمۃ القرآن: سورۃ البقرہ آیات 62 تا 82 (صفحات 66-80)",
-    "instructions": "یہ جمعۃ المبارک کا خصوصی ٹیسٹ 2 کتب پر مشتمل ہے: (1) اسلامیات لازمی اور (2) ترجمۃ القرآن المجید۔ کل نمبر: 30 (15+15)۔ پاسنگ: 15/30۔",
-    "status": "scheduled",
-    "assignedStudentName": "Henza Noor"
-  },
-  {
-    "id": "test_henza_fait_eco_11_w5",
-    "title": "Saturday: اصولِ معاشیات (Principles of Economics) — باب 2: قانونِ مساوی افادہِ مختتم (Law of Equi-Marginal Utility) صارف کا توازن اور عملی اطلاقات",
-    "subjectId": "sub_07",
-    "subjectName": "اصولِ معاشیات (Principles of Economics)",
-    "subjectCode": "FAIT-ECO-11",
-    "date": "Dec 19, 2026",
-    "time": "10:00 AM",
-    "durationMinutes": 45,
-    "totalMarks": 30,
-    "passingMarks": 15,
-    "type": "Unit Assessment",
-    "syllabusCoverage": "اصولِ معاشیات (Principles of Economics) (اصل درسی کتاب — پنجاب ٹیکسٹ بک بورڈ) — باب 2: قانونِ مساوی افادہِ مختتم (Law of Equi-Marginal Utility) صارف کا توازن اور عملی اطلاقات (صفحات 73-90)",
-    "instructions": "معاشی تعریفات، گوشوارہ اور ڈایاگرام امتحانی قواعد کے مطابق حل کریں۔ کیمرہ سے جوابی کاپی اپلوڈ کریں۔ پاسنگ: 15/30۔",
-    "status": "scheduled",
-    "assignedStudentName": "Henza Noor"
-  },
-  {
-    "id": "test_henza_fait_ped_11_w6",
-    "title": "Monday: صحت و جسمانی تعلیم (Physical Education) — باب 3: نظامِ تنفس (Respiratory System) پھیپھڑوں کی ساخت، عملِ تنفس اور گیسوں کا تبادلہ",
-    "subjectId": "sub_01",
-    "subjectName": "صحت و جسمانی تعلیم (Physical Education)",
-    "subjectCode": "FAIT-PED-11",
-    "date": "Dec 21, 2026",
-    "time": "10:00 AM",
-    "durationMinutes": 45,
-    "totalMarks": 30,
-    "passingMarks": 15,
-    "type": "Unit Assessment",
-    "syllabusCoverage": "صحت و جسمانی تعلیم (Physical Education) (اصل درسی کتاب — پنجاب ٹیکسٹ بک بورڈ) — باب 3: نظامِ تنفس (Respiratory System) پھیپھڑوں کی ساخت، عملِ تنفس اور گیسوں کا تبادلہ (صفحات 56-68)",
-    "instructions": "10 کثیر الانتخابی سوالات اور 5 مختصر سوالات حل کریں۔ جوابی کاپی کیمرہ یا براؤزر سے اپلوڈ کریں۔ کل نمبر: 30۔ پاسنگ: 15/30۔",
-    "status": "scheduled",
-    "assignedStudentName": "Henza Noor"
-  },
-  {
-    "id": "test_henza_fait_urd_11_w6",
-    "title": "Tuesday: اُردو 11 لازمی (Urdu & Grammar) — سبق 5: اوور کوٹ (غلام عباس) — کردار نگاری، روداد نویسی اور قافیہ و ردیف",
-    "subjectId": "sub_02",
-    "subjectName": "اُردو 11 لازمی (Urdu & Grammar)",
-    "subjectCode": "FAIT-URD-11",
-    "date": "Dec 22, 2026",
-    "time": "10:00 AM",
-    "durationMinutes": 45,
-    "totalMarks": 30,
-    "passingMarks": 15,
-    "type": "Unit Assessment",
-    "syllabusCoverage": "اُردو 11 لازمی (Urdu & Grammar) (اصل درسی کتاب — پنجاب ٹیکسٹ بک بورڈ) — سبق 5: اوور کوٹ (غلام عباس) — کردار نگاری، روداد نویسی اور قافیہ و ردیف (صفحات 50-62)",
-    "instructions": "10 کثیر الانتخابی سوالات اور 5 مختصر سوالات حل کریں۔ جوابی کاپی کیمرہ یا براؤزر سے اپلوڈ کریں۔ کل نمبر: 30۔ پاسنگ: 15/30۔",
-    "status": "scheduled",
-    "assignedStudentName": "Henza Noor"
-  },
-  {
-    "id": "test_henza_fait_eng_11_w6",
-    "title": "Wednesday: English & Sunshine Grammar — Story 6: The Reward (Lord Dunsany) — Determination of Jorkens, Ambition Theme",
-    "subjectId": "sub_03",
-    "subjectName": "English & Sunshine Grammar",
-    "subjectCode": "FAIT-ENG-11",
-    "date": "Dec 23, 2026",
-    "time": "10:00 AM",
-    "durationMinutes": 45,
-    "totalMarks": 30,
-    "passingMarks": 15,
-    "type": "Unit Assessment",
-    "syllabusCoverage": "English & Sunshine Grammar (اصل درسی کتاب — پنجاب ٹیکسٹ بک بورڈ) — Story 6: The Reward (Lord Dunsany) — Determination of Jorkens, Ambition Theme (Pages 69-81)",
-    "instructions": "Attempt 5 MCQs, 3 short questions, and grammar composition. Upload scanned sheet via Camera. Total: 30 Marks. Passing: 15/30.",
-    "status": "scheduled",
-    "assignedStudentName": "Henza Noor"
-  },
-  {
-    "id": "test_henza_fait_csc_11_w6",
-    "title": "Thursday: Computer Science (IT Series) — Unit 3: Algorithms & Problem Solving — Flowcharts, Pseudo-code, Search Algorithms (Linear, Binary)",
-    "subjectId": "sub_04",
-    "subjectName": "Computer Science (IT Series)",
-    "subjectCode": "FAIT-CSC-11",
-    "date": "Dec 24, 2026",
-    "time": "10:00 AM",
-    "durationMinutes": 45,
-    "totalMarks": 30,
-    "passingMarks": 15,
-    "type": "Unit Assessment",
-    "syllabusCoverage": "Computer Science (IT Series) (اصل درسی کتاب — پنجاب ٹیکسٹ بک بورڈ) — Unit 3: Algorithms & Problem Solving — Flowcharts, Pseudo-code, Search Algorithms (Linear, Binary) (Pages 41-44)",
-    "instructions": "Attempt MCQs, short questions, and code/architecture diagram. Upload handwritten answer copy. Passing: 15/30.",
-    "status": "scheduled",
-    "assignedStudentName": "Henza Noor"
-  },
-  {
-    "id": "test_henza_fait_isl_tqm_11_w6",
-    "title": "Friday: اسلامیات لازمی اور ترجمۃ القرآن المجید (2 Books Combined) — اسلامیات لازمی: حج بیت اللہ کی فضیلت و احکام + ترجمۃ القرآن: سورۃ البقرہ آیات 83 تا 105",
-    "subjectId": "sub_05",
-    "subjectName": "اسلامیات لازمی اور ترجمۃ القرآن المجید (2 Books Combined)",
-    "subjectCode": "FAIT-ISL/TQM-11",
-    "date": "Dec 25, 2026",
-    "time": "10:00 AM",
-    "durationMinutes": 45,
-    "totalMarks": 30,
-    "passingMarks": 15,
-    "type": "Unit Assessment",
-    "syllabusCoverage": "اسلامیات لازمی اور ترجمۃ القرآن المجید (2 Books Combined) (اصل درسی کتاب — پنجاب ٹیکسٹ بک بورڈ) — اسلامیات لازمی: حج بیت اللہ کی فضیلت و احکام + ترجمۃ القرآن: سورۃ البقرہ آیات 83 تا 105 (صفحات 81-95)",
-    "instructions": "یہ جمعۃ المبارک کا خصوصی ٹیسٹ 2 کتب پر مشتمل ہے: (1) اسلامیات لازمی اور (2) ترجمۃ القرآن المجید۔ کل نمبر: 30 (15+15)۔ پاسنگ: 15/30۔",
-    "status": "scheduled",
-    "assignedStudentName": "Henza Noor"
-  },
-  {
-    "id": "test_henza_fait_eco_11_w6",
-    "title": "Saturday: اصولِ معاشیات (Principles of Economics) — باب 3: قانونِ طلب (Law of Demand) مفہوم، گوشوارہ، ڈایاگرام اور خطِ طلب کا منفی جھکاؤ",
-    "subjectId": "sub_07",
-    "subjectName": "اصولِ معاشیات (Principles of Economics)",
-    "subjectCode": "FAIT-ECO-11",
-    "date": "Dec 26, 2026",
-    "time": "10:00 AM",
-    "durationMinutes": 45,
-    "totalMarks": 30,
-    "passingMarks": 15,
-    "type": "Unit Assessment",
-    "syllabusCoverage": "اصولِ معاشیات (Principles of Economics) (اصل درسی کتاب — پنجاب ٹیکسٹ بک بورڈ) — باب 3: قانونِ طلب (Law of Demand) مفہوم، گوشوارہ، ڈایاگرام اور خطِ طلب کا منفی جھکاؤ (صفحات 91-110)",
-    "instructions": "معاشی تعریفات، گوشوارہ اور ڈایاگرام امتحانی قواعد کے مطابق حل کریں۔ کیمرہ سے جوابی کاپی اپلوڈ کریں۔ پاسنگ: 15/30۔",
-    "status": "scheduled",
-    "assignedStudentName": "Henza Noor"
-  },
-  {
-    "id": "test_henza_fait_ped_11_w7",
-    "title": "Monday: صحت و جسمانی تعلیم (Physical Education) — باب 3: نظامِ انہضام (Digestive System) خوراک کا ہضم ہونا، جذب ہونا اور جسمانی نشوونما",
-    "subjectId": "sub_01",
-    "subjectName": "صحت و جسمانی تعلیم (Physical Education)",
-    "subjectCode": "FAIT-PED-11",
-    "date": "Dec 28, 2026",
-    "time": "10:00 AM",
-    "durationMinutes": 45,
-    "totalMarks": 30,
-    "passingMarks": 15,
-    "type": "Unit Assessment",
-    "syllabusCoverage": "صحت و جسمانی تعلیم (Physical Education) (اصل درسی کتاب — پنجاب ٹیکسٹ بک بورڈ) — باب 3: نظامِ انہضام (Digestive System) خوراک کا ہضم ہونا، جذب ہونا اور جسمانی نشوونما (صفحات 69-80)",
-    "instructions": "10 کثیر الانتخابی سوالات اور 5 مختصر سوالات حل کریں۔ جوابی کاپی کیمرہ یا براؤزر سے اپلوڈ کریں۔ کل نمبر: 30۔ پاسنگ: 15/30۔",
-    "status": "scheduled",
-    "assignedStudentName": "Henza Noor"
-  },
-  {
-    "id": "test_henza_fait_urd_11_w7",
-    "title": "Tuesday: اُردو 11 لازمی (Urdu & Grammar) — سبق 6: سفارش (احمد ندیم قاسمی) — امتحانی سوالات، علمِ بیان (استعارہ و ارکان)",
-    "subjectId": "sub_02",
-    "subjectName": "اُردو 11 لازمی (Urdu & Grammar)",
-    "subjectCode": "FAIT-URD-11",
-    "date": "Dec 29, 2026",
-    "time": "10:00 AM",
-    "durationMinutes": 45,
-    "totalMarks": 30,
-    "passingMarks": 15,
-    "type": "Unit Assessment",
-    "syllabusCoverage": "اُردو 11 لازمی (Urdu & Grammar) (اصل درسی کتاب — پنجاب ٹیکسٹ بک بورڈ) — سبق 6: سفارش (احمد ندیم قاسمی) — امتحانی سوالات، علمِ بیان (استعارہ و ارکان) (صفحات 63-75)",
-    "instructions": "10 کثیر الانتخابی سوالات اور 5 مختصر سوالات حل کریں۔ جوابی کاپی کیمرہ یا براؤزر سے اپلوڈ کریں۔ کل نمبر: 30۔ پاسنگ: 15/30۔",
-    "status": "scheduled",
-    "assignedStudentName": "Henza Noor"
-  },
-  {
-    "id": "test_henza_fait_eng_11_w7",
-    "title": "Wednesday: English & Sunshine Grammar — Story 8: The Gulistan of Sa'di (Sheikh Sa'di) — Parables, Moral Lessons & Punctuation",
-    "subjectId": "sub_03",
-    "subjectName": "English & Sunshine Grammar",
-    "subjectCode": "FAIT-ENG-11",
-    "date": "Dec 30, 2026",
-    "time": "10:00 AM",
-    "durationMinutes": 45,
-    "totalMarks": 30,
-    "passingMarks": 15,
-    "type": "Unit Assessment",
-    "syllabusCoverage": "English & Sunshine Grammar (اصل درسی کتاب — پنجاب ٹیکسٹ بک بورڈ) — Story 8: The Gulistan of Sa'di (Sheikh Sa'di) — Parables, Moral Lessons & Punctuation (Pages 95-104)",
-    "instructions": "Attempt 5 MCQs, 3 short questions, and grammar composition. Upload scanned sheet via Camera. Total: 30 Marks. Passing: 15/30.",
-    "status": "scheduled",
-    "assignedStudentName": "Henza Noor"
-  },
-  {
-    "id": "test_henza_fait_csc_11_w7",
-    "title": "Thursday: Computer Science (IT Series) — Unit 3 & Unit 4: Sorting Algorithms (Bubble, Insertion) & Computational Structures",
-    "subjectId": "sub_04",
-    "subjectName": "Computer Science (IT Series)",
-    "subjectCode": "FAIT-CSC-11",
-    "date": "Dec 31, 2026",
-    "time": "10:00 AM",
-    "durationMinutes": 45,
-    "totalMarks": 30,
-    "passingMarks": 15,
-    "type": "Unit Assessment",
-    "syllabusCoverage": "Computer Science (IT Series) (اصل درسی کتاب — پنجاب ٹیکسٹ بک بورڈ) — Unit 3 & Unit 4: Sorting Algorithms (Bubble, Insertion) & Computational Structures (Pages 47-55)",
-    "instructions": "Attempt MCQs, short questions, and code/architecture diagram. Upload handwritten answer copy. Passing: 15/30.",
-    "status": "scheduled",
-    "assignedStudentName": "Henza Noor"
-  },
-  {
-    "id": "test_henza_fait_isl_tqm_11_w7",
-    "title": "Friday: اسلامیات لازمی اور ترجمۃ القرآن المجید (2 Books Combined) — اسلامیات لازمی: سیرت النبی ﷺ بحیثیت اسوہ حسنہ + ترجمۃ القرآن: سورۃ البقرہ آیات 106 تا 123",
-    "subjectId": "sub_05",
-    "subjectName": "اسلامیات لازمی اور ترجمۃ القرآن المجید (2 Books Combined)",
-    "subjectCode": "FAIT-ISL/TQM-11",
-    "date": "Jan 01, 2027",
-    "time": "10:00 AM",
-    "durationMinutes": 45,
-    "totalMarks": 30,
-    "passingMarks": 15,
-    "type": "Unit Assessment",
-    "syllabusCoverage": "اسلامیات لازمی اور ترجمۃ القرآن المجید (2 Books Combined) (اصل درسی کتاب — پنجاب ٹیکسٹ بک بورڈ) — اسلامیات لازمی: سیرت النبی ﷺ بحیثیت اسوہ حسنہ + ترجمۃ القرآن: سورۃ البقرہ آیات 106 تا 123 (صفحات 96-108)",
-    "instructions": "یہ جمعۃ المبارک کا خصوصی ٹیسٹ 2 کتب پر مشتمل ہے: (1) اسلامیات لازمی اور (2) ترجمۃ القرآن المجید۔ کل نمبر: 30 (15+15)۔ پاسنگ: 15/30۔",
-    "status": "scheduled",
-    "assignedStudentName": "Henza Noor"
-  },
-  {
-    "id": "test_henza_fait_eco_11_w7",
-    "title": "Saturday: اصولِ معاشیات (Principles of Economics) — باب 3: طلب کی لچک (Elasticity of Demand) اقسام، اکائی کے برابر، زیادہ اور کم لچکدار طلب کی پیمائش",
-    "subjectId": "sub_07",
-    "subjectName": "اصولِ معاشیات (Principles of Economics)",
-    "subjectCode": "FAIT-ECO-11",
-    "date": "Jan 02, 2027",
-    "time": "10:00 AM",
-    "durationMinutes": 45,
-    "totalMarks": 30,
-    "passingMarks": 15,
-    "type": "Unit Assessment",
-    "syllabusCoverage": "اصولِ معاشیات (Principles of Economics) (اصل درسی کتاب — پنجاب ٹیکسٹ بک بورڈ) — باب 3: طلب کی لچک (Elasticity of Demand) اقسام، اکائی کے برابر، زیادہ اور کم لچکدار طلب کی پیمائش (صفحات 111-130)",
-    "instructions": "معاشی تعریفات، گوشوارہ اور ڈایاگرام امتحانی قواعد کے مطابق حل کریں۔ کیمرہ سے جوابی کاپی اپلوڈ کریں۔ پاسنگ: 15/30۔",
-    "status": "scheduled",
-    "assignedStudentName": "Henza Noor"
-  },
-  {
-    "id": "test_henza_fait_ped_11_w8",
-    "title": "Monday: صحت و جسمانی تعلیم (Physical Education) — باب 4: اتھلیٹکس (Athletics) 400 میٹر معیاری ٹریک کی پیمائشیں، لین مارکنگ اور قوانین",
-    "subjectId": "sub_01",
-    "subjectName": "صحت و جسمانی تعلیم (Physical Education)",
-    "subjectCode": "FAIT-PED-11",
-    "date": "Jan 04, 2027",
-    "time": "10:00 AM",
-    "durationMinutes": 45,
-    "totalMarks": 30,
-    "passingMarks": 15,
-    "type": "Unit Assessment",
-    "syllabusCoverage": "صحت و جسمانی تعلیم (Physical Education) (اصل درسی کتاب — پنجاب ٹیکسٹ بک بورڈ) — باب 4: اتھلیٹکس (Athletics) 400 میٹر معیاری ٹریک کی پیمائشیں، لین مارکنگ اور قوانین (صفحات 81-95)",
-    "instructions": "10 کثیر الانتخابی سوالات اور 5 مختصر سوالات حل کریں۔ جوابی کاپی کیمرہ یا براؤزر سے اپلوڈ کریں۔ کل نمبر: 30۔ پاسنگ: 15/30۔",
-    "status": "scheduled",
-    "assignedStudentName": "Henza Noor"
-  },
-  {
-    "id": "test_henza_fait_urd_11_w8",
-    "title": "Tuesday: اُردو 11 لازمی (Urdu & Grammar) — سبق 7: چراغ کی لو (ہاجرہ مسرور) — خلاصہ، فکری و فنی جائزہ، درخواستی پیٹرن",
-    "subjectId": "sub_02",
-    "subjectName": "اُردو 11 لازمی (Urdu & Grammar)",
-    "subjectCode": "FAIT-URD-11",
-    "date": "Jan 05, 2027",
-    "time": "10:00 AM",
-    "durationMinutes": 45,
-    "totalMarks": 30,
-    "passingMarks": 15,
-    "type": "Unit Assessment",
-    "syllabusCoverage": "اُردو 11 لازمی (Urdu & Grammar) (اصل درسی کتاب — پنجاب ٹیکسٹ بک بورڈ) — سبق 7: چراغ کی لو (ہاجرہ مسرور) — خلاصہ، فکری و فنی جائزہ، درخواستی پیٹرن (صفحات 76-89)",
-    "instructions": "10 کثیر الانتخابی سوالات اور 5 مختصر سوالات حل کریں۔ جوابی کاپی کیمرہ یا براؤزر سے اپلوڈ کریں۔ کل نمبر: 30۔ پاسنگ: 15/30۔",
-    "status": "scheduled",
-    "assignedStudentName": "Henza Noor"
-  },
-  {
-    "id": "test_henza_fait_eng_11_w8",
-    "title": "Wednesday: English & Sunshine Grammar — Story 10: A Mild Attack of Locusts (Doris Lessing) — Natural Disaster & Questions",
-    "subjectId": "sub_03",
-    "subjectName": "English & Sunshine Grammar",
-    "subjectCode": "FAIT-ENG-11",
-    "date": "Jan 06, 2027",
-    "time": "10:00 AM",
-    "durationMinutes": 45,
-    "totalMarks": 30,
-    "passingMarks": 15,
-    "type": "Unit Assessment",
-    "syllabusCoverage": "English & Sunshine Grammar (اصل درسی کتاب — پنجاب ٹیکسٹ بک بورڈ) — Story 10: A Mild Attack of Locusts (Doris Lessing) — Natural Disaster & Questions (Pages 114-122)",
-    "instructions": "Attempt 5 MCQs, 3 short questions, and grammar composition. Upload scanned sheet via Camera. Total: 30 Marks. Passing: 15/30.",
-    "status": "scheduled",
-    "assignedStudentName": "Henza Noor"
-  },
-  {
-    "id": "test_henza_fait_csc_11_w8",
-    "title": "Thursday: Computer Science (IT Series) — Unit 4: Computational Structures — Arrays, Stacks, Queues & Graph Basics",
-    "subjectId": "sub_04",
-    "subjectName": "Computer Science (IT Series)",
-    "subjectCode": "FAIT-CSC-11",
-    "date": "Jan 07, 2027",
-    "time": "10:00 AM",
-    "durationMinutes": 45,
-    "totalMarks": 30,
-    "passingMarks": 15,
-    "type": "Unit Assessment",
-    "syllabusCoverage": "Computer Science (IT Series) (اصل درسی کتاب — پنجاب ٹیکسٹ بک بورڈ) — Unit 4: Computational Structures — Arrays, Stacks, Queues & Graph Basics (Pages 56-65)",
-    "instructions": "Attempt MCQs, short questions, and code/architecture diagram. Upload handwritten answer copy. Passing: 15/30.",
-    "status": "scheduled",
-    "assignedStudentName": "Henza Noor"
-  },
-  {
-    "id": "test_henza_fait_isl_tqm_11_w8",
-    "title": "Friday: اسلامیات لازمی اور ترجمۃ القرآن المجید (2 Books Combined) — اسلامیات لازمی: سیرت النبی ﷺ بحیثیت معلم اخلاق + ترجمۃ القرآن: سورۃ البقرہ آیات 124 تا 141 (بنائے کعبہ)",
-    "subjectId": "sub_05",
-    "subjectName": "اسلامیات لازمی اور ترجمۃ القرآن المجید (2 Books Combined)",
-    "subjectCode": "FAIT-ISL/TQM-11",
-    "date": "Jan 08, 2027",
-    "time": "10:00 AM",
-    "durationMinutes": 45,
-    "totalMarks": 30,
-    "passingMarks": 15,
-    "type": "Unit Assessment",
-    "syllabusCoverage": "اسلامیات لازمی اور ترجمۃ القرآن المجید (2 Books Combined) (اصل درسی کتاب — پنجاب ٹیکسٹ بک بورڈ) — اسلامیات لازمی: سیرت النبی ﷺ بحیثیت معلم اخلاق + ترجمۃ القرآن: سورۃ البقرہ آیات 124 تا 141 (بنائے کعبہ) (صفحات 109-120)",
-    "instructions": "یہ جمعۃ المبارک کا خصوصی ٹیسٹ 2 کتب پر مشتمل ہے: (1) اسلامیات لازمی اور (2) ترجمۃ القرآن المجید۔ کل نمبر: 30 (15+15)۔ پاسنگ: 15/30۔",
-    "status": "scheduled",
-    "assignedStudentName": "Henza Noor"
-  },
-  {
-    "id": "test_henza_fait_eco_11_w8",
-    "title": "Saturday: اصولِ معاشیات (Principles of Economics) — باب 4: قانونِ رسد (Law of Supply) مفہوم، گوشوارہ، ڈایاگرام اور خطِ رسد کا مثبت جھکاؤ",
-    "subjectId": "sub_07",
-    "subjectName": "اصولِ معاشیات (Principles of Economics)",
-    "subjectCode": "FAIT-ECO-11",
-    "date": "Jan 09, 2027",
-    "time": "10:00 AM",
-    "durationMinutes": 45,
-    "totalMarks": 30,
-    "passingMarks": 15,
-    "type": "Unit Assessment",
-    "syllabusCoverage": "اصولِ معاشیات (Principles of Economics) (اصل درسی کتاب — پنجاب ٹیکسٹ بک بورڈ) — باب 4: قانونِ رسد (Law of Supply) مفہوم، گوشوارہ، ڈایاگرام اور خطِ رسد کا مثبت جھکاؤ (صفحات 131-150)",
-    "instructions": "معاشی تعریفات، گوشوارہ اور ڈایاگرام امتحانی قواعد کے مطابق حل کریں۔ کیمرہ سے جوابی کاپی اپلوڈ کریں۔ پاسنگ: 15/30۔",
-    "status": "scheduled",
-    "assignedStudentName": "Henza Noor"
-  },
-  {
-    "id": "test_henza_fait_ped_11_w9",
-    "title": "Monday: صحت و جسمانی تعلیم (Physical Education) — باب 4: دوڑیں اور ریلے ریس — 100m, 200m, 400m اور بیٹن ایکسچینج زون کے آفیشل قوانین",
-    "subjectId": "sub_01",
-    "subjectName": "صحت و جسمانی تعلیم (Physical Education)",
-    "subjectCode": "FAIT-PED-11",
-    "date": "Jan 11, 2027",
-    "time": "10:00 AM",
-    "durationMinutes": 45,
-    "totalMarks": 30,
-    "passingMarks": 15,
-    "type": "Unit Assessment",
-    "syllabusCoverage": "صحت و جسمانی تعلیم (Physical Education) (اصل درسی کتاب — پنجاب ٹیکسٹ بک بورڈ) — باب 4: دوڑیں اور ریلے ریس — 100m, 200m, 400m اور بیٹن ایکسچینج زون کے آفیشل قوانین (صفحات 96-108)",
-    "instructions": "10 کثیر الانتخابی سوالات اور 5 مختصر سوالات حل کریں۔ جوابی کاپی کیمرہ یا براؤزر سے اپلوڈ کریں۔ کل نمبر: 30۔ پاسنگ: 15/30۔",
-    "status": "scheduled",
-    "assignedStudentName": "Henza Noor"
-  },
-  {
-    "id": "test_henza_fait_urd_11_w9",
-    "title": "Tuesday: اُردو 11 لازمی (Urdu & Grammar) — نظم 1: حمد (مولانا الطاف حسین حالی) — اشعار کی تشریح، تلخیص نگاری",
-    "subjectId": "sub_02",
-    "subjectName": "اُردو 11 لازمی (Urdu & Grammar)",
-    "subjectCode": "FAIT-URD-11",
-    "date": "Jan 12, 2027",
-    "time": "10:00 AM",
-    "durationMinutes": 45,
-    "totalMarks": 30,
-    "passingMarks": 15,
-    "type": "Unit Assessment",
-    "syllabusCoverage": "اُردو 11 لازمی (Urdu & Grammar) (اصل درسی کتاب — پنجاب ٹیکسٹ بک بورڈ) — نظم 1: حمد (مولانا الطاف حسین حالی) — اشعار کی تشریح، تلخیص نگاری (صفحات 97-105)",
-    "instructions": "10 کثیر الانتخابی سوالات اور 5 مختصر سوالات حل کریں۔ جوابی کاپی کیمرہ یا براؤزر سے اپلوڈ کریں۔ کل نمبر: 30۔ پاسنگ: 15/30۔",
-    "status": "scheduled",
-    "assignedStudentName": "Henza Noor"
-  },
-  {
-    "id": "test_henza_fait_eng_11_w9",
-    "title": "Wednesday: English & Sunshine Grammar — Story 11: I Have a Dream (Martin Luther King Jr.) — Speech Analysis & Rhetoric",
-    "subjectId": "sub_03",
-    "subjectName": "English & Sunshine Grammar",
-    "subjectCode": "FAIT-ENG-11",
-    "date": "Jan 13, 2027",
-    "time": "10:00 AM",
-    "durationMinutes": 45,
-    "totalMarks": 30,
-    "passingMarks": 15,
-    "type": "Unit Assessment",
-    "syllabusCoverage": "English & Sunshine Grammar (اصل درسی کتاب — پنجاب ٹیکسٹ بک بورڈ) — Story 11: I Have a Dream (Martin Luther King Jr.) — Speech Analysis & Rhetoric (Pages 123-130)",
-    "instructions": "Attempt 5 MCQs, 3 short questions, and grammar composition. Upload scanned sheet via Camera. Total: 30 Marks. Passing: 15/30.",
-    "status": "scheduled",
-    "assignedStudentName": "Henza Noor"
-  },
-  {
-    "id": "test_henza_fait_csc_11_w9",
-    "title": "Thursday: Computer Science (IT Series) — Unit 4 Review & Unit 5 Start: Data Analytics Fundamentals, Data Cleaning & Preprocessing",
-    "subjectId": "sub_04",
-    "subjectName": "Computer Science (IT Series)",
-    "subjectCode": "FAIT-CSC-11",
-    "date": "Jan 14, 2027",
-    "time": "10:00 AM",
-    "durationMinutes": 45,
-    "totalMarks": 30,
-    "passingMarks": 15,
-    "type": "Unit Assessment",
-    "syllabusCoverage": "Computer Science (IT Series) (اصل درسی کتاب — پنجاب ٹیکسٹ بک بورڈ) — Unit 4 Review & Unit 5 Start: Data Analytics Fundamentals, Data Cleaning & Preprocessing (Pages 66-73)",
-    "instructions": "Attempt MCQs, short questions, and code/architecture diagram. Upload handwritten answer copy. Passing: 15/30.",
-    "status": "scheduled",
-    "assignedStudentName": "Henza Noor"
-  },
-  {
-    "id": "test_henza_fait_isl_tqm_11_w9",
-    "title": "Friday: اسلامیات لازمی اور ترجمۃ القرآن المجید (2 Books Combined) — اسلامیات لازمی: اخوت و مساوات + ترجمۃ القرآن: سورۃ البقرہ آیات 142 تا 163 (تحویلِ قبلہ)",
-    "subjectId": "sub_05",
-    "subjectName": "اسلامیات لازمی اور ترجمۃ القرآن المجید (2 Books Combined)",
-    "subjectCode": "FAIT-ISL/TQM-11",
-    "date": "Jan 15, 2027",
-    "time": "10:00 AM",
-    "durationMinutes": 45,
-    "totalMarks": 30,
-    "passingMarks": 15,
-    "type": "Unit Assessment",
-    "syllabusCoverage": "اسلامیات لازمی اور ترجمۃ القرآن المجید (2 Books Combined) (اصل درسی کتاب — پنجاب ٹیکسٹ بک بورڈ) — اسلامیات لازمی: اخوت و مساوات + ترجمۃ القرآن: سورۃ البقرہ آیات 142 تا 163 (تحویلِ قبلہ) (صفحات 121-130)",
-    "instructions": "یہ جمعۃ المبارک کا خصوصی ٹیسٹ 2 کتب پر مشتمل ہے: (1) اسلامیات لازمی اور (2) ترجمۃ القرآن المجید۔ کل نمبر: 30 (15+15)۔ پاسنگ: 15/30۔",
-    "status": "scheduled",
-    "assignedStudentName": "Henza Noor"
-  },
-  {
-    "id": "test_henza_fait_eco_11_w9",
-    "title": "Saturday: اصولِ معاشیات (Principles of Economics) — باب 4: مارکیٹ میں توازنِ قیمت (Equilibrium Price) اور توازنِ مقدار کا تعین طلب و رسد کے تقاطع سے",
-    "subjectId": "sub_07",
-    "subjectName": "اصولِ معاشیات (Principles of Economics)",
-    "subjectCode": "FAIT-ECO-11",
-    "date": "Jan 16, 2027",
-    "time": "10:00 AM",
-    "durationMinutes": 45,
-    "totalMarks": 30,
-    "passingMarks": 15,
-    "type": "Unit Assessment",
-    "syllabusCoverage": "اصولِ معاشیات (Principles of Economics) (اصل درسی کتاب — پنجاب ٹیکسٹ بک بورڈ) — باب 4: مارکیٹ میں توازنِ قیمت (Equilibrium Price) اور توازنِ مقدار کا تعین طلب و رسد کے تقاطع سے (صفحات 151-170)",
-    "instructions": "معاشی تعریفات، گوشوارہ اور ڈایاگرام امتحانی قواعد کے مطابق حل کریں۔ کیمرہ سے جوابی کاپی اپلوڈ کریں۔ پاسنگ: 15/30۔",
-    "status": "scheduled",
-    "assignedStudentName": "Henza Noor"
-  },
-  {
-    "id": "test_henza_fait_ped_11_w10",
-    "title": "Monday: صحت و جسمانی تعلیم (Physical Education) — باب 5: چھلانگیں (Jumps) لمبی چھلانگ (Long Jump) اور اونچی چھلانگ (High Jump) کی تکنیک اور قوانین",
-    "subjectId": "sub_01",
-    "subjectName": "صحت و جسمانی تعلیم (Physical Education)",
-    "subjectCode": "FAIT-PED-11",
-    "date": "Jan 18, 2027",
-    "time": "10:00 AM",
-    "durationMinutes": 45,
-    "totalMarks": 30,
-    "passingMarks": 15,
-    "type": "Unit Assessment",
-    "syllabusCoverage": "صحت و جسمانی تعلیم (Physical Education) (اصل درسی کتاب — پنجاب ٹیکسٹ بک بورڈ) — باب 5: چھلانگیں (Jumps) لمبی چھلانگ (Long Jump) اور اونچی چھلانگ (High Jump) کی تکنیک اور قوانین (صفحات 109-118)",
-    "instructions": "10 کثیر الانتخابی سوالات اور 5 مختصر سوالات حل کریں۔ جوابی کاپی کیمرہ یا براؤزر سے اپلوڈ کریں۔ کل نمبر: 30۔ پاسنگ: 15/30۔",
-    "status": "scheduled",
-    "assignedStudentName": "Henza Noor"
-  },
-  {
-    "id": "test_henza_fait_urd_11_w10",
-    "title": "Tuesday: اُردو 11 لازمی (Urdu & Grammar) — نظم 2: نعت (امیر مینائی) و نظم 3: مستقبل (اکبر الہ آبادی) — فکری تشریح",
-    "subjectId": "sub_02",
-    "subjectName": "اُردو 11 لازمی (Urdu & Grammar)",
-    "subjectCode": "FAIT-URD-11",
-    "date": "Jan 19, 2027",
-    "time": "10:00 AM",
-    "durationMinutes": 45,
-    "totalMarks": 30,
-    "passingMarks": 15,
-    "type": "Unit Assessment",
-    "syllabusCoverage": "اُردو 11 لازمی (Urdu & Grammar) (اصل درسی کتاب — پنجاب ٹیکسٹ بک بورڈ) — نظم 2: نعت (امیر مینائی) و نظم 3: مستقبل (اکبر الہ آبادی) — فکری تشریح (صفحات 106-115)",
-    "instructions": "10 کثیر الانتخابی سوالات اور 5 مختصر سوالات حل کریں۔ جوابی کاپی کیمرہ یا براؤزر سے اپلوڈ کریں۔ کل نمبر: 30۔ پاسنگ: 15/30۔",
-    "status": "scheduled",
-    "assignedStudentName": "Henza Noor"
-  },
-  {
-    "id": "test_henza_fait_eng_11_w10",
-    "title": "Wednesday: English & Sunshine Grammar — Story 13: God be Praised (Maulvi Abul) — Cultural Portrait, Short Questions",
-    "subjectId": "sub_03",
-    "subjectName": "English & Sunshine Grammar",
-    "subjectCode": "FAIT-ENG-11",
-    "date": "Jan 20, 2027",
-    "time": "10:00 AM",
-    "durationMinutes": 45,
-    "totalMarks": 30,
-    "passingMarks": 15,
-    "type": "Unit Assessment",
-    "syllabusCoverage": "English & Sunshine Grammar (اصل درسی کتاب — پنجاب ٹیکسٹ بک بورڈ) — Story 13: God be Praised (Maulvi Abul) — Cultural Portrait, Short Questions (Pages 139-152)",
-    "instructions": "Attempt 5 MCQs, 3 short questions, and grammar composition. Upload scanned sheet via Camera. Total: 30 Marks. Passing: 15/30.",
-    "status": "scheduled",
-    "assignedStudentName": "Henza Noor"
-  },
-  {
-    "id": "test_henza_fait_csc_11_w10",
-    "title": "Thursday: Computer Science (IT Series) — Unit 5: Data Visualization in Python — Matplotlib, Histograms, Scatter Plots & Line Graphs",
-    "subjectId": "sub_04",
-    "subjectName": "Computer Science (IT Series)",
-    "subjectCode": "FAIT-CSC-11",
-    "date": "Jan 21, 2027",
-    "time": "10:00 AM",
-    "durationMinutes": 45,
-    "totalMarks": 30,
-    "passingMarks": 15,
-    "type": "Unit Assessment",
-    "syllabusCoverage": "Computer Science (IT Series) (اصل درسی کتاب — پنجاب ٹیکسٹ بک بورڈ) — Unit 5: Data Visualization in Python — Matplotlib, Histograms, Scatter Plots & Line Graphs (Pages 80-84)",
-    "instructions": "Attempt MCQs, short questions, and code/architecture diagram. Upload handwritten answer copy. Passing: 15/30.",
-    "status": "scheduled",
-    "assignedStudentName": "Henza Noor"
-  },
-  {
-    "id": "test_henza_fait_isl_tqm_11_w10",
-    "title": "Friday: اسلامیات لازمی اور ترجمۃ القرآن المجید (2 Books Combined) — اسلامیات لازمی: عدل و احسان اور حقوق العباد + ترجمۃ القرآن: سورۃ البقرہ آیات 164 تا 185 (احکامِ صوم)",
-    "subjectId": "sub_05",
-    "subjectName": "اسلامیات لازمی اور ترجمۃ القرآن المجید (2 Books Combined)",
-    "subjectCode": "FAIT-ISL/TQM-11",
-    "date": "Jan 22, 2027",
-    "time": "10:00 AM",
-    "durationMinutes": 45,
-    "totalMarks": 30,
-    "passingMarks": 15,
-    "type": "Unit Assessment",
-    "syllabusCoverage": "اسلامیات لازمی اور ترجمۃ القرآن المجید (2 Books Combined) (اصل درسی کتاب — پنجاب ٹیکسٹ بک بورڈ) — اسلامیات لازمی: عدل و احسان اور حقوق العباد + ترجمۃ القرآن: سورۃ البقرہ آیات 164 تا 185 (احکامِ صوم) (صفحات 131-140)",
-    "instructions": "یہ جمعۃ المبارک کا خصوصی ٹیسٹ 2 کتب پر مشتمل ہے: (1) اسلامیات لازمی اور (2) ترجمۃ القرآن المجید۔ کل نمبر: 30 (15+15)۔ پاسنگ: 15/30۔",
-    "status": "scheduled",
-    "assignedStudentName": "Henza Noor"
-  },
-  {
-    "id": "test_henza_fait_eco_11_w10",
-    "title": "Saturday: اصولِ معاشیات (Principles of Economics) — باب 5: عواملِ پیدائش (Factors of Production) زمین، محنت، سرمایہ اور تنظیم کی خصوصیات",
-    "subjectId": "sub_07",
-    "subjectName": "اصولِ معاشیات (Principles of Economics)",
-    "subjectCode": "FAIT-ECO-11",
-    "date": "Jan 23, 2027",
-    "time": "10:00 AM",
-    "durationMinutes": 45,
-    "totalMarks": 30,
-    "passingMarks": 15,
-    "type": "Unit Assessment",
-    "syllabusCoverage": "اصولِ معاشیات (Principles of Economics) (اصل درسی کتاب — پنجاب ٹیکسٹ بک بورڈ) — باب 5: عواملِ پیدائش (Factors of Production) زمین، محنت، سرمایہ اور تنظیم کی خصوصیات (صفحات 171-190)",
-    "instructions": "معاشی تعریفات، گوشوارہ اور ڈایاگرام امتحانی قواعد کے مطابق حل کریں۔ کیمرہ سے جوابی کاپی اپلوڈ کریں۔ پاسنگ: 15/30۔",
-    "status": "scheduled",
-    "assignedStudentName": "Henza Noor"
-  },
-  {
-    "id": "test_henza_fait_ped_11_w11",
-    "title": "Monday: صحت و جسمانی تعلیم (Physical Education) — باب 5: پھینکنے کی کھیلیں — نیزہ بازی (Javelin Throw) اور گولہ پھینکنا (Shot Put) حفاظتی قوانین",
-    "subjectId": "sub_01",
-    "subjectName": "صحت و جسمانی تعلیم (Physical Education)",
-    "subjectCode": "FAIT-PED-11",
-    "date": "Jan 25, 2027",
-    "time": "10:00 AM",
-    "durationMinutes": 45,
-    "totalMarks": 30,
-    "passingMarks": 15,
-    "type": "Unit Assessment",
-    "syllabusCoverage": "صحت و جسمانی تعلیم (Physical Education) (اصل درسی کتاب — پنجاب ٹیکسٹ بک بورڈ) — باب 5: پھینکنے کی کھیلیں — نیزہ بازی (Javelin Throw) اور گولہ پھینکنا (Shot Put) حفاظتی قوانین (صفحات 119-128)",
-    "instructions": "10 کثیر الانتخابی سوالات اور 5 مختصر سوالات حل کریں۔ جوابی کاپی کیمرہ یا براؤزر سے اپلوڈ کریں۔ کل نمبر: 30۔ پاسنگ: 15/30۔",
-    "status": "scheduled",
-    "assignedStudentName": "Henza Noor"
-  },
-  {
-    "id": "test_henza_fait_urd_11_w11",
-    "title": "Tuesday: اُردو 11 لازمی (Urdu & Grammar) — نظم 4: خطاب بہ جوانانِ اسلام (علامہ اقبال) — امتحانی اشعار تشریح",
-    "subjectId": "sub_02",
-    "subjectName": "اُردو 11 لازمی (Urdu & Grammar)",
-    "subjectCode": "FAIT-URD-11",
-    "date": "Jan 26, 2027",
-    "time": "10:00 AM",
-    "durationMinutes": 45,
-    "totalMarks": 30,
-    "passingMarks": 15,
-    "type": "Unit Assessment",
-    "syllabusCoverage": "اُردو 11 لازمی (Urdu & Grammar) (اصل درسی کتاب — پنجاب ٹیکسٹ بک بورڈ) — نظم 4: خطاب بہ جوانانِ اسلام (علامہ اقبال) — امتحانی اشعار تشریح (صفحات 120-120)",
-    "instructions": "10 کثیر الانتخابی سوالات اور 5 مختصر سوالات حل کریں۔ جوابی کاپی کیمرہ یا براؤزر سے اپلوڈ کریں۔ کل نمبر: 30۔ پاسنگ: 15/30۔",
-    "status": "scheduled",
-    "assignedStudentName": "Henza Noor"
-  },
-  {
-    "id": "test_henza_fait_eng_11_w11",
-    "title": "Wednesday: English & Sunshine Grammar — Story 14: Overcoat (Lu Xun / Ghulam Abbas translation) — Youth, Reality & Contrast",
-    "subjectId": "sub_03",
-    "subjectName": "English & Sunshine Grammar",
-    "subjectCode": "FAIT-ENG-11",
-    "date": "Jan 27, 2027",
-    "time": "10:00 AM",
-    "durationMinutes": 45,
-    "totalMarks": 30,
-    "passingMarks": 15,
-    "type": "Unit Assessment",
-    "syllabusCoverage": "English & Sunshine Grammar (اصل درسی کتاب — پنجاب ٹیکسٹ بک بورڈ) — Story 14: Overcoat (Lu Xun / Ghulam Abbas translation) — Youth, Reality & Contrast (Pages 153-168)",
-    "instructions": "Attempt 5 MCQs, 3 short questions, and grammar composition. Upload scanned sheet via Camera. Total: 30 Marks. Passing: 15/30.",
-    "status": "scheduled",
-    "assignedStudentName": "Henza Noor"
-  },
-  {
-    "id": "test_henza_fait_csc_11_w11",
-    "title": "Thursday: Computer Science (IT Series) — Unit 6: Emerging Technologies — Artificial Intelligence, Machine Learning, Cloud Computing & IoT",
-    "subjectId": "sub_04",
-    "subjectName": "Computer Science (IT Series)",
-    "subjectCode": "FAIT-CSC-11",
-    "date": "Jan 28, 2027",
-    "time": "10:00 AM",
-    "durationMinutes": 45,
-    "totalMarks": 30,
-    "passingMarks": 15,
-    "type": "Unit Assessment",
-    "syllabusCoverage": "Computer Science (IT Series) (اصل درسی کتاب — پنجاب ٹیکسٹ بک بورڈ) — Unit 6: Emerging Technologies — Artificial Intelligence, Machine Learning, Cloud Computing & IoT (Pages 86-91)",
-    "instructions": "Attempt MCQs, short questions, and code/architecture diagram. Upload handwritten answer copy. Passing: 15/30.",
-    "status": "scheduled",
-    "assignedStudentName": "Henza Noor"
-  },
-  {
-    "id": "test_henza_fait_isl_tqm_11_w11",
-    "title": "Friday: اسلامیات لازمی اور ترجمۃ القرآن المجید (2 Books Combined) — اسلامیات لازمی: والدین اور اساتذہ کے حقوق + ترجمۃ القرآن: سورۃ البقرہ آیات 186 تا 203 (احکامِ حج)",
-    "subjectId": "sub_05",
-    "subjectName": "اسلامیات لازمی اور ترجمۃ القرآن المجید (2 Books Combined)",
-    "subjectCode": "FAIT-ISL/TQM-11",
-    "date": "Jan 29, 2027",
-    "time": "10:00 AM",
-    "durationMinutes": 45,
-    "totalMarks": 30,
-    "passingMarks": 15,
-    "type": "Unit Assessment",
-    "syllabusCoverage": "اسلامیات لازمی اور ترجمۃ القرآن المجید (2 Books Combined) (اصل درسی کتاب — پنجاب ٹیکسٹ بک بورڈ) — اسلامیات لازمی: والدین اور اساتذہ کے حقوق + ترجمۃ القرآن: سورۃ البقرہ آیات 186 تا 203 (احکامِ حج) (صفحات 100-115)",
-    "instructions": "یہ جمعۃ المبارک کا خصوصی ٹیسٹ 2 کتب پر مشتمل ہے: (1) اسلامیات لازمی اور (2) ترجمۃ القرآن المجید۔ کل نمبر: 30 (15+15)۔ پاسنگ: 15/30۔",
-    "status": "scheduled",
-    "assignedStudentName": "Henza Noor"
-  },
-  {
-    "id": "test_henza_fait_eco_11_w11",
-    "title": "Saturday: اصولِ معاشیات (Principles of Economics) — باب 6: قوانینِ حاصل (Laws of Returns) قانونِ تقلیلِ حاصل، استقرارِ حاصل اور تزایدِ حاصل",
-    "subjectId": "sub_07",
-    "subjectName": "اصولِ معاشیات (Principles of Economics)",
-    "subjectCode": "FAIT-ECO-11",
-    "date": "Jan 30, 2027",
-    "time": "10:00 AM",
-    "durationMinutes": 45,
-    "totalMarks": 30,
-    "passingMarks": 15,
-    "type": "Unit Assessment",
-    "syllabusCoverage": "اصولِ معاشیات (Principles of Economics) (اصل درسی کتاب — پنجاب ٹیکسٹ بک بورڈ) — باب 6: قوانینِ حاصل (Laws of Returns) قانونِ تقلیلِ حاصل، استقرارِ حاصل اور تزایدِ حاصل (صفحات 191-210)",
-    "instructions": "معاشی تعریفات، گوشوارہ اور ڈایاگرام امتحانی قواعد کے مطابق حل کریں۔ کیمرہ سے جوابی کاپی اپلوڈ کریں۔ پاسنگ: 15/30۔",
-    "status": "scheduled",
-    "assignedStudentName": "Henza Noor"
-  },
-  {
-    "id": "test_henza_fait_ped_11_w12",
-    "title": "Monday: صحت و جسمانی تعلیم (Physical Education) — باب 6: جسمانی ساخت اور قامتی نقائص (Postural Defects) کج پشتی، مجوف پشتی اور چپٹے پاؤں",
-    "subjectId": "sub_01",
-    "subjectName": "صحت و جسمانی تعلیم (Physical Education)",
-    "subjectCode": "FAIT-PED-11",
-    "date": "Feb 01, 2027",
-    "time": "10:00 AM",
-    "durationMinutes": 45,
-    "totalMarks": 30,
-    "passingMarks": 15,
-    "type": "Unit Assessment",
-    "syllabusCoverage": "صحت و جسمانی تعلیم (Physical Education) (اصل درسی کتاب — پنجاب ٹیکسٹ بک بورڈ) — باب 6: جسمانی ساخت اور قامتی نقائص (Postural Defects) کج پشتی، مجوف پشتی اور چپٹے پاؤں (صفحات 129-138)",
-    "instructions": "10 کثیر الانتخابی سوالات اور 5 مختصر سوالات حل کریں۔ جوابی کاپی کیمرہ یا براؤزر سے اپلوڈ کریں۔ کل نمبر: 30۔ پاسنگ: 15/30۔",
-    "status": "scheduled",
-    "assignedStudentName": "Henza Noor"
-  },
-  {
-    "id": "test_henza_fait_urd_11_w12",
-    "title": "Tuesday: اُردو 11 لازمی (Urdu & Grammar) — غزل 1: میر تقی میر (ہستی اپنی حباب کی سی ہے) — مکمل اشعار حوالہ و مفہوم",
-    "subjectId": "sub_02",
-    "subjectName": "اُردو 11 لازمی (Urdu & Grammar)",
-    "subjectCode": "FAIT-URD-11",
-    "date": "Feb 02, 2027",
-    "time": "10:00 AM",
-    "durationMinutes": 45,
-    "totalMarks": 30,
-    "passingMarks": 15,
-    "type": "Unit Assessment",
-    "syllabusCoverage": "اُردو 11 لازمی (Urdu & Grammar) (اصل درسی کتاب — پنجاب ٹیکسٹ بک بورڈ) — غزل 1: میر تقی میر (ہستی اپنی حباب کی سی ہے) — مکمل اشعار حوالہ و مفہوم (صفحات 126-132)",
-    "instructions": "10 کثیر الانتخابی سوالات اور 5 مختصر سوالات حل کریں۔ جوابی کاپی کیمرہ یا براؤزر سے اپلوڈ کریں۔ کل نمبر: 30۔ پاسنگ: 15/30۔",
-    "status": "scheduled",
-    "assignedStudentName": "Henza Noor"
-  },
-  {
-    "id": "test_henza_fait_eng_11_w12",
-    "title": "Wednesday: English & Sunshine Grammar — Grammar Mastery 1: Correct Use of Tenses (Present, Past, Future) Board Drills",
-    "subjectId": "sub_03",
-    "subjectName": "English & Sunshine Grammar",
-    "subjectCode": "FAIT-ENG-11",
-    "date": "Feb 03, 2027",
-    "time": "10:00 AM",
-    "durationMinutes": 45,
-    "totalMarks": 30,
-    "passingMarks": 15,
-    "type": "Unit Assessment",
-    "syllabusCoverage": "English & Sunshine Grammar (اصل درسی کتاب — پنجاب ٹیکسٹ بک بورڈ) — Grammar Mastery 1: Correct Use of Tenses (Present, Past, Future) Board Drills (Pages 1-50)",
-    "instructions": "Attempt 5 MCQs, 3 short questions, and grammar composition. Upload scanned sheet via Camera. Total: 30 Marks. Passing: 15/30.",
-    "status": "scheduled",
-    "assignedStudentName": "Henza Noor"
-  },
-  {
-    "id": "test_henza_fait_csc_11_w12",
-    "title": "Thursday: Computer Science (IT Series) — Unit 6 Review & Unit 7: Legal, Ethical & Social Aspects of Computing, Cybercrime & Intellectual Property",
-    "subjectId": "sub_04",
-    "subjectName": "Computer Science (IT Series)",
-    "subjectCode": "FAIT-CSC-11",
-    "date": "Feb 04, 2027",
-    "time": "10:00 AM",
-    "durationMinutes": 45,
-    "totalMarks": 30,
-    "passingMarks": 15,
-    "type": "Unit Assessment",
-    "syllabusCoverage": "Computer Science (IT Series) (اصل درسی کتاب — پنجاب ٹیکسٹ بک بورڈ) — Unit 6 Review & Unit 7: Legal, Ethical & Social Aspects of Computing, Cybercrime & Intellectual Property (Pages 98-105)",
-    "instructions": "Attempt MCQs, short questions, and code/architecture diagram. Upload handwritten answer copy. Passing: 15/30.",
-    "status": "scheduled",
-    "assignedStudentName": "Henza Noor"
-  },
-  {
-    "id": "test_henza_fait_isl_tqm_11_w12",
-    "title": "Friday: اسلامیات لازمی اور ترجمۃ القرآن المجید (2 Books Combined) — اسلامیات لازمی: اولاد اور پڑوسیوں کے حقوق + ترجمۃ القرآن: سورۃ البقرہ آیات 204 تا 225",
-    "subjectId": "sub_05",
-    "subjectName": "اسلامیات لازمی اور ترجمۃ القرآن المجید (2 Books Combined)",
-    "subjectCode": "FAIT-ISL/TQM-11",
-    "date": "Feb 05, 2027",
-    "time": "10:00 AM",
-    "durationMinutes": 45,
-    "totalMarks": 30,
-    "passingMarks": 15,
-    "type": "Unit Assessment",
-    "syllabusCoverage": "اسلامیات لازمی اور ترجمۃ القرآن المجید (2 Books Combined) (اصل درسی کتاب — پنجاب ٹیکسٹ بک بورڈ) — اسلامیات لازمی: اولاد اور پڑوسیوں کے حقوق + ترجمۃ القرآن: سورۃ البقرہ آیات 204 تا 225 (صفحات 116-128)",
-    "instructions": "یہ جمعۃ المبارک کا خصوصی ٹیسٹ 2 کتب پر مشتمل ہے: (1) اسلامیات لازمی اور (2) ترجمۃ القرآن المجید۔ کل نمبر: 30 (15+15)۔ پاسنگ: 15/30۔",
-    "status": "scheduled",
-    "assignedStudentName": "Henza Noor"
-  },
-  {
-    "id": "test_henza_fait_eco_11_w12",
-    "title": "Saturday: اصولِ معاشیات (Principles of Economics) — باب 7: مصارفِ پیدائش و وصولیاں (Cost and Revenue Analysis) کل مصارف، اوسط مصارف اور مختتم مصارف",
-    "subjectId": "sub_07",
-    "subjectName": "اصولِ معاشیات (Principles of Economics)",
-    "subjectCode": "FAIT-ECO-11",
-    "date": "Feb 06, 2027",
-    "time": "10:00 AM",
-    "durationMinutes": 45,
-    "totalMarks": 30,
-    "passingMarks": 15,
-    "type": "Unit Assessment",
-    "syllabusCoverage": "اصولِ معاشیات (Principles of Economics) (اصل درسی کتاب — پنجاب ٹیکسٹ بک بورڈ) — باب 7: مصارفِ پیدائش و وصولیاں (Cost and Revenue Analysis) کل مصارف، اوسط مصارف اور مختتم مصارف (صفحات 211-230)",
-    "instructions": "معاشی تعریفات، گوشوارہ اور ڈایاگرام امتحانی قواعد کے مطابق حل کریں۔ کیمرہ سے جوابی کاپی اپلوڈ کریں۔ پاسنگ: 15/30۔",
-    "status": "scheduled",
-    "assignedStudentName": "Henza Noor"
-  },
-  {
-    "id": "test_henza_fait_ped_11_w13",
-    "title": "Monday: صحت و جسمانی تعلیم (Physical Education) — باب 7: ابتدائی طبی امداد (First Aid) موچ، ہڈی کا ٹوٹنا (Fractures)، سن سٹروک اور مصنوعی تنفس",
-    "subjectId": "sub_01",
-    "subjectName": "صحت و جسمانی تعلیم (Physical Education)",
-    "subjectCode": "FAIT-PED-11",
-    "date": "Feb 08, 2027",
-    "time": "10:00 AM",
-    "durationMinutes": 45,
-    "totalMarks": 30,
-    "passingMarks": 15,
-    "type": "Unit Assessment",
-    "syllabusCoverage": "صحت و جسمانی تعلیم (Physical Education) (اصل درسی کتاب — پنجاب ٹیکسٹ بک بورڈ) — باب 7: ابتدائی طبی امداد (First Aid) موچ، ہڈی کا ٹوٹنا (Fractures)، سن سٹروک اور مصنوعی تنفس (صفحات 139-144)",
-    "instructions": "10 کثیر الانتخابی سوالات اور 5 مختصر سوالات حل کریں۔ جوابی کاپی کیمرہ یا براؤزر سے اپلوڈ کریں۔ کل نمبر: 30۔ پاسنگ: 15/30۔",
-    "status": "scheduled",
-    "assignedStudentName": "Henza Noor"
-  },
-  {
-    "id": "test_henza_fait_urd_11_w13",
-    "title": "Tuesday: اُردو 11 لازمی (Urdu & Grammar) — غزل 2: خواجہ حیدر علی آتش (یہ آرزو تھی تجھے گل کے روبرو کرتے) — تشریح",
-    "subjectId": "sub_02",
-    "subjectName": "اُردو 11 لازمی (Urdu & Grammar)",
-    "subjectCode": "FAIT-URD-11",
-    "date": "Feb 09, 2027",
-    "time": "10:00 AM",
-    "durationMinutes": 45,
-    "totalMarks": 30,
-    "passingMarks": 15,
-    "type": "Unit Assessment",
-    "syllabusCoverage": "اُردو 11 لازمی (Urdu & Grammar) (اصل درسی کتاب — پنجاب ٹیکسٹ بک بورڈ) — غزل 2: خواجہ حیدر علی آتش (یہ آرزو تھی تجھے گل کے روبرو کرتے) — تشریح (صفحات 133-138)",
-    "instructions": "10 کثیر الانتخابی سوالات اور 5 مختصر سوالات حل کریں۔ جوابی کاپی کیمرہ یا براؤزر سے اپلوڈ کریں۔ کل نمبر: 30۔ پاسنگ: 15/30۔",
-    "status": "scheduled",
-    "assignedStudentName": "Henza Noor"
-  },
-  {
-    "id": "test_henza_fait_eng_11_w13",
-    "title": "Wednesday: English & Sunshine Grammar — Grammar Mastery 2: Active Voice & Passive Voice Conversion Rules",
-    "subjectId": "sub_03",
-    "subjectName": "English & Sunshine Grammar",
-    "subjectCode": "FAIT-ENG-11",
-    "date": "Feb 10, 2027",
-    "time": "10:00 AM",
-    "durationMinutes": 45,
-    "totalMarks": 30,
-    "passingMarks": 15,
-    "type": "Unit Assessment",
-    "syllabusCoverage": "English & Sunshine Grammar (اصل درسی کتاب — پنجاب ٹیکسٹ بک بورڈ) — Grammar Mastery 2: Active Voice & Passive Voice Conversion Rules (Pages 51-100)",
-    "instructions": "Attempt 5 MCQs, 3 short questions, and grammar composition. Upload scanned sheet via Camera. Total: 30 Marks. Passing: 15/30.",
-    "status": "scheduled",
-    "assignedStudentName": "Henza Noor"
-  },
-  {
-    "id": "test_henza_fait_csc_11_w13",
-    "title": "Thursday: Computer Science (IT Series) — Unit 7 Review & Unit 8: Online Research, Digital Literacy, Information Credibility & Web Safety",
-    "subjectId": "sub_04",
-    "subjectName": "Computer Science (IT Series)",
-    "subjectCode": "FAIT-CSC-11",
-    "date": "Feb 11, 2027",
-    "time": "10:00 AM",
-    "durationMinutes": 45,
-    "totalMarks": 30,
-    "passingMarks": 15,
-    "type": "Unit Assessment",
-    "syllabusCoverage": "Computer Science (IT Series) (اصل درسی کتاب — پنجاب ٹیکسٹ بک بورڈ) — Unit 7 Review & Unit 8: Online Research, Digital Literacy, Information Credibility & Web Safety (Pages 109-122)",
-    "instructions": "Attempt MCQs, short questions, and code/architecture diagram. Upload handwritten answer copy. Passing: 15/30.",
-    "status": "scheduled",
-    "assignedStudentName": "Henza Noor"
-  },
-  {
-    "id": "test_henza_fait_isl_tqm_11_w13",
-    "title": "Friday: اسلامیات لازمی اور ترجمۃ القرآن المجید (2 Books Combined) — اسلامیات لازمی: اسلامی ریاست اور شہریوں کی ذمہ داریاں + ترجمۃ القرآن: سورۃ البقرہ آیات 226 تا 245",
-    "subjectId": "sub_05",
-    "subjectName": "اسلامیات لازمی اور ترجمۃ القرآن المجید (2 Books Combined)",
-    "subjectCode": "FAIT-ISL/TQM-11",
-    "date": "Feb 12, 2027",
-    "time": "10:00 AM",
-    "durationMinutes": 45,
-    "totalMarks": 30,
-    "passingMarks": 15,
-    "type": "Unit Assessment",
-    "syllabusCoverage": "اسلامیات لازمی اور ترجمۃ القرآن المجید (2 Books Combined) (اصل درسی کتاب — پنجاب ٹیکسٹ بک بورڈ) — اسلامیات لازمی: اسلامی ریاست اور شہریوں کی ذمہ داریاں + ترجمۃ القرآن: سورۃ البقرہ آیات 226 تا 245 (صفحات 129-140)",
-    "instructions": "یہ جمعۃ المبارک کا خصوصی ٹیسٹ 2 کتب پر مشتمل ہے: (1) اسلامیات لازمی اور (2) ترجمۃ القرآن المجید۔ کل نمبر: 30 (15+15)۔ پاسنگ: 15/30۔",
-    "status": "scheduled",
-    "assignedStudentName": "Henza Noor"
-  },
-  {
-    "id": "test_henza_fait_eco_11_w13",
-    "title": "Saturday: اصولِ معاشیات (Principles of Economics) — باب 8: مارکیٹ کی اقسام — مکمل مقابلہ (Perfect Competition) اور اجارہ داری (Monopoly) میں قیمت",
-    "subjectId": "sub_07",
-    "subjectName": "اصولِ معاشیات (Principles of Economics)",
-    "subjectCode": "FAIT-ECO-11",
-    "date": "Feb 13, 2027",
-    "time": "10:00 AM",
-    "durationMinutes": 45,
-    "totalMarks": 30,
-    "passingMarks": 15,
-    "type": "Unit Assessment",
-    "syllabusCoverage": "اصولِ معاشیات (Principles of Economics) (اصل درسی کتاب — پنجاب ٹیکسٹ بک بورڈ) — باب 8: مارکیٹ کی اقسام — مکمل مقابلہ (Perfect Competition) اور اجارہ داری (Monopoly) میں قیمت (صفحات 231-250)",
-    "instructions": "معاشی تعریفات، گوشوارہ اور ڈایاگرام امتحانی قواعد کے مطابق حل کریں۔ کیمرہ سے جوابی کاپی اپلوڈ کریں۔ پاسنگ: 15/30۔",
-    "status": "scheduled",
-    "assignedStudentName": "Henza Noor"
-  },
-  {
-    "id": "test_henza_fait_ped_11_w14",
-    "title": "Monday: صحت و جسمانی تعلیم (Physical Education) — باب 8: تفریحی و تعلیمی جمناسٹکس (Gymnastics) بنیادی رولز اور ورزشی اصول",
-    "subjectId": "sub_01",
-    "subjectName": "صحت و جسمانی تعلیم (Physical Education)",
-    "subjectCode": "FAIT-PED-11",
-    "date": "Feb 15, 2027",
-    "time": "10:00 AM",
-    "durationMinutes": 45,
-    "totalMarks": 30,
-    "passingMarks": 15,
-    "type": "Unit Assessment",
-    "syllabusCoverage": "صحت و جسمانی تعلیم (Physical Education) (اصل درسی کتاب — پنجاب ٹیکسٹ بک بورڈ) — باب 8: تفریحی و تعلیمی جمناسٹکس (Gymnastics) بنیادی رولز اور ورزشی اصول (صفحات 145-148)",
-    "instructions": "10 کثیر الانتخابی سوالات اور 5 مختصر سوالات حل کریں۔ جوابی کاپی کیمرہ یا براؤزر سے اپلوڈ کریں۔ کل نمبر: 30۔ پاسنگ: 15/30۔",
-    "status": "scheduled",
-    "assignedStudentName": "Henza Noor"
-  },
-  {
-    "id": "test_henza_fait_urd_11_w14",
-    "title": "Tuesday: اُردو 11 لازمی (Urdu & Grammar) — غزل 3: مرزا اسد اللہ خان غالب (دلِ ناداں تجھے ہوا کیا ہے) — تفصیلی مفہوم",
-    "subjectId": "sub_02",
-    "subjectName": "اُردو 11 لازمی (Urdu & Grammar)",
-    "subjectCode": "FAIT-URD-11",
-    "date": "Feb 16, 2027",
-    "time": "10:00 AM",
-    "durationMinutes": 45,
-    "totalMarks": 30,
-    "passingMarks": 15,
-    "type": "Unit Assessment",
-    "syllabusCoverage": "اُردو 11 لازمی (Urdu & Grammar) (اصل درسی کتاب — پنجاب ٹیکسٹ بک بورڈ) — غزل 3: مرزا اسد اللہ خان غالب (دلِ ناداں تجھے ہوا کیا ہے) — تفصیلی مفہوم (صفحات 139-145)",
-    "instructions": "10 کثیر الانتخابی سوالات اور 5 مختصر سوالات حل کریں۔ جوابی کاپی کیمرہ یا براؤزر سے اپلوڈ کریں۔ کل نمبر: 30۔ پاسنگ: 15/30۔",
-    "status": "scheduled",
-    "assignedStudentName": "Henza Noor"
-  },
-  {
-    "id": "test_henza_fait_eng_11_w14",
-    "title": "Wednesday: English & Sunshine Grammar — Grammar Mastery 3: Direct and Indirect Speech Rules (Assertive & Interrogative)",
-    "subjectId": "sub_03",
-    "subjectName": "English & Sunshine Grammar",
-    "subjectCode": "FAIT-ENG-11",
-    "date": "Feb 17, 2027",
-    "time": "10:00 AM",
-    "durationMinutes": 45,
-    "totalMarks": 30,
-    "passingMarks": 15,
-    "type": "Unit Assessment",
-    "syllabusCoverage": "English & Sunshine Grammar (اصل درسی کتاب — پنجاب ٹیکسٹ بک بورڈ) — Grammar Mastery 3: Direct and Indirect Speech Rules (Assertive & Interrogative) (Pages 101-140)",
-    "instructions": "Attempt 5 MCQs, 3 short questions, and grammar composition. Upload scanned sheet via Camera. Total: 30 Marks. Passing: 15/30.",
-    "status": "scheduled",
-    "assignedStudentName": "Henza Noor"
-  },
-  {
-    "id": "test_henza_fait_csc_11_w14",
-    "title": "Thursday: Computer Science (IT Series) — Unit 9: Entrepreneurship in the Digital Age — Digital Startups, Business Models & Pitch Decks",
-    "subjectId": "sub_04",
-    "subjectName": "Computer Science (IT Series)",
-    "subjectCode": "FAIT-CSC-11",
-    "date": "Feb 18, 2027",
-    "time": "10:00 AM",
-    "durationMinutes": 45,
-    "totalMarks": 30,
-    "passingMarks": 15,
-    "type": "Unit Assessment",
-    "syllabusCoverage": "Computer Science (IT Series) (اصل درسی کتاب — پنجاب ٹیکسٹ بک بورڈ) — Unit 9: Entrepreneurship in the Digital Age — Digital Startups, Business Models & Pitch Decks (Pages 123-132)",
-    "instructions": "Attempt MCQs, short questions, and code/architecture diagram. Upload handwritten answer copy. Passing: 15/30.",
-    "status": "scheduled",
-    "assignedStudentName": "Henza Noor"
-  },
-  {
-    "id": "test_henza_fait_isl_tqm_11_w14",
-    "title": "Friday: اسلامیات لازمی اور ترجمۃ القرآن المجید (2 Books Combined) — اسلامیات لازمی: جہاد فی سبیل اللہ کی حقیقت + ترجمۃ القرآن: سورۃ البقرہ آیات 246 تا 265 (آیت الکرسی)",
-    "subjectId": "sub_05",
-    "subjectName": "اسلامیات لازمی اور ترجمۃ القرآن المجید (2 Books Combined)",
-    "subjectCode": "FAIT-ISL/TQM-11",
-    "date": "Feb 19, 2027",
-    "time": "10:00 AM",
-    "durationMinutes": 45,
-    "totalMarks": 30,
-    "passingMarks": 15,
-    "type": "Unit Assessment",
-    "syllabusCoverage": "اسلامیات لازمی اور ترجمۃ القرآن المجید (2 Books Combined) (اصل درسی کتاب — پنجاب ٹیکسٹ بک بورڈ) — اسلامیات لازمی: جہاد فی سبیل اللہ کی حقیقت + ترجمۃ القرآن: سورۃ البقرہ آیات 246 تا 265 (آیت الکرسی) (صفحات 141-150)",
-    "instructions": "یہ جمعۃ المبارک کا خصوصی ٹیسٹ 2 کتب پر مشتمل ہے: (1) اسلامیات لازمی اور (2) ترجمۃ القرآن المجید۔ کل نمبر: 30 (15+15)۔ پاسنگ: 15/30۔",
-    "status": "scheduled",
-    "assignedStudentName": "Henza Noor"
-  },
-  {
-    "id": "test_henza_fait_eco_11_w14",
-    "title": "Saturday: اصولِ معاشیات (Principles of Economics) — باب 9: قومی آمدنی (National Income) تصورات (GDP, GNP, NNP) اور پیمائش کے طریقے",
-    "subjectId": "sub_07",
-    "subjectName": "اصولِ معاشیات (Principles of Economics)",
-    "subjectCode": "FAIT-ECO-11",
-    "date": "Feb 20, 2027",
-    "time": "10:00 AM",
-    "durationMinutes": 45,
-    "totalMarks": 30,
-    "passingMarks": 15,
-    "type": "Unit Assessment",
-    "syllabusCoverage": "اصولِ معاشیات (Principles of Economics) (اصل درسی کتاب — پنجاب ٹیکسٹ بک بورڈ) — باب 9: قومی آمدنی (National Income) تصورات (GDP, GNP, NNP) اور پیمائش کے طریقے (صفحات 251-265)",
-    "instructions": "معاشی تعریفات، گوشوارہ اور ڈایاگرام امتحانی قواعد کے مطابق حل کریں۔ کیمرہ سے جوابی کاپی اپلوڈ کریں۔ پاسنگ: 15/30۔",
-    "status": "scheduled",
-    "assignedStudentName": "Henza Noor"
-  },
-  {
-    "id": "test_henza_fait_ped_11_w15",
-    "title": "Monday: صحت و جسمانی تعلیم (Physical Education) — باب 8: حفظانِ صحت اور متوازن غذا (Balanced Diet) وٹامنز، پروٹین اور کھیلوں میں غذائیت",
-    "subjectId": "sub_01",
-    "subjectName": "صحت و جسمانی تعلیم (Physical Education)",
-    "subjectCode": "FAIT-PED-11",
-    "date": "Feb 22, 2027",
-    "time": "10:00 AM",
-    "durationMinutes": 45,
-    "totalMarks": 30,
-    "passingMarks": 15,
-    "type": "Unit Assessment",
-    "syllabusCoverage": "صحت و جسمانی تعلیم (Physical Education) (اصل درسی کتاب — پنجاب ٹیکسٹ بک بورڈ) — باب 8: حفظانِ صحت اور متوازن غذا (Balanced Diet) وٹامنز، پروٹین اور کھیلوں میں غذائیت (صفحات 149-151)",
-    "instructions": "10 کثیر الانتخابی سوالات اور 5 مختصر سوالات حل کریں۔ جوابی کاپی کیمرہ یا براؤزر سے اپلوڈ کریں۔ کل نمبر: 30۔ پاسنگ: 15/30۔",
-    "status": "scheduled",
-    "assignedStudentName": "Henza Noor"
-  },
-  {
-    "id": "test_henza_fait_urd_11_w15",
-    "title": "Tuesday: اُردو 11 لازمی (Urdu & Grammar) — غزل 4: مومن خان مومن (اثر اس کو ذرا نہیں ہوتا) و داغ دہلوی — اشعار تشریح",
-    "subjectId": "sub_02",
-    "subjectName": "اُردو 11 لازمی (Urdu & Grammar)",
-    "subjectCode": "FAIT-URD-11",
-    "date": "Feb 23, 2027",
-    "time": "10:00 AM",
-    "durationMinutes": 45,
-    "totalMarks": 30,
-    "passingMarks": 15,
-    "type": "Unit Assessment",
-    "syllabusCoverage": "اُردو 11 لازمی (Urdu & Grammar) (اصل درسی کتاب — پنجاب ٹیکسٹ بک بورڈ) — غزل 4: مومن خان مومن (اثر اس کو ذرا نہیں ہوتا) و داغ دہلوی — اشعار تشریح (صفحات 146-152)",
-    "instructions": "10 کثیر الانتخابی سوالات اور 5 مختصر سوالات حل کریں۔ جوابی کاپی کیمرہ یا براؤزر سے اپلوڈ کریں۔ کل نمبر: 30۔ پاسنگ: 15/30۔",
-    "status": "scheduled",
-    "assignedStudentName": "Henza Noor"
-  },
-  {
-    "id": "test_henza_fait_eng_11_w15",
-    "title": "Wednesday: English & Sunshine Grammar — Vocabulary & Composition: Pairs of Words (1-50) & Application Writing Format",
-    "subjectId": "sub_03",
-    "subjectName": "English & Sunshine Grammar",
-    "subjectCode": "FAIT-ENG-11",
-    "date": "Feb 24, 2027",
-    "time": "10:00 AM",
-    "durationMinutes": 45,
-    "totalMarks": 30,
-    "passingMarks": 15,
-    "type": "Unit Assessment",
-    "syllabusCoverage": "English & Sunshine Grammar (اصل درسی کتاب — پنجاب ٹیکسٹ بک بورڈ) — Vocabulary & Composition: Pairs of Words (1-50) & Application Writing Format (Pages 141-168)",
-    "instructions": "Attempt 5 MCQs, 3 short questions, and grammar composition. Upload scanned sheet via Camera. Total: 30 Marks. Passing: 15/30.",
-    "status": "scheduled",
-    "assignedStudentName": "Henza Noor"
-  },
-  {
-    "id": "test_henza_fait_csc_11_w15",
-    "title": "Thursday: Computer Science (IT Series) — Unit 9 Review: Innovation, Minimum Viable Product (MVP) & Digital Marketing Channels",
-    "subjectId": "sub_04",
-    "subjectName": "Computer Science (IT Series)",
-    "subjectCode": "FAIT-CSC-11",
-    "date": "Feb 25, 2027",
-    "time": "10:00 AM",
-    "durationMinutes": 45,
-    "totalMarks": 30,
-    "passingMarks": 15,
-    "type": "Unit Assessment",
-    "syllabusCoverage": "Computer Science (IT Series) (اصل درسی کتاب — پنجاب ٹیکسٹ بک بورڈ) — Unit 9 Review: Innovation, Minimum Viable Product (MVP) & Digital Marketing Channels (Pages 136-144)",
-    "instructions": "Attempt MCQs, short questions, and code/architecture diagram. Upload handwritten answer copy. Passing: 15/30.",
-    "status": "scheduled",
-    "assignedStudentName": "Henza Noor"
-  },
-  {
-    "id": "test_henza_fait_isl_tqm_11_w15",
-    "title": "Friday: اسلامیات لازمی اور ترجمۃ القرآن المجید (2 Books Combined) — جامع امتحانی جائزہ: اسلامیات لازمی مکمل 140 صفحات + ترجمۃ القرآن منتخب آیات 1 تا 153 صفحات",
-    "subjectId": "sub_05",
-    "subjectName": "اسلامیات لازمی اور ترجمۃ القرآن المجید (2 Books Combined)",
-    "subjectCode": "FAIT-ISL/TQM-11",
-    "date": "Feb 26, 2027",
-    "time": "10:00 AM",
-    "durationMinutes": 45,
-    "totalMarks": 30,
-    "passingMarks": 15,
-    "type": "Unit Assessment",
-    "syllabusCoverage": "اسلامیات لازمی اور ترجمۃ القرآن المجید (2 Books Combined) (اصل درسی کتاب — پنجاب ٹیکسٹ بک بورڈ) — جامع امتحانی جائزہ: اسلامیات لازمی مکمل 140 صفحات + ترجمۃ القرآن منتخب آیات 1 تا 153 صفحات (صفحات 1-153)",
-    "instructions": "یہ جمعۃ المبارک کا خصوصی ٹیسٹ 2 کتب پر مشتمل ہے: (1) اسلامیات لازمی اور (2) ترجمۃ القرآن المجید۔ کل نمبر: 30 (15+15)۔ پاسنگ: 15/30۔",
-    "status": "scheduled",
-    "assignedStudentName": "Henza Noor"
-  },
-  {
-    "id": "test_henza_fait_eco_11_w15",
-    "title": "Saturday: اصولِ معاشیات (Principles of Economics) — باب 10: زر اور بینکاری (Money & Banking) اور بورڈ امتحانی پیٹرن پر مکمل کتاب کا ماڈل پیپر",
-    "subjectId": "sub_07",
-    "subjectName": "اصولِ معاشیات (Principles of Economics)",
-    "subjectCode": "FAIT-ECO-11",
-    "date": "Feb 27, 2027",
-    "time": "10:00 AM",
-    "durationMinutes": 45,
-    "totalMarks": 30,
-    "passingMarks": 15,
-    "type": "Unit Assessment",
-    "syllabusCoverage": "اصولِ معاشیات (Principles of Economics) (اصل درسی کتاب — پنجاب ٹیکسٹ بک بورڈ) — باب 10: زر اور بینکاری (Money & Banking) اور بورڈ امتحانی پیٹرن پر مکمل کتاب کا ماڈل پیپر (صفحات 266-272)",
-    "instructions": "معاشی تعریفات، گوشوارہ اور ڈایاگرام امتحانی قواعد کے مطابق حل کریں۔ کیمرہ سے جوابی کاپی اپلوڈ کریں۔ پاسنگ: 15/30۔",
-    "status": "scheduled",
-    "assignedStudentName": "Henza Noor"
-  },
-  {
-    "id": "test_henza_fait_ped_11_w16",
-    "title": "Monday: صحت و جسمانی تعلیم (Physical Education) — صحت و جسمانی تعلیم گیارہویں جماعت جامع امتحانی پیپر — تمام 8 ابواب کی مکمل دہرائی",
-    "subjectId": "sub_01",
-    "subjectName": "صحت و جسمانی تعلیم (Physical Education)",
-    "subjectCode": "FAIT-PED-11",
-    "date": "Mar 01, 2027",
-    "time": "10:00 AM",
-    "durationMinutes": 45,
-    "totalMarks": 30,
-    "passingMarks": 15,
-    "type": "Unit Assessment",
-    "syllabusCoverage": "صحت و جسمانی تعلیم (Physical Education) (اصل درسی کتاب — پنجاب ٹیکسٹ بک بورڈ) — صحت و جسمانی تعلیم گیارہویں جماعت جامع امتحانی پیپر — تمام 8 ابواب کی مکمل دہرائی (صفحات 1-153)",
-    "instructions": "10 کثیر الانتخابی سوالات اور 5 مختصر سوالات حل کریں۔ جوابی کاپی کیمرہ یا براؤزر سے اپلوڈ کریں۔ کل نمبر: 30۔ پاسنگ: 15/30۔",
-    "status": "scheduled",
-    "assignedStudentName": "Henza Noor"
-  },
-  {
-    "id": "test_henza_fait_urd_11_w16",
-    "title": "Tuesday: اُردو 11 لازمی (Urdu & Grammar) — حصہ قواعد و انشا مکمل: علمِ بیان (تشبیہ، استعارہ، تلمیح) اور بورڈ ماڈل پیپر",
-    "subjectId": "sub_02",
-    "subjectName": "اُردو 11 لازمی (Urdu & Grammar)",
-    "subjectCode": "FAIT-URD-11",
-    "date": "Mar 02, 2027",
-    "time": "10:00 AM",
-    "durationMinutes": 45,
-    "totalMarks": 30,
-    "passingMarks": 15,
-    "type": "Unit Assessment",
-    "syllabusCoverage": "اُردو 11 لازمی (Urdu & Grammar) (اصل درسی کتاب — پنجاب ٹیکسٹ بک بورڈ) — حصہ قواعد و انشا مکمل: علمِ بیان (تشبیہ، استعارہ، تلمیح) اور بورڈ ماڈل پیپر (صفحات 153-156)",
-    "instructions": "10 کثیر الانتخابی سوالات اور 5 مختصر سوالات حل کریں۔ جوابی کاپی کیمرہ یا براؤزر سے اپلوڈ کریں۔ کل نمبر: 30۔ پاسنگ: 15/30۔",
-    "status": "scheduled",
-    "assignedStudentName": "Henza Noor"
-  },
-  {
-    "id": "test_henza_fait_eng_11_w16",
-    "title": "Wednesday: English & Sunshine Grammar — BISE DG Khan Comprehensive English Model Paper Revision & Full Syllabus Review",
-    "subjectId": "sub_03",
-    "subjectName": "English & Sunshine Grammar",
-    "subjectCode": "FAIT-ENG-11",
-    "date": "Mar 03, 2027",
-    "time": "10:00 AM",
-    "durationMinutes": 45,
-    "totalMarks": 30,
-    "passingMarks": 15,
-    "type": "Unit Assessment",
-    "syllabusCoverage": "English & Sunshine Grammar (اصل درسی کتاب — پنجاب ٹیکسٹ بک بورڈ) — BISE DG Khan Comprehensive English Model Paper Revision & Full Syllabus Review (Pages 1-168)",
-    "instructions": "Attempt 5 MCQs, 3 short questions, and grammar composition. Upload scanned sheet via Camera. Total: 30 Marks. Passing: 15/30.",
-    "status": "scheduled",
-    "assignedStudentName": "Henza Noor"
-  },
-  {
-    "id": "test_henza_fait_csc_11_w16",
-    "title": "Thursday: Computer Science (IT Series) — Comprehensive BISE DG Khan 75-Marks Examination Assessment (Objective + Subjective)",
-    "subjectId": "sub_04",
-    "subjectName": "Computer Science (IT Series)",
-    "subjectCode": "FAIT-CSC-11",
-    "date": "Mar 04, 2027",
-    "time": "10:00 AM",
-    "durationMinutes": 45,
-    "totalMarks": 30,
-    "passingMarks": 15,
-    "type": "Unit Assessment",
-    "syllabusCoverage": "Computer Science (IT Series) (اصل درسی کتاب — پنجاب ٹیکسٹ بک بورڈ) — Comprehensive BISE DG Khan 75-Marks Examination Assessment (Objective + Subjective) (Pages 1-144)",
-    "instructions": "Attempt MCQs, short questions, and code/architecture diagram. Upload handwritten answer copy. Passing: 15/30.",
-    "status": "scheduled",
-    "assignedStudentName": "Henza Noor"
-  }
-];
-
 export function getCustomTests(): TestItem[] {
-  let list: TestItem[] = [];
-  try {
-    const raw = localStorage.getItem(CUSTOM_TESTS_KEY);
-    if (raw) {
-      let parsed = JSON.parse(raw) as TestItem[];
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        list = parsed;
-      }
-    }
-  } catch {}
-
-  if (list.length === 0) {
-    list = [...INITIAL_HENZA_TESTS];
-    saveCustomTests(list);
-  }
-
-  // Ensure dynamic ongoing status and zero locked state for today's test
-  return list.map((t) => {
-    if (isDateToday(t.date, t.title, t.id) && t.status !== 'graded') {
-      return { ...t, status: 'ongoing' };
-    }
-    return t;
-  });
+  // Test records must come from Supabase. Discard legacy browser-only demo tests.
+  try { localStorage.removeItem(CUSTOM_TESTS_KEY); } catch {}
+  return [];
 }
 
 function saveCustomTests(tests: TestItem[]) {
@@ -1633,6 +78,14 @@ export function saveLocalSubmittedAttempt(attempt: TestAttempt) {
     all[attempt.testId] = attempt;
     localStorage.setItem(SUBMITTED_ATTEMPTS_KEY, JSON.stringify(all));
   } catch {}
+}
+
+export interface TeacherTestAttempt extends TestAttempt {
+  testTitle: string;
+  subjectName: string;
+  studentName: string;
+  totalMarks: number;
+  passingMarks: number;
 }
 
 export function getLocalTestStatuses(): Record<string, { status: string; score?: number }> {
@@ -2441,29 +894,35 @@ export function generateStandardFAITQuestions(subjectCode: string, testTitle: st
 }
 
 export function ensureQuestionsForTest(test: TestItem): TestItem {
-  if (test.questions && test.questions.length > 0) {
-    return test;
-  }
-  const generated = generateStandardFAITQuestions(test.subjectCode, test.title, test.id);
-  return {
-    ...test,
-    questions: generated,
-  };
+  return test;
 }
 
 export const testService = {
+  async fetchTeacherTestAttempts(teacherId?: string): Promise<TeacherTestAttempt[]> {
+    // Demo profiles use IDs such as `usr_t_01`; never send those to UUID columns.
+    if (!isSupabaseConfigured() || (teacherId && !UUID_PATTERN.test(teacherId))) return [];
+    let query = supabase.from('test_attempts').select('*, tests:test_id(title, total_marks, passing_marks, subjects(name)), profiles:student_id!inner(full_name, teacher_id), test_answers(*)').in('status', ['submitted', 'graded']).order('submitted_at', { ascending: false });
+    if (teacherId) query = query.eq('profiles.teacher_id', teacherId);
+    const { data, error } = await query;
+    if (error) throw new Error(error.message);
+    return (data || []).map((row: any) => ({
+      id: row.id, testId: row.test_id, studentId: row.student_id, startedAt: row.started_at,
+      submittedAt: row.submitted_at, status: row.status, totalScore: row.total_score,
+      percentage: row.percentage, grade: row.grade, passed: row.passed, feedback: row.feedback,
+      answers: (row.test_answers || []).map((answer: any) => ({ id: answer.id, questionId: answer.question_id, selectedOptionId: answer.selected_option_id, textAnswer: answer.text_answer, fileUrl: answer.file_url, isFlaggedForReview: answer.is_flagged_for_review, marksAwarded: answer.marks_awarded, feedback: answer.feedback })),
+      testTitle: row.tests?.title || '', subjectName: row.tests?.subjects?.name || '', studentName: row.profiles?.full_name || '', totalMarks: Number(row.tests?.total_marks ?? 0), passingMarks: Number(row.tests?.passing_marks ?? 0),
+    }));
+  },
   getCustomTests,
   getTests: getCustomTests,
   /**
    * Fetch all scheduled and completed tests with relation joins
    */
   async fetchTests(studentId?: string): Promise<TestItem[]> {
-    if (!isSupabaseConfigured()) {
-      const custom = getCustomTests();
-      return custom.map(ensureQuestionsForTest);
-    }
+    if (!isSupabaseConfigured()) return [];
 
     try {
+      const optionFields = studentId ? 'id, question_id, option_text, sort_order' : 'id, question_id, option_text, is_correct, sort_order';
       let query = supabase
         .from('tests')
         .select(`
@@ -2471,7 +930,11 @@ export const testService = {
           subjects:subject_id(name, code),
           units:unit_id(title),
           assigned_student:assigned_to(full_name),
-          test_questions(id, marks),
+          test_questions(
+            id, test_id, question_text, question_type, subject_id, unit_id,
+            marks, question_order, attachment_url, explanation,
+            test_options(${optionFields})
+          ),
           test_attempts(id, student_id, status, total_score, percentage, grade, passed)
         `)
         .order('date', { ascending: false });
@@ -2481,10 +944,8 @@ export const testService = {
       }
 
       const { data, error } = await query;
-      if (error || !data || data.length === 0) {
-        const custom = getCustomTests();
-        return custom.map(ensureQuestionsForTest);
-      }
+      if (error) throw error;
+      if (!data) return [];
 
       return data.map((item) => {
         const myAtt = studentId
@@ -2495,8 +956,8 @@ export const testService = {
           id: item.id,
           title: item.title,
           subjectId: item.subject_id,
-          subjectName: item.subjects?.name || '1st Year Intermediate',
-          subjectCode: item.subjects?.code || 'FSC-PED-11',
+          subjectName: item.subjects?.name || '',
+          subjectCode: item.subjects?.code || '',
           unitId: item.unit_id,
           unitTitle: item.units?.title,
           assignedTo: item.assigned_to,
@@ -2509,12 +970,33 @@ export const testService = {
           time: item.time,
           durationMinutes: item.duration_minutes,
           totalMarks: item.total_marks,
-          passingMarks: item.passing_marks || Math.round(item.total_marks * 0.4),
+          passingMarks: Number(item.passing_marks ?? 0),
           type: item.type,
           syllabusCoverage: item.syllabus_coverage,
           instructions: item.instructions,
           status: item.status,
           questionsCount: item.test_questions?.length || 0,
+          questions: (item.test_questions || [])
+            .sort((a: { question_order: number }, b: { question_order: number }) => a.question_order - b.question_order)
+            .map((question: any) => ({
+              id: question.id,
+              testId: question.test_id,
+              questionText: question.question_text,
+              questionType: question.question_type,
+              subjectId: question.subject_id || undefined,
+              unitId: question.unit_id || undefined,
+              marks: Number(question.marks),
+              questionOrder: question.question_order,
+              attachmentUrl: question.attachment_url || undefined,
+              explanation: question.explanation || undefined,
+              options: (question.test_options || []).map((option: any) => ({
+                id: option.id,
+                questionId: option.question_id,
+                optionText: option.option_text,
+                isCorrect: studentId ? undefined : option.is_correct,
+                sortOrder: option.sort_order,
+              })),
+            })),
           studentScore: myAtt?.total_score,
           myAttempt: myAtt
             ? {
@@ -2531,9 +1013,9 @@ export const testService = {
             : undefined,
         };
       }).map(ensureQuestionsForTest);
-    } catch {
-      const custom = getCustomTests();
-      return custom.map(ensureQuestionsForTest);
+    } catch (error) {
+      console.error('Unable to load tests from Supabase:', error);
+      return [];
     }
   },
 
@@ -2541,13 +1023,10 @@ export const testService = {
    * Fetch single test with full questions and options
    */
   async fetchTestById(testId: string, studentId?: string): Promise<TestItem | null> {
-    if (!isSupabaseConfigured()) {
-      const custom = getCustomTests();
-      const match = custom.find((t) => t.id === testId) || custom[0];
-      return match ? ensureQuestionsForTest(match) : null;
-    }
+    if (!isSupabaseConfigured()) return null;
 
     try {
+      const optionFields = studentId ? 'id, question_id, option_text, sort_order' : 'id, question_id, option_text, is_correct, sort_order';
       const { data, error } = await supabase
         .from('tests')
         .select(`
@@ -2563,7 +1042,7 @@ export const testService = {
             question_order,
             attachment_url,
             explanation,
-            test_options(id, question_id, option_text, is_correct, sort_order)
+            test_options(${optionFields})
           ),
           test_attempts(
             id,
@@ -2582,11 +1061,7 @@ export const testService = {
         .eq('id', testId)
         .single();
 
-      if (error || !data) {
-        const custom = getCustomTests();
-        const fallback = custom.find((t) => t.id === testId) || custom[0];
-        return fallback ? ensureQuestionsForTest(fallback) : null;
-      }
+      if (error || !data) return null;
 
       const myAtt = studentId
         ? data.test_attempts?.find((a: { student_id: string }) => a.student_id === studentId)
@@ -2617,7 +1092,7 @@ export const testService = {
             id: o.id,
             questionId: o.question_id,
             optionText: o.option_text,
-            isCorrect: o.is_correct,
+            isCorrect: studentId ? undefined : o.is_correct,
             sortOrder: o.sort_order,
           })),
         }));
@@ -2680,10 +1155,9 @@ export const testService = {
           : undefined,
       };
       return ensureQuestionsForTest(constructed);
-    } catch {
-      const custom = getCustomTests();
-      const match = custom.find((t) => t.id === testId) || custom[0];
-      return match ? ensureQuestionsForTest(match) : null;
+    } catch (error) {
+      console.error('Unable to load test details from Supabase:', error);
+      return null;
     }
   },
 
@@ -2726,27 +1200,7 @@ export const testService = {
     instructions?: string;
     createdBy?: string;
   }): Promise<{ test: TestItem | null; error: Error | null }> {
-    if (!isSupabaseConfigured()) {
-      const mockTest: TestItem = {
-        id: `tst_${Date.now()}`,
-        title: test.title,
-        subjectId: test.subjectId,
-        subjectName: test.subjectName,
-        subjectCode: test.subjectCode,
-        unitId: test.unitId,
-        assignedTo: test.assignedTo,
-        date: test.date,
-        time: test.time,
-        durationMinutes: test.durationMinutes,
-        totalMarks: test.totalMarks,
-        passingMarks: test.passingMarks || Math.round(test.totalMarks * 0.4),
-        type: 'Unit Assessment',
-        syllabusCoverage: test.syllabusCoverage,
-        instructions: test.instructions,
-        status: 'scheduled',
-      };
-      return { test: mockTest, error: null };
-    }
+    if (!isSupabaseConfigured()) return { test: null, error: new Error('Supabase is not configured. Test was not saved.') };
 
     try {
       const { data, error } = await supabase
@@ -2852,17 +1306,8 @@ export const testService = {
     testId: string,
     studentId: string
   ): Promise<{ attempt: TestAttempt | null; error: Error | null }> {
-    if (!isSupabaseConfigured()) {
-      const mockAttempt: TestAttempt = {
-        id: `att_${Date.now()}`,
-        testId,
-        studentId,
-        startedAt: new Date().toISOString(),
-        status: 'in_progress',
-        answers: [],
-      };
-      return { attempt: mockAttempt, error: null };
-    }
+    if (!isSupabaseConfigured()) return { attempt: null, error: new Error('Supabase is not configured. The test attempt was not started.') };
+    if (!UUID_PATTERN.test(testId) || !UUID_PATTERN.test(studentId)) return { attempt: null, error: new Error('A valid signed-in student and database test are required.') };
 
     try {
       const { data, error } = await supabase
@@ -2920,9 +1365,7 @@ export const testService = {
     attemptId: string,
     answer: TestAnswer
   ): Promise<{ success: boolean; error: Error | null }> {
-    if (!isSupabaseConfigured()) {
-      return { success: true, error: null };
-    }
+    if (!isSupabaseConfigured()) return { success: false, error: new Error('Supabase is not configured. The answer was not saved.') };
 
     try {
       const { error } = await supabase.from('test_answers').upsert(
@@ -2950,70 +1393,17 @@ export const testService = {
   async submitAttempt(
     attemptId: string,
     test: TestItem,
-    answers: TestAnswer[]
+    _answers: TestAnswer[],
+    _studentName = 'Student'
   ): Promise<{ attempt: TestAttempt | null; error: Error | null }> {
-    // Compute MCQ scores immediately
-    let autoScore = 0;
-    const questions = test.questions || [];
-
-    questions.forEach((q) => {
-      if (q.questionType === 'mcq') {
-        const studentAns = answers.find((a) => a.questionId === q.id);
-        const correctOpt = q.options?.find((o) => o.isCorrect);
-        if (studentAns && correctOpt && studentAns.selectedOptionId === correctOpt.id) {
-          autoScore += Number(q.marks) || 0;
-        }
-      }
-    });
-
-    const percentage = Math.round((autoScore / test.totalMarks) * 100);
-    const passed = autoScore >= (test.passingMarks || test.totalMarks * 0.4);
-    const grade = percentage >= 90 ? 'A*' : percentage >= 80 ? 'A' : percentage >= 70 ? 'B' : percentage >= 50 ? 'C' : 'F';
-
-    // Real-time synchronization of test submission to Google Sheets
-    integrationService.recordActivityInGoogleSheet({
-      date: new Date().toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }),
-      studentName: 'Henza Noor',
-      activityType: '30-Mark Test Evaluation',
-      subject: test.subjectName,
-      score: `${autoScore}/${test.totalMarks} (${percentage}%)`,
-      resultStatus: passed ? 'PASSED' : 'RETEST',
-      remarks: `Submitted by student. Auto-graded: ${autoScore}/${test.totalMarks} (${grade}).`,
-    });
-
-    if (!isSupabaseConfigured()) {
-      const mockResult: TestAttempt = {
-        id: attemptId,
-        testId: test.id,
-        studentId: 'usr_student_01',
-        startedAt: new Date().toISOString(),
-        submittedAt: new Date().toISOString(),
-        status: 'submitted',
-        totalScore: autoScore,
-        percentage,
-        grade,
-        passed,
-        answers,
-      };
-      saveLocalTestStatus(test.id, 'submitted', autoScore);
-      notificationService.notifyStudentSubmission('Henza Noor', test.title);
-      if (typeof window !== 'undefined') {
-        window.dispatchEvent(new Event('studyhub_tests_updated'));
-        window.dispatchEvent(new Event('studyhub_submissions_updated'));
-        window.dispatchEvent(new Event('studyhub_notification_update'));
-      }
-      return { attempt: mockResult, error: null };
-    }
-
+    if (!isSupabaseConfigured()) return { attempt: null, error: new Error('Supabase is not configured. The test was not submitted.') };
+    if (!UUID_PATTERN.test(attemptId) || !UUID_PATTERN.test(test.id)) return { attempt: null, error: new Error('This is not a saved test attempt.') };
     try {
       const { data, error } = await supabase
         .from('test_attempts')
         .update({
           submitted_at: new Date().toISOString(),
           status: 'submitted',
-          total_score: autoScore,
-          percentage,
-          passed,
         })
         .eq('id', attemptId)
         .select()
@@ -3021,8 +1411,6 @@ export const testService = {
 
       if (error) throw error;
 
-      saveLocalTestStatus(test.id, 'submitted', autoScore);
-      notificationService.notifyStudentSubmission('Henza Noor', test.title);
       if (typeof window !== 'undefined') {
         window.dispatchEvent(new Event('studyhub_tests_updated'));
         window.dispatchEvent(new Event('studyhub_submissions_updated'));
@@ -3037,7 +1425,7 @@ export const testService = {
           startedAt: data.started_at,
           submittedAt: data.submitted_at,
           status: data.status,
-          totalScore: data.total_score,
+          totalScore: data.total_score == null ? undefined : Number(data.total_score),
           percentage: data.percentage,
           grade: data.grade,
           passed: data.passed,
@@ -3078,88 +1466,18 @@ export const testService = {
         ? 'D'
         : 'F';
 
-    if (!isSupabaseConfigured()) {
-      const attempts = getLocalSubmittedAttempts();
-      const existingAttempt = attempts[params.test.id] || {
-        id: params.attemptId,
-        testId: params.test.id,
-        studentId: params.studentId,
-        startedAt: new Date().toISOString(),
-        submittedAt: new Date().toISOString(),
-        answers: [],
-      };
-
-      const updatedAttempt: TestAttempt = {
-        ...existingAttempt,
-        id: params.attemptId,
-        testId: params.test.id,
-        studentId: params.studentId,
-        status: 'graded',
-        totalScore,
-        percentage,
-        grade,
-        passed,
-        feedback: params.overallFeedback,
-      };
-
-      saveLocalSubmittedAttempt(updatedAttempt);
-      saveLocalTestStatus(params.test.id, passed ? 'passed' : 'failed_retest', totalScore);
-
-      const resultRecord: ResultRecord = {
-        id: `res_${Date.now()}`,
-        testId: params.test.id,
-        testTitle: params.test.title,
-        subjectName: params.test.subjectName,
-        subjectCode: params.test.subjectCode,
-        date: new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
-        studentId: params.studentId,
-        studentName: params.studentName || 'Henza Noor',
-        studentAvatar: params.studentAvatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?q=80&w=256&auto=format&fit=crop',
-        score: totalScore,
-        maxScore: params.test.totalMarks,
-        percentage,
-        passingMarks: params.test.passingMarks || 15,
-        passed,
-        grade,
-        rank: percentage >= 90 ? 'Top Grade' : 'Passed',
-        feedback: params.overallFeedback,
-      };
-      saveLocalCertifiedResult(resultRecord);
-
-      notificationService.addNotification({
-        title: '🎓 Certified Grade Released by Sir Ahmad',
-        message: `${params.test.subjectName}: marked ${totalScore}/${params.test.totalMarks} (${grade} - ${passed ? 'PASSED' : 'RETEST'}). Remarks: "${params.overallFeedback}"`,
-        category: 'grade',
-        actionUrl: '/completed-work',
-        actionLabel: 'View Certified Record',
-        badge: `${totalScore}/${params.test.totalMarks}`,
-        urgent: true,
-      });
-
-      if (typeof window !== 'undefined') {
-        window.dispatchEvent(new Event('studyhub_tests_updated'));
-        window.dispatchEvent(new Event('studyhub_submissions_updated'));
-        window.dispatchEvent(new Event('studyhub_notification_update'));
-      }
-
-      // Real-time synchronization of teacher certified evaluation to Google Sheets
-      integrationService.recordActivityInGoogleSheet({
-        date: new Date().toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }),
-        studentName: params.studentName || 'Henza Noor',
-        activityType: '30-Mark Test Evaluation',
-        subject: params.test.subjectName,
-        score: `${totalScore}/${params.test.totalMarks} (${percentage}%)`,
-        resultStatus: passed ? 'PASSED' : 'RETEST',
-        remarks: params.overallFeedback || `Official grade certified by Sir Ahmad • ${grade} (${passed ? 'PASSED' : 'RETEST'})`,
-      });
-
-      return { success: true, error: null };
+    if (!isSupabaseConfigured()) return { success: false, error: new Error('Supabase is not configured. Marks were not saved.') };
+    if (!UUID_PATTERN.test(params.attemptId) || !UUID_PATTERN.test(params.studentId) || !UUID_PATTERN.test(params.test.id)) {
+      return { success: false, error: new Error('This is not a saved database attempt.') };
+    }
+    if (totalScore < 0 || totalScore > params.test.totalMarks) {
+      return { success: false, error: new Error(`Marks must be between 0 and ${params.test.totalMarks}.`) };
     }
 
     try {
       // 1. Update each answer marks
       for (const item of params.gradedQuestions) {
-        await supabase
+        const { error } = await supabase
           .from('test_answers')
           .update({
             marks_awarded: item.marksAwarded,
@@ -3168,10 +1486,11 @@ export const testService = {
           })
           .eq('attempt_id', params.attemptId)
           .eq('question_id', item.questionId);
+        if (error) throw error;
       }
 
       // 2. Update test attempt
-      await supabase
+      const { error: attemptError } = await supabase
         .from('test_attempts')
         .update({
           status: 'graded',
@@ -3182,9 +1501,10 @@ export const testService = {
           feedback: params.overallFeedback,
         })
         .eq('id', params.attemptId);
+      if (attemptError) throw attemptError;
 
       // 3. Upsert official result record
-      await supabase.from('results').upsert(
+      const { error: resultError } = await supabase.from('results').upsert(
         {
           test_id: params.test.id,
           student_id: params.studentId,
@@ -3198,32 +1518,13 @@ export const testService = {
         },
         { onConflict: 'test_id,student_id' }
       );
-
-      saveLocalTestStatus(params.test.id, passed ? 'passed' : 'failed_retest', totalScore);
-
-      notificationService.notifyCertifiedGrade(
-        params.test.title,
-        totalScore,
-        params.test.totalMarks,
-        grade,
-        params.overallFeedback || `Official grade certified by Sir Ahmad • ${grade} (${passed ? 'PASSED' : 'RETEST'})`
-      );
+      if (resultError) throw resultError;
 
       if (typeof window !== 'undefined') {
         window.dispatchEvent(new Event('studyhub_tests_updated'));
         window.dispatchEvent(new Event('studyhub_submissions_updated'));
         window.dispatchEvent(new Event('studyhub_notification_update'));
       }
-
-      integrationService.recordActivityInGoogleSheet({
-        date: new Date().toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }),
-        studentName: params.studentName || 'Henza Noor',
-        activityType: '30-Mark Test Evaluation',
-        subject: params.test.subjectName,
-        score: `${totalScore}/${params.test.totalMarks} (${percentage}%)`,
-        resultStatus: passed ? 'PASSED' : 'RETEST',
-        remarks: params.overallFeedback || `Official grade certified by Sir Ahmad • ${grade} (${passed ? 'PASSED' : 'RETEST'})`,
-      });
 
       return { success: true, error: null };
     } catch (err: unknown) {
@@ -3235,9 +1536,7 @@ export const testService = {
    * Fetch official certified results
    */
   async fetchResults(studentId?: string): Promise<ResultRecord[]> {
-    if (!isSupabaseConfigured()) {
-      return getLocalCertifiedResults();
-    }
+    if (!isSupabaseConfigured()) return [];
 
     try {
       let query = supabase
@@ -3255,49 +1554,49 @@ export const testService = {
 
       const { data, error } = await query;
 
-      if (error || !data || data.length === 0) {
-        const local = getLocalCertifiedResults();
-        return local.length > 0 ? local : SAMPLE_RESULTS;
-      }
+      if (error) throw error;
+      if (!data) return [];
 
       return data.map((item) => {
-        const score = Number(item.score);
-        const maxScore = Number(item.max_score) || 100;
-        const pct = item.percentage ? Number(item.percentage) : Math.round((score / maxScore) * 100);
-        const passMarks = item.passing_marks ? Number(item.passing_marks) : 40;
-        const isPassed = item.passed !== undefined ? item.passed : score >= passMarks;
+        const score = Number(item.score ?? 0);
+        const maxScore = Number(item.max_score ?? 0);
+        const pct = item.percentage != null
+          ? Number(item.percentage)
+          : maxScore > 0 ? Math.round((score / maxScore) * 100) : 0;
+        const passMarks = Number(item.passing_marks ?? 0);
+        const isPassed = typeof item.passed === 'boolean' ? item.passed : score >= passMarks;
 
         return {
           id: item.id,
           testId: item.test_id,
-          testTitle: item.tests?.title || 'Academic Assessment',
-          subjectName: item.tests?.subjects?.name || '1st Year Intermediate',
-          subjectCode: item.tests?.subjects?.code || 'FSC-CSC-11',
+          testTitle: item.tests?.title || '',
+          subjectName: item.tests?.subjects?.name || '',
+          subjectCode: item.tests?.subjects?.code || '',
           date: item.tests?.date
             ? new Date(item.tests.date).toLocaleDateString('en-US', {
                 month: 'short',
                 day: 'numeric',
                 year: 'numeric',
               })
-            : 'Nov 02, 2026',
+            : item.created_at
+              ? new Date(item.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+              : '',
           studentId: item.student_id,
-          studentName: item.profiles?.full_name || 'Enrolled Student',
-          studentAvatar:
-            item.profiles?.avatar_url ||
-            'https://images.unsplash.com/photo-1534528741775-53994a69daeb?q=80&w=256&auto=format&fit=crop',
+          studentName: item.profiles?.full_name || '',
+          studentAvatar: item.profiles?.avatar_url || '',
           score,
           maxScore,
           percentage: pct,
           passingMarks: passMarks,
           passed: isPassed,
           grade: item.grade || (pct >= 90 ? 'A*' : pct >= 80 ? 'A' : pct >= 60 ? 'B' : 'C'),
-          rank: item.rank || '1st in Cohort',
-          feedback: item.feedback || 'Certified grade verified by faculty examination board.',
+          rank: item.rank || '',
+          feedback: item.feedback || '',
         };
       });
-    } catch {
-      const local = getLocalCertifiedResults();
-      return local.length > 0 ? local : SAMPLE_RESULTS;
+    } catch (error) {
+      console.error('Unable to load certified results from Supabase:', error);
+      return [];
     }
   },
 
@@ -3326,15 +1625,6 @@ export const testService = {
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new Event('studyhub_tests_updated'));
     }
-    integrationService.recordActivityInGoogleSheet({
-      date: new Date().toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }),
-      studentName: 'Henza Noor',
-      activityType: 'General Activity',
-      subject: target.subjectName,
-      score: 'Schedule Adjusted',
-      resultStatus: 'COMPLETED',
-      remarks: `Shifted from ${oldDate} to ${newDate} via AI Chatbot Command.`,
-    });
     return { success: true, test: target, message: `Assessment "${target.subjectName}" successfully shifted from ${oldDate} to ${newDate}.` };
   },
 

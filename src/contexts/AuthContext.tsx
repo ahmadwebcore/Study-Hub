@@ -3,7 +3,6 @@ import { User, Session } from '@supabase/supabase-js';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { authService } from '../services/authService';
 import { UserProfile, UserRole } from '../types';
-import { SAMPLE_TEACHER, SAMPLE_STUDENT } from '../data/sampleData';
 
 interface AuthContextType {
   user: User | null;
@@ -14,7 +13,7 @@ interface AuthContextType {
   isConfigured: boolean;
   isDemoMode: boolean;
   signIn: (email: string, password: string, roleMode?: UserRole) => Promise<{ error: Error | null }>;
-  completeTwoFactorAuth: (email: string, targetRole?: UserRole) => void;
+  completeTwoFactorAuth: (email: string, targetRole?: UserRole) => Promise<boolean>;
   signUpTeacher: (email: string, password: string, fullName: string) => Promise<{ error: Error | null }>;
   signUpStudentWithInvite: (email: string, password: string, token: string, fullName: string) => Promise<{ error: Error | null }>;
   signOut: () => Promise<void>;
@@ -31,8 +30,8 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
-function sanitizeProfile(p: UserProfile | null, fallbackRole: UserRole): UserProfile {
-  if (!p) return fallbackRole === 'teacher' ? { ...SAMPLE_TEACHER } : { ...SAMPLE_STUDENT };
+function sanitizeProfile(p: UserProfile | null, fallbackRole: UserRole): UserProfile | null {
+  if (!p) return null;
   const clean = { ...p };
   try {
     const emailKey = clean.email ? `studyhub_avatar_${clean.email.toLowerCase()}` : '';
@@ -49,81 +48,18 @@ function sanitizeProfile(p: UserProfile | null, fallbackRole: UserRole): UserPro
     }
   } catch {}
 
-  if (clean.email && clean.email.toLowerCase().includes('bilal')) {
-    clean.name = 'Enrolled Scholar';
-  }
-  if (clean.name && clean.name.toLowerCase().includes('bilal')) {
-    clean.name = 'Enrolled Scholar';
-  }
-  if (clean.email && clean.email.toLowerCase().includes('clara')) {
-    clean.email = 'ahmadwebcore@gmail.com';
-    clean.name = 'Ahmad';
-  }
-  if (clean.name && clean.name.toLowerCase().includes('clara')) {
-    clean.name = 'Ahmad';
-    clean.email = 'ahmadwebcore@gmail.com';
-  }
   return clean;
 }
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [profile, setProfile] = useState<UserProfile | null>(() => {
-    try {
-      const isExplicitLoggedOut = localStorage.getItem('studyhub_logged_out') === 'true';
-      if (isExplicitLoggedOut) return null;
-
-      const savedUserStr = localStorage.getItem('studyhub_logged_in_user');
-      const savedRole = (localStorage.getItem('studyhub_active_role') as UserRole) || 'teacher';
-      if (savedUserStr) {
-        const parsed = JSON.parse(savedUserStr);
-        return sanitizeProfile(parsed, savedRole);
-      }
-      return null;
-    } catch {
-      return null;
-    }
-  });
-
-  const [user, setUser] = useState<User | null>(() => {
-    try {
-      const isExplicitLoggedOut = localStorage.getItem('studyhub_logged_out') === 'true';
-      if (isExplicitLoggedOut) return null;
-
-      const savedUserStr = localStorage.getItem('studyhub_logged_in_user');
-      if (savedUserStr) {
-        const parsed = JSON.parse(savedUserStr);
-        if (parsed && (parsed.id || parsed.email)) {
-          return { id: parsed.id || 'usr_persisted', email: parsed.email || 'dbaddiesvlog@gmail.com' } as User;
-        }
-      }
-      return null;
-    } catch {
-      return null;
-    }
-  });
+  const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [user, setUser] = useState<User | null>(null);
 
   const [session, setSession] = useState<Session | null>(null);
 
-  const [authenticatedRole, setAuthenticatedRole] = useState<UserRole>(() => {
-    try {
-      const savedAuthRole = localStorage.getItem('studyhub_authenticated_role') as UserRole;
-      if (savedAuthRole === 'teacher' || savedAuthRole === 'student') return savedAuthRole;
-      const savedUserStr = localStorage.getItem('studyhub_logged_in_user');
-      if (savedUserStr) {
-        const parsed = JSON.parse(savedUserStr);
-        if (
-          parsed.email?.toLowerCase().includes('henza') ||
-          parsed.email?.toLowerCase().includes('dbaddies') ||
-          parsed.name?.toLowerCase().includes('henza')
-        ) {
-          return 'student';
-        }
-      }
-    } catch {}
-    return 'teacher';
-  });
-
-  const canSwitchRole = authenticatedRole === 'teacher';
+  const [authenticatedRole, setAuthenticatedRole] = useState<UserRole>('teacher');
+  const configured = isSupabaseConfigured();
+  const canSwitchRole = configured && !!user && profile?.role === 'teacher';
 
   const [demoRole, setDemoRole] = useState<UserRole>(() => {
     try {
@@ -135,7 +71,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const [loading, setLoading] = useState<boolean>(false);
 
-  const configured = isSupabaseConfigured();
   const isDemoMode = !configured || user === null;
 
   const updateAvatar = (avatarUrl: string) => {
@@ -165,35 +100,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     // Purge any legacy localStorage keys containing bilal or clara
     try {
-      const studentEmail = localStorage.getItem('studyhub_student_configured_gmail');
-      if (studentEmail && (studentEmail.includes('bilal') || studentEmail.includes('studyhub.edu'))) {
-        localStorage.removeItem('studyhub_student_configured_gmail');
-      }
-      const teacherEmail = localStorage.getItem('studyhub_teacher_configured_gmail');
-      if (teacherEmail && teacherEmail.includes('clara')) {
-        localStorage.setItem('studyhub_teacher_configured_gmail', 'ahmadwebcore@gmail.com');
-      }
+      localStorage.removeItem('studyhub_logged_in_user');
+      localStorage.removeItem('studyhub_registered_students');
+      localStorage.removeItem('studyhub_teacher_custom_password');
+      localStorage.removeItem('studyhub_student_custom_password');
     } catch {}
 
     async function initAuth() {
-      // Check stored session first
-      try {
-        const isExplicitLoggedOut = localStorage.getItem('studyhub_logged_out') === 'true';
-        if (!isExplicitLoggedOut) {
-          const savedUserStr = localStorage.getItem('studyhub_logged_in_user');
-          const savedRole = (localStorage.getItem('studyhub_active_role') as UserRole) || demoRole;
-          if (savedUserStr) {
-            const parsed = JSON.parse(savedUserStr);
-            const sanitized = sanitizeProfile(parsed, savedRole);
-            if (mounted) {
-              setProfile(sanitized);
-              setUser({ id: sanitized.id, email: sanitized.email } as User);
-              setDemoRole(savedRole);
-            }
-          }
-        }
-      } catch {}
-
       if (!configured) {
         if (mounted) setLoading(false);
         return;
@@ -201,18 +114,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       try {
         const { data: { session: initialSession } } = await supabase.auth.getSession();
-        if (initialSession?.user && mounted) {
+        const secondFactorVerified = sessionStorage.getItem('studyhub_2fa_verified') === 'true';
+        if (initialSession?.user && mounted && secondFactorVerified) {
           setSession(initialSession);
           setUser(initialSession.user);
           const userProfile = await authService.fetchUserProfile(initialSession.user.id);
           if (mounted) {
             const sanitized = sanitizeProfile(userProfile, demoRole);
             setProfile(sanitized);
-            try {
-              localStorage.removeItem('studyhub_logged_out');
-              localStorage.setItem('studyhub_logged_in_user', JSON.stringify(sanitized));
-            } catch {}
+            if (sanitized) setAuthenticatedRole(sanitized.role);
+            if (!sanitized) await supabase.auth.signOut();
           }
+        } else if (initialSession?.user && !secondFactorVerified) {
+          await supabase.auth.signOut();
         }
       } catch {
         // Handled via stored profile
@@ -229,40 +143,33 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           if (!mounted) return;
 
           if (currentSession?.user) {
+            if (sessionStorage.getItem('studyhub_2fa_verified') !== 'true') {
+              setSession(null);
+              setUser(null);
+              setProfile(null);
+              setLoading(false);
+              return;
+            }
             setSession(currentSession);
             setUser(currentSession.user);
             const userProfile = await authService.fetchUserProfile(currentSession.user.id);
             if (mounted) {
               const sanitized = sanitizeProfile(userProfile, demoRole);
               setProfile(sanitized);
-              try {
-                localStorage.removeItem('studyhub_logged_out');
-                localStorage.setItem('studyhub_logged_in_user', JSON.stringify(sanitized));
-              } catch {}
+              if (sanitized) setAuthenticatedRole(sanitized.role);
+              if (!sanitized) await supabase.auth.signOut();
             }
           } else if (event === 'SIGNED_OUT') {
-            const isExplicitLoggedOut = localStorage.getItem('studyhub_logged_out') === 'true';
-            if (isExplicitLoggedOut) {
+            sessionStorage.removeItem('studyhub_2fa_verified');
+            setSession(null);
+            setUser(null);
+            setProfile(null);
+          } else {
+            if (sessionStorage.getItem('studyhub_2fa_verified') !== 'true') {
               setSession(null);
               setUser(null);
               setProfile(null);
             }
-          } else {
-            // Keep local persistent session alive indefinitely (never kick user out automatically)
-            try {
-              const isExplicitLoggedOut = localStorage.getItem('studyhub_logged_out') === 'true';
-              if (!isExplicitLoggedOut) {
-                const savedUserStr = localStorage.getItem('studyhub_logged_in_user');
-                const savedRole = (localStorage.getItem('studyhub_active_role') as UserRole) || demoRole;
-                if (savedUserStr) {
-                  const parsed = JSON.parse(savedUserStr);
-                  const sanitized = sanitizeProfile(parsed, savedRole);
-                  setUser({ id: sanitized.id, email: sanitized.email } as User);
-                  setProfile(sanitized);
-                  setDemoRole(savedRole);
-                }
-              }
-            } catch {}
           }
           setLoading(false);
         }
@@ -286,47 +193,46 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (error) {
       return { error: new Error(error.message) };
     }
-    if (authedUser) {
-      setUser(authedUser as User);
-      const sanitized = sanitizeProfile(authedProfile, roleMode);
-      setProfile(sanitized);
-      setAuthenticatedRole(roleMode);
-      try {
-        localStorage.removeItem('studyhub_logged_out');
-        localStorage.setItem('studyhub_authenticated_role', roleMode);
-        localStorage.setItem('studyhub_active_role', roleMode);
-        localStorage.setItem('studyhub_logged_in_user', JSON.stringify(sanitized));
-      } catch {}
+    if (authedUser && authedProfile) {
+      return { error: new Error('Password verified. Complete the second-factor challenge before opening the dashboard.') };
     }
     return { error: null };
   };
 
-  const completeTwoFactorAuth = (email: string, targetRole: UserRole = 'teacher') => {
-    setRole(targetRole);
-    setAuthenticatedRole(targetRole);
-    const base = targetRole === 'teacher' ? SAMPLE_TEACHER : SAMPLE_STUDENT;
-    const authedProfile = sanitizeProfile({ ...base, email }, targetRole);
-    setUser({ id: authedProfile.id, email } as User);
-    setProfile(authedProfile);
-    try {
-      localStorage.removeItem('studyhub_logged_out');
-      localStorage.setItem('studyhub_authenticated_role', targetRole);
-      localStorage.setItem('studyhub_active_role', targetRole);
-      localStorage.setItem('studyhub_logged_in_user', JSON.stringify(authedProfile));
-    } catch {}
+  const completeTwoFactorAuth = async (email: string, targetRole: UserRole = 'teacher'): Promise<boolean> => {
+    const { data: { session: activeSession } } = await supabase.auth.getSession();
+    if (!activeSession?.user || activeSession.user.email?.toLowerCase() !== email.toLowerCase()) return false;
+    const { data: assurance } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+    if (assurance?.currentLevel !== 'aal2') return false;
+    const actualProfile = await authService.fetchUserProfile(activeSession.user.id);
+    if (!actualProfile || actualProfile.role !== targetRole) {
+      await supabase.auth.signOut();
+      return false;
+    }
+    const authedProfile = sanitizeProfile(actualProfile, targetRole);
+    if (!authedProfile) return false;
+    sessionStorage.setItem('studyhub_2fa_verified', 'true');
     sessionStorage.removeItem('studyhub_pending_2fa');
+    setSession(activeSession);
+    setUser(activeSession.user);
+    setProfile(authedProfile);
+    setAuthenticatedRole(targetRole);
+    setDemoRole(targetRole);
+    localStorage.setItem('studyhub_authenticated_role', targetRole);
+    localStorage.setItem('studyhub_active_role', targetRole);
+    return true;
   };
 
   const signUpTeacher = async (email: string, password: string, fullName: string) => {
     setLoading(true);
-    const { user: authedUser, profile: authedProfile, error } = await authService.signUpTeacher(email, password, fullName);
+    const { user: authedUser, error } = await authService.signUpTeacher(email, password, fullName);
     setLoading(false);
     if (error) {
       return { error: new Error(error.message) };
     }
     if (authedUser) {
-      setUser(authedUser as User);
-      setProfile(authedProfile);
+      setUser(null);
+      setProfile(null);
       try {
         localStorage.removeItem('studyhub_logged_out');
       } catch {}
@@ -397,12 +303,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       localStorage.setItem('studyhub_active_role', newRole);
     } catch {}
     setDemoRole(newRole);
-    const base = newRole === 'teacher' ? SAMPLE_TEACHER : SAMPLE_STUDENT;
-    const sanitized = sanitizeProfile(base, newRole);
-    setProfile(sanitized);
-    try {
-      localStorage.setItem('studyhub_logged_in_user', JSON.stringify(sanitized));
-    } catch {}
+    if (!configured) setProfile(null);
   };
 
   const switchToTeacher = () => {

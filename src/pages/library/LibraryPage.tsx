@@ -29,8 +29,6 @@ import { subjectService } from '../../services/subjectService';
 import { taskService } from '../../services/taskService';
 import { testService } from '../../services/testService';
 import { targetPlannerService } from '../../services/targetPlannerService';
-import { emailService } from '../../services/emailService';
-import { SAMPLE_BOOKS, SAMPLE_SUBJECTS } from '../../data/sampleData';
 
 const uploadBookSchema = z.object({
   title: z.string().min(3, 'Title must be at least 3 characters'),
@@ -51,8 +49,8 @@ type UploadBookFormData = z.infer<typeof uploadBookSchema>;
 
 export const LibraryPage: React.FC = () => {
   const { role, user } = useRole();
-  const [books, setBooks] = useState<BookItem[]>(SAMPLE_BOOKS);
-  const [subjects, setSubjects] = useState<Subject[]>(SAMPLE_SUBJECTS);
+  const [books, setBooks] = useState<BookItem[]>([]);
+  const [subjects, setSubjects] = useState<Subject[]>([]);
   const [selectedSubject, setSelectedSubject] = useState<string>('all');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [searchTerm, setSearchTerm] = useState('');
@@ -134,8 +132,8 @@ export const LibraryPage: React.FC = () => {
       subjectService.fetchSubjects(),
     ]).then(([booksData, subjectsData]) => {
       if (mounted) {
-        if (booksData && booksData.length > 0) setBooks(booksData);
-        if (subjectsData && subjectsData.length > 0) setSubjects(subjectsData);
+        setBooks(booksData || []);
+        setSubjects(subjectsData || []);
       }
     });
     return () => {
@@ -260,23 +258,10 @@ export const LibraryPage: React.FC = () => {
     window.dispatchEvent(new Event('studyhub_tasks_updated'));
     window.dispatchEvent(new Event('storage'));
 
-    // Automated email roadmap dispatch to student Gmail
-    const studentGmail = emailService.getStudentConfiguredEmail();
-    const teacherGmail = emailService.getTeacherConfiguredEmail();
-    emailService.sendManualDirectEmail({
-      senderEmail: teacherGmail,
-      senderName: user?.name || 'Ahmad',
-      recipientEmail: studentGmail,
-      recipientName: 'Student Scholar',
-      subject: `📖 New Weekly Study Roadmap: ${data.title}`,
-      message: `Daily textbook study targets have been generated for "${data.title}" across Monday through Saturday.\n\n• Subject: ${selectedSubj?.name || 'Academic Subject'}\n• Weekly Structure: Monday–Saturday active study, Sunday strictly OFF\n• Pakistan Holiday Policy: Gazetted public holidays are observed with zero homework.\n\nLog in to your StudyHub student portal to track progress and submit notes.`,
-      category: 'system',
-    });
-
     setIsUploadModalOpen(false);
     reset();
     setSelectedFile(null);
-    setSuccessToast(`"${data.title}" broken into daily reading tasks & 30-mark test series (Sundays OFF)! Gmail dispatched.`);
+    setSuccessToast(`"${data.title}" was added and its study tasks were generated.`);
     setTimeout(() => setSuccessToast(null), 5000);
   };
 
@@ -310,18 +295,6 @@ export const LibraryPage: React.FC = () => {
     window.dispatchEvent(new Event('studyhub_tests_updated'));
     window.dispatchEvent(new Event('studyhub_tasks_updated'));
     window.dispatchEvent(new Event('storage'));
-
-    const studentGmail = emailService.getStudentConfiguredEmail();
-    const teacherGmail = emailService.getTeacherConfiguredEmail();
-    emailService.sendManualDirectEmail({
-      senderEmail: teacherGmail,
-      senderName: 'Ahmad',
-      recipientEmail: studentGmail,
-      recipientName: 'Student Scholar',
-      subject: `📖 Study Target Assigned: ${b.title}`,
-      message: `Daily reading targets are scheduled for ${b.title}.\n\n• Subject: ${b.subjectName}\n• Daily Pace: Active targets on weekdays, Sunday strictly OFF.\n\nPlease check your Weekly Tasks desk.`,
-      category: 'system',
-    });
 
     setSuccessToast(`Daily study tasks & 30-mark test series generated for "${b.title}" (Sunday OFF)!`);
     setTimeout(() => setSuccessToast(null), 4500);

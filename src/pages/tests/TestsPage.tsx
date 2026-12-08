@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 
 import { createPortal } from 'react-dom';
+import { useNavigate } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -19,8 +20,6 @@ import {
   FileText,
   X,
   FileCheck2,
-  ShieldCheck,
-  Check,
 } from 'lucide-react';
 import { Button } from '../../components/ui/Button';
 import { Badge } from '../../components/ui/Badge';
@@ -36,18 +35,11 @@ import {
   Student,
 } from '../../types';
 import { useRole } from '../../hooks/useRole';
-import { testService, ensureQuestionsForTest, generateStandardFAITQuestions } from '../../services/testService';
+import { testService, ensureQuestionsForTest } from '../../services/testService';
 import { subjectService } from '../../services/subjectService';
-import { notificationService } from '../../services/notificationService';
 import { syllabusService } from '../../services/syllabusService';
 import { studentService } from '../../services/studentService';
 import { submissionService } from '../../services/submissionService';
-import { emailService } from '../../services/emailService';
-import {
-  SAMPLE_TESTS,
-  SAMPLE_SUBJECTS,
-  SAMPLE_STUDENTS_LIST,
-} from '../../data/sampleData';
 
 const scheduleTestSchema = z.object({
   title: z.string().min(3, 'Test title must be at least 3 characters'),
@@ -66,10 +58,11 @@ const scheduleTestSchema = z.object({
 type ScheduleTestFormData = z.infer<typeof scheduleTestSchema>;
 
 export const TestsPage: React.FC = () => {
+  const navigate = useNavigate();
   const { role, user } = useRole();
-  const [tests, setTests] = useState<TestItem[]>(() => SAMPLE_TESTS.map(ensureQuestionsForTest));
-  const [subjects, setSubjects] = useState<Subject[]>(SAMPLE_SUBJECTS);
-  const [students, setStudents] = useState<Student[]>(SAMPLE_STUDENTS_LIST);
+  const [tests, setTests] = useState<TestItem[]>([]);
+  const [subjects, setSubjects] = useState<Subject[]>([]);
+  const [students, setStudents] = useState<Student[]>([]);
   const [units, setUnits] = useState<SyllabusUnit[]>([]);
 
 
@@ -77,11 +70,6 @@ export const TestsPage: React.FC = () => {
   const [isScheduleModalOpen, setIsScheduleModalOpen] = useState(false);
   const [isScheduling, setIsScheduling] = useState(false);
   const [inspectGradeTest, setInspectGradeTest] = useState<TestItem | null>(null);
-  const [gradingTest, setGradingTest] = useState<TestItem | null>(null);
-  const [gradingMarks, setGradingMarks] = useState<number>(28);
-  const [gradingRemarks, setGradingRemarks] = useState<string>(
-    'Excellent effort! Technical definitions and handwritten block diagram are properly constructed strictly as per BISE DG Khan examination marking rubrics.'
-  );
   const [activeExamTest, setActiveExamTest] = useState<TestItem | null>(null);
   const [addQuestionModalTest, setAddQuestionModalTest] = useState<TestItem | null>(null);
   const [successToast, setSuccessToast] = useState<string | null>(null);
@@ -115,9 +103,9 @@ export const TestsPage: React.FC = () => {
       subjectService.fetchSubjects(),
       studentService.fetchStudents(),
     ]).then(([testsData, subjectsData, studentsData]) => {
-      if (testsData && testsData.length > 0) setTests(testsData);
-      if (subjectsData && subjectsData.length > 0) setSubjects(subjectsData);
-      if (studentsData && studentsData.length > 0) setStudents(studentsData);
+      setTests(testsData || []);
+      setSubjects(subjectsData);
+      setStudents(studentsData || []);
     });
   };
 
@@ -149,7 +137,7 @@ export const TestsPage: React.FC = () => {
     defaultValues: {
       title: '',
       subjectId: subjects[0]?.id || '',
-      date: '2026-11-28',
+      date: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
       time: '10:00 AM – 11:30 AM',
       durationMinutes: 45,
       totalMarks: 30,
@@ -200,12 +188,17 @@ export const TestsPage: React.FC = () => {
   const onScheduleSubmit = async (data: ScheduleTestFormData) => {
     setIsScheduling(true);
     const selectedSubj = subjects.find((s) => s.id === data.subjectId);
+    if (!selectedSubj) {
+      setSuccessToast('Select a subject loaded from the database.');
+      setIsScheduling(false);
+      return;
+    }
 
-    const { test } = await testService.scheduleTest({
+    const { test, error } = await testService.scheduleTest({
       title: data.title,
       subjectId: data.subjectId,
-      subjectName: selectedSubj?.name || 'Advanced Subject',
-      subjectCode: selectedSubj?.code || 'FAIT-CSC-11',
+      subjectName: selectedSubj.name,
+      subjectCode: selectedSubj.code,
       unitId: data.unitId,
       assignedTo: data.assignedTo && data.assignedTo !== 'all' ? data.assignedTo : undefined,
       date: data.date,
@@ -218,34 +211,18 @@ export const TestsPage: React.FC = () => {
       createdBy: user?.id,
     });
 
-    if (test) {
-      setTests((prev) => [test, ...prev]);
+    if (error || !test) {
+      setSuccessToast(error?.message || 'The test could not be saved.');
+      setIsScheduling(false);
+      return;
     }
 
-    // Automated Dispatch to Student's Gmail
-    const assignedStudent = students.find((s) => s.id === data.assignedTo);
-    const targetEmail = assignedStudent?.email || emailService.getStudentConfiguredEmail();
-    const targetName = assignedStudent?.name || 'Henza Noor';
-
-    emailService.sendNewTestAlert({
-      studentEmail: targetEmail,
-      studentName: targetName,
-      teacherName: user?.name || 'Ahmad',
-      testTitle: data.title,
-      subjectName: selectedSubj?.name || 'Advanced Mathematics',
-      date: data.date,
-      time: data.time,
-      durationMinutes: data.durationMinutes,
-      totalMarks: data.totalMarks,
-      passingMarks: data.passingMarks,
-      syllabusCoverage: data.syllabusCoverage,
-      instructions: data.instructions,
-    });
+    setTests((prev) => [test, ...prev]);
 
     setIsScheduling(false);
     setIsScheduleModalOpen(false);
     reset();
-    setSuccessToast(`Assessment "${data.title}" scheduled & alert dispatched to student Gmail!`);
+    setSuccessToast(`Assessment "${data.title}" saved. Assigned students will see it on their test dashboard.`);
     setTimeout(() => setSuccessToast(null), 5000);
   };
 
@@ -254,10 +231,22 @@ export const TestsPage: React.FC = () => {
   // Start Student Examination
   const handleStartExam = async (testItem: TestItem) => {
     const fullTest = await testService.fetchTestById(testItem.id, user.id);
-    const testToUse = ensureQuestionsForTest(fullTest || testItem);
+    if (!fullTest) {
+      setSuccessToast('This test could not be loaded from the database. Refresh and try again.');
+      return;
+    }
+    const testToUse = ensureQuestionsForTest(fullTest);
+    if (!testToUse.questions?.length) {
+      setSuccessToast('Your teacher has not added online questions for this test yet.');
+      return;
+    }
 
-    const { attempt } = await testService.startAttempt(testToUse.id, user.id);
-    setActiveAttemptId(attempt?.id || `att_${Date.now()}`);
+    const { attempt, error } = await testService.startAttempt(testToUse.id, user.id);
+    if (error || !attempt) {
+      setSuccessToast(error?.message || 'The test attempt could not be saved.');
+      return;
+    }
+    setActiveAttemptId(attempt.id);
 
     // Pre-populate answers from previous attempt if any
     const initialAnswers: TestAnswer[] = (testToUse.questions || []).map((q) => {
@@ -288,12 +277,17 @@ export const TestsPage: React.FC = () => {
     for (let i = 0; i < files.length; i++) {
       const file = files[i];
       const previewUrl = file.type.startsWith('image/') ? URL.createObjectURL(file) : undefined;
-      const { path } = await submissionService.uploadSubmissionFile(file, user.id);
+      const { path, error } = await submissionService.uploadSubmissionFile(file, user.id, `tests/${activeExamTest.id}`);
+      if (error || !path) {
+        if (previewUrl) URL.revokeObjectURL(previewUrl);
+        setSuccessToast(error?.message || `Could not upload ${file.name}.`);
+        continue;
+      }
 
       const newSheet = {
         id: `sheet_${Date.now()}_${i}`,
         name: file.name,
-        url: path || `#uploaded_${file.name}`,
+        url: path,
         previewUrl,
       };
 
@@ -336,33 +330,6 @@ export const TestsPage: React.FC = () => {
     });
   };
 
-  // Submit Exam
-  const handleCertifyGrade = async () => {
-    if (!gradingTest) return;
-    const questions = gradingTest.questions || [];
-    const gradedQuestions = questions.map((q, idx) => ({
-      questionId: q.id,
-      marksAwarded: idx === 0 ? 5 : idx === 1 ? Math.min(10, Math.round(gradingMarks * 0.35)) : Math.max(0, gradingMarks - 5 - Math.min(10, Math.round(gradingMarks * 0.35))),
-      feedback: 'Verified according to board marking standard.',
-    }));
-
-    await testService.gradeAttempt({
-      attemptId: gradingTest.myAttempt?.id || `att_${Date.now()}`,
-      test: gradingTest,
-      studentId: 'usr_s_01',
-      studentName: 'Henza Noor',
-      gradedQuestions,
-      overallFeedback: gradingRemarks,
-      teacherId: user.id || 'usr_t_01',
-    });
-
-    const title = gradingTest.title;
-    setGradingTest(null);
-    setSuccessToast(`Official grade (${gradingMarks}/${gradingTest.totalMarks}) certified and released for "${title}"!`);
-    setTimeout(() => setSuccessToast(null), 4000);
-    loadData();
-  };
-
   const handleConfirmSubmitExam = async () => {
     if (!activeExamTest) return;
 
@@ -390,7 +357,11 @@ export const TestsPage: React.FC = () => {
       }
     }
 
-    await testService.submitAttempt(activeAttemptId, activeExamTest, finalAnswers);
+    const result = await testService.submitAttempt(activeAttemptId, activeExamTest, finalAnswers, user.name || 'Student');
+    if (result.error || !result.attempt) {
+      setSuccessToast(result.error?.message || 'The test submission could not be saved.');
+      return;
+    }
 
     setTests((prev) =>
       prev.map((t) =>
@@ -412,16 +383,10 @@ export const TestsPage: React.FC = () => {
 
     const testTitle = activeExamTest.title;
 
-    // Trigger instant notification for Ahmad (Faculty Lead)
-    notificationService.notifyStudentSubmission(
-      user?.name || 'Henza Noor',
-      testTitle
-    );
-
     setActiveExamTest(null);
     setIsSubmitConfirmOpen(false);
     setSuccessToast(
-      `Retest / Assessment "${testTitle}" successfully submitted with handwritten sheets! Dispatched to Ahmad for re-evaluation.`
+      `Assessment "${testTitle}" saved and sent to your teacher for review.`
     );
     setTimeout(() => setSuccessToast(null), 5000);
   };
@@ -504,7 +469,7 @@ export const TestsPage: React.FC = () => {
       <DailyTestSeriesGrid
         tests={tests}
         onTakeTest={handleStartExam}
-        onGradeTest={(test) => setGradingTest(test)}
+      onGradeTest={() => navigate('/submissions')}
         onRefreshTests={loadData}
       />
 
@@ -585,17 +550,17 @@ export const TestsPage: React.FC = () => {
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className="text-xs font-bold text-rose-900">
                         Retest Submission &bull; Previous Score:{' '}
-                        {activeExamTest.studentScore ?? 12}/{activeExamTest.totalMarks || 30}{' '}
+                        {activeExamTest.studentScore ?? '—'}/{activeExamTest.totalMarks || 30}{' '}
                         (Passing: {activeExamTest.passingMarks || 15})
                       </span>
                       <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-200/70 text-rose-800">
-                        Evaluated by Ahmad
+                        Reviewed by your teacher
                       </span>
                     </div>
                     <p className="text-xs text-rose-700 mt-0.5 font-medium leading-relaxed">
-                      Faculty Lead Feedback: &ldquo;
+                      Teacher feedback: &ldquo;
                       {activeExamTest.myAttempt?.feedback ||
-                        'Diagram curve was incomplete and marginal utility schedule had arithmetic errors. Retest scheduled.'}
+                        'Your teacher has marked this test for a retake.'}
                       &rdquo;
                     </p>
                     <p className="text-[11px] text-rose-600 mt-1">
@@ -609,14 +574,7 @@ export const TestsPage: React.FC = () => {
 
               {/* Exam Body */}
               {(() => {
-                const effectiveQuestions =
-                  activeExamTest.questions && activeExamTest.questions.length > 0
-                    ? activeExamTest.questions
-                    : generateStandardFAITQuestions(
-                        activeExamTest.subjectCode,
-                        activeExamTest.title,
-                        activeExamTest.id
-                      );
+                const effectiveQuestions = activeExamTest.questions || [];
 
                 return (
                   <div className="flex-1 flex flex-col md:flex-row overflow-hidden">
@@ -872,10 +830,10 @@ export const TestsPage: React.FC = () => {
                                   </div>
                                 )}
 
-                                {/* Notes to Ahmad */}
+                                {/* Student note for their teacher */}
                                 <div className="mt-3">
                                   <label className="block text-xs font-semibold text-[#142D27] mb-1">
-                                    Notes to Ahmad (Faculty Lead):
+                                    Note to your teacher:
                                   </label>
                                   <textarea
                                     rows={2}
@@ -1282,129 +1240,6 @@ export const TestsPage: React.FC = () => {
             </Button>
           </div>
         </div>
-      </Modal>
-
-      {/* TEACHER GRADE MODAL */}
-      <Modal
-        isOpen={!!gradingTest}
-        onClose={() => setGradingTest(null)}
-        title="Check & Grade Student Submission"
-        description="Faculty Lead Evaluation Gate & Official Certification"
-      >
-        {gradingTest && (
-          <div className="space-y-4 text-xs">
-            {/* Student & Test Banner */}
-            <div className="p-3.5 rounded-2xl bg-zinc-50 border border-zinc-200 space-y-1">
-              <div className="flex items-center justify-between">
-                <span className="font-bold text-zinc-900 text-sm">{gradingTest.title}</span>
-                <span className="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 text-[10px] font-bold">
-                  {gradingTest.subjectCode}
-                </span>
-              </div>
-              <div className="flex items-center gap-2 text-zinc-500 text-[11px]">
-                <span className="font-semibold text-zinc-700">Student: Henza Noor (1st Year FA-IT)</span>
-                <span>&bull;</span>
-                <span>Max Marks: {gradingTest.totalMarks} (Passing: 15)</span>
-              </div>
-            </div>
-
-            {/* Student Solution Sheet & Answers Preview */}
-            <div className="p-3.5 rounded-2xl bg-[#F7F9F8] border border-[#e1ede7] text-[#142D27] space-y-2">
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-bold text-emerald-700 flex items-center gap-1.5">
-                  <FileText className="w-4 h-4 text-emerald-600" />
-                  Submitted Solution Sheet (Handwritten Paper)
-                </span>
-                <span className="text-[10px] px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 font-semibold">
-                  BISE DG Khan Pattern
-                </span>
-              </div>
-              <div className="p-3 rounded-xl bg-white border border-[#e1ede7] text-xs text-[#263B35] space-y-1">
-                <p className="text-emerald-700 font-bold">&bull; Question 1 (MCQ Section): Option B Selected (Correct)</p>
-                <p className="text-[#557067]">&bull; Question 2 (Short Conceptual): "Differentiated Bus & Star topologies with single point of failure analysis."</p>
-                <p className="text-[#557067]">&bull; Question 3 (Handwritten Upload): Scanned answer sheet with neatly drawn topology diagrams and pinouts.</p>
-              </div>
-            </div>
-
-            {/* Marks Award Input */}
-            <div className="p-4 rounded-2xl bg-white border border-zinc-200 space-y-3 shadow-2xs">
-              <div className="flex items-center justify-between">
-                <label className="font-bold text-zinc-900 text-xs">Award Marks</label>
-                <span className="font-mono font-bold text-sm text-emerald-700">
-                  {gradingMarks} / {gradingTest.totalMarks} Marks ({Math.round((gradingMarks / gradingTest.totalMarks) * 100)}%)
-                </span>
-              </div>
-
-              <div className="flex items-center gap-3">
-                <input
-                  type="range"
-                  min={0}
-                  max={gradingTest.totalMarks}
-                  value={gradingMarks}
-                  onChange={(e) => setGradingMarks(Number(e.target.value))}
-                  className="flex-1 accent-emerald-600 cursor-pointer"
-                />
-                <input
-                  type="number"
-                  min={0}
-                  max={gradingTest.totalMarks}
-                  value={gradingMarks}
-                  onChange={(e) => setGradingMarks(Math.min(gradingTest.totalMarks, Math.max(0, Number(e.target.value))))}
-                  className="w-16 h-9 px-2 text-center text-sm font-mono font-bold rounded-xl border border-zinc-300 focus:outline-none focus:border-emerald-600 text-zinc-900"
-                />
-              </div>
-
-              <div className="flex items-center justify-between text-[11px] pt-1">
-                <span className="text-zinc-500">Benchmark: 15/30 to Pass</span>
-                <span className={`font-bold ${gradingMarks >= 15 ? 'text-emerald-700' : 'text-rose-600'}`}>
-                  {gradingMarks >= 15 ? '✓ PASSED (Grade A*)' : '⚠ RETEST REQUIRED (<15)'}
-                </span>
-              </div>
-            </div>
-
-            {/* Teacher Remarks */}
-            <div>
-              <label className="block text-xs font-bold text-zinc-800 mb-1">
-                Teacher Remarks &amp; Feedback (Ahmad - Faculty Lead)
-              </label>
-              <textarea
-                rows={3}
-                value={gradingRemarks}
-                onChange={(e) => setGradingRemarks(e.target.value)}
-                className="w-full p-2.5 rounded-xl border border-zinc-200 bg-white text-xs text-zinc-900 focus:outline-none focus:border-emerald-600"
-                placeholder="Write specific feedback for Henza Noor..."
-              />
-            </div>
-
-            {/* Signature & Submit Action */}
-            <div className="pt-2 flex flex-col sm:flex-row items-center justify-between gap-3 border-t border-zinc-200">
-              <div className="flex items-center gap-1.5 text-[11px] text-zinc-600">
-                <ShieldCheck className="w-4 h-4 text-emerald-600" />
-                <span>Certified Evaluator: <strong>Ahmad</strong></span>
-              </div>
-
-              <div className="flex items-center gap-2 w-full sm:w-auto">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setGradingTest(null)}
-                  className="flex-1 sm:flex-none text-xs"
-                >
-                  Cancel
-                </Button>
-                <Button
-                  variant="primary"
-                  size="sm"
-                  icon={<Check className="w-4 h-4" />}
-                  onClick={handleCertifyGrade}
-                  className="flex-1 sm:flex-none bg-emerald-700 hover:bg-emerald-800 text-xs font-bold"
-                >
-                  Certify &amp; Release Grade
-                </Button>
-              </div>
-            </div>
-          </div>
-        )}
       </Modal>
 
       {/* INSPECT RESULTS MODAL */}

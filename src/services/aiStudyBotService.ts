@@ -12,6 +12,7 @@ import { taskService } from './taskService';
 import { integrationService } from './integrationService';
 import { TEXTBOOK_KNOWLEDGE_BASE } from '../data/textbookContent';
 import { URDU_GRAMMAR_ITEMS, ENGLISH_GRAMMAR_ITEMS } from '../data/grammarData';
+import { isSupabaseConfigured, supabase } from '../lib/supabase';
 
 export interface AIChatAction {
   id: string;
@@ -460,94 +461,27 @@ export class AIStudyBotService {
   }
 
   public loadConfig(): AIProviderConfig {
-    // Purge legacy OpenAI keys
+    // Remove API keys that older versions stored in this browser. Provider secrets
+    // now belong in Supabase Edge Function secrets and are never sent to the client.
     try {
-      localStorage.removeItem('studyhub_openai_key');
-      localStorage.removeItem('openai_api_key');
-      localStorage.removeItem('gsa_ai_config_v3');
+      [STORAGE_KEY_AI_CONFIG, 'studyhub_ai_config_v1', 'studyhub_openai_key', 'openai_api_key',
+        'gsa_ai_config_v3', 'studyhub_gemini_key', 'gemini_api_key'].forEach((key) => localStorage.removeItem(key));
     } catch {}
-
-    const envGeminiKey = ((import.meta as any).env?.VITE_GEMINI_API_KEY || '').trim();
-    const envModel = ((import.meta as any).env?.VITE_GEMINI_MODEL || 'gemini-2.5-flash').trim();
-
-    let resolvedKey = envGeminiKey;
-    let resolvedProvider: 'openai' | 'gemini' | 'anthropic' | 'offline' = 'gemini';
-    let resolvedModel = envModel === 'gemini-1.5-flash' ? 'gemini-2.5-flash' : envModel;
-
-    const candidateKeys = [
-      STORAGE_KEY_AI_CONFIG,
-      'studyhub_ai_config_v1',
-      'studyhub_gemini_key',
-      'gemini_api_key',
-    ];
-
-    for (const k of candidateKeys) {
-      try {
-        const stored = localStorage.getItem(k);
-        if (!stored) continue;
-
-        if (stored.startsWith('{')) {
-          const parsed = JSON.parse(stored);
-          if (parsed.provider === 'gemini' && parsed.apiKey && parsed.apiKey.trim().length > 10) {
-            resolvedKey = parsed.apiKey.trim();
-            resolvedProvider = 'gemini';
-            if (parsed.model && parsed.model !== 'gemini-1.5-flash') {
-              resolvedModel = parsed.model;
-            }
-            break;
-          } else if (
-            (parsed.provider === 'openai' || parsed.provider === 'anthropic') &&
-            parsed.apiKey &&
-            parsed.apiKey.trim().length > 10 &&
-            !envGeminiKey
-          ) {
-            resolvedKey = parsed.apiKey.trim();
-            resolvedProvider = parsed.provider;
-            resolvedModel = parsed.model || resolvedModel;
-            break;
-          } else if (parsed.provider === 'offline') {
-            resolvedProvider = 'offline';
-            resolvedModel = 'offline-kb';
-            break;
-          }
-        } else if ((stored.startsWith('AQ.') || stored.startsWith('AIza')) && !envGeminiKey) {
-          resolvedKey = stored.trim();
-          resolvedProvider = 'gemini';
-          break;
-        }
-      } catch {}
-    }
-
-    // Always prefer non-empty env Gemini key if localStorage had nothing valid
-    if (!resolvedKey && envGeminiKey) {
-      resolvedKey = envGeminiKey;
-      resolvedProvider = 'gemini';
-    }
-
     this.config = {
-      provider: resolvedProvider,
-      apiKey: resolvedKey,
-      model: resolvedModel,
+      provider: 'gemini',
+      apiKey: '',
+      model: 'gemini-2.5-flash',
     };
     return this.config;
   }
 
   public saveConfig(config: AIProviderConfig): void {
-    const cleanModel =
-      config.provider === 'gemini' && (!config.model || config.model === 'gemini-1.5-flash')
-        ? 'gemini-2.5-flash'
-        : config.model;
-    this.config = { ...config, model: cleanModel };
+    const cleanModel = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-2.5-pro'].includes(config.model)
+      ? config.model
+      : 'gemini-2.5-flash';
+    this.config = { provider: config.provider === 'offline' ? 'offline' : 'gemini', apiKey: '', model: cleanModel };
     try {
-      localStorage.setItem(STORAGE_KEY_AI_CONFIG, JSON.stringify(this.config));
-      localStorage.setItem('studyhub_ai_config_v1', JSON.stringify(this.config));
-      if (this.config.apiKey) {
-        if (this.config.provider === 'gemini') {
-          localStorage.setItem('gemini_api_key', this.config.apiKey.trim());
-        } else if (this.config.provider === 'openai') {
-          localStorage.setItem('openai_api_key', this.config.apiKey.trim());
-        }
-      }
+      localStorage.setItem(STORAGE_KEY_AI_CONFIG, JSON.stringify({ provider: this.config.provider, model: cleanModel }));
     } catch {}
   }
 
@@ -573,136 +507,20 @@ export class AIStudyBotService {
       };
     }
 
-    const cleanKey = (active.apiKey || '').trim();
-    if (!cleanKey || cleanKey.length < 8) {
-      return {
-        success: false,
-        message: 'API key missing hai. Barah-e-karam apni Gemini (AIza... ya AQ...) key paste karein.',
-        latencyMs: 0,
-      };
+    if (!isSupabaseConfigured()) {
+      return { success: false, message: 'Supabase is not configured for the protected AI function.', latencyMs: 0 };
     }
-
-    if (active.provider === 'gemini') {
-      const targetModel = active.model && active.model !== 'gemini-1.5-flash' ? active.model : 'gemini-2.5-flash';
-
-      // 1. Try standard Gemini Developer API (generativelanguage.googleapis.com)
-      try {
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 6000);
-        const res = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/${targetModel}:generateContent?key=${encodeURIComponent(cleanKey)}`,
-          {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              contents: [{ role: 'user', parts: [{ text: 'Reply with: OK' }] }],
-            }),
-            signal: controller.signal,
-          }
-        );
-        clearTimeout(timeoutId);
-        const latencyMs = Date.now() - start;
-
-        if (res.ok) {
-          this.lastCloudError = null;
-          return {
-            success: true,
-            message: `Google Gemini (${targetModel}) live connected!`,
-            latencyMs,
-            model: targetModel,
-          };
-        }
-
-        const errData = await res.json().catch(() => ({}));
-        const errMsg = errData?.error?.message || `HTTP ${res.status}`;
-
-        // 2. If key starts with AQ., also probe Vertex AI Express endpoint
-        if (cleanKey.startsWith('AQ.')) {
-          try {
-            const vRes = await fetch(
-              `https://aiplatform.googleapis.com/v1/publishers/google/models/${targetModel}:generateContent?key=${encodeURIComponent(cleanKey)}`,
-              {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                  contents: [{ role: 'user', parts: [{ text: 'Reply with: OK' }] }],
-                }),
-              }
-            );
-            if (vRes.ok) {
-              this.lastCloudError = null;
-              return {
-                success: true,
-                message: `Vertex AI Gemini (${targetModel}) live connected!`,
-                latencyMs: Date.now() - start,
-                model: targetModel,
-              };
-            }
-          } catch {}
-        }
-
-        if (res.status === 403 && errMsg.toLowerCase().includes('billing')) {
-          this.lastCloudError = 'Gemini API billing required (HTTP 403)';
-          return {
-            success: false,
-            message: `Google 403 Error: Is Gemini project par billing active nahi hai (aistudio.google.com/billing) ya AI Studio se free-tier "AIza..." key banayein. Smart Syllabus Engine abhi backup par accurate jawab de raha hai.`,
-            latencyMs,
-            model: targetModel,
-          };
-        }
-
-        this.lastCloudError = errMsg;
-        return {
-          success: false,
-          message: `Gemini API Error (${res.status}): ${errMsg}`,
-          latencyMs,
-        };
-      } catch (err: any) {
-        this.lastCloudError = err?.message || 'Network error';
-        return {
-          success: false,
-          message: `Gemini Connection Error: ${err?.message || 'Timeout'}`,
-          latencyMs: Date.now() - start,
-        };
-      }
+    const { data, error } = await supabase.functions.invoke('study-hub-ai', {
+      body: { action: 'test', model: active.model || 'gemini-2.5-flash' },
+    });
+    const latencyMs = Date.now() - start;
+    if (error || !data?.success) {
+      const message = error?.message || data?.message || 'Protected AI function is unavailable.';
+      this.lastCloudError = message;
+      return { success: false, message, latencyMs };
     }
-
-    if (active.provider === 'openai') {
-      try {
-        const modelToTest = active.model || 'gpt-4o-mini';
-        const response = await fetch('https://api.openai.com/v1/chat/completions', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${cleanKey}`,
-          },
-          body: JSON.stringify({
-            model: modelToTest,
-            messages: [{ role: 'user', content: 'Say OK' }],
-            max_tokens: 5,
-          }),
-        });
-        const latencyMs = Date.now() - start;
-        if (!response.ok) {
-          const errData = await response.json().catch(() => ({}));
-          throw new Error(errData?.error?.message || `HTTP ${response.status}`);
-        }
-        return {
-          success: true,
-          message: `Connected to OpenAI (${modelToTest})!`,
-          latencyMs,
-          model: modelToTest,
-        };
-      } catch (err: any) {
-        return {
-          success: false,
-          message: `OpenAI Error: ${err.message}`,
-          latencyMs: Date.now() - start,
-        };
-      }
-    }
-
-    return { success: true, message: 'Provider configured.', latencyMs: 5 };
+    this.lastCloudError = null;
+    return { success: true, message: data.message || 'Protected Gemini connection is working.', latencyMs, model: data.model };
   }
 
   public getChatHistory(roleOverride?: 'teacher' | 'student'): AIChatMessage[] {
@@ -731,7 +549,7 @@ export class AIStudyBotService {
         {
           id: 'msg_welcome_teacher',
           sender: 'assistant',
-          text: `Assalam-o-Alaikum **${displayName}**! Main aapka Study Hub AI Academic Assistant hoon.\n\nAaj ka live status: **${ctx.todayShortLine}**\nAap mujh se kisi bhi student ki karkardagi, test schedule, ya FA-IT ke 7 subjects ke board topics pooch sakte hain.`,
+          text: `Assalam-o-Alaikum **${displayName}**! Main aapka Study Hub AI Academic Assistant hoon.\n\nAaj ka portal status: **${ctx.todayShortLine}**\nAap mujh se test schedule, paper pattern, aur FA-IT ke 7 subjects ke board topics pooch sakte hain. Submitted work aur student roster ke liye chat ke shortcuts use karein.`,
           sourceLabel: 'Study Hub AI',
           timestamp: 'Just now',
         },
@@ -1202,21 +1020,14 @@ Tasks Summary: ${taskSummary}`;
     const effectiveQuery = this.expandFollowUpQuery(qTrimmed, history);
 
     // 5. Try Live Cloud AI First (Google Gemini / OpenAI / Anthropic) for Genuine Reasoning
-    if (this.config.provider !== 'offline' && this.config.apiKey && this.config.apiKey.trim().length > 10) {
+    if (this.config.provider !== 'offline') {
       try {
         const timeoutMs = 8000;
         const timeoutPromise = new Promise<never>((_, reject) =>
           setTimeout(() => reject(new Error('Cloud API timeout (8s)')), timeoutMs)
         );
 
-        let cloudPromise: Promise<AIChatMessage>;
-        if (this.config.provider === 'gemini') {
-          cloudPromise = this.callGeminiAPI(effectiveQuery, userCtx, history);
-        } else if (this.config.provider === 'openai') {
-          cloudPromise = this.callOpenAIAPI(effectiveQuery, userCtx, history);
-        } else {
-          cloudPromise = this.callAnthropicAPI(effectiveQuery);
-        }
+        const cloudPromise = this.callGeminiAPI(effectiveQuery, userCtx, history);
 
         const cloudReply = await Promise.race([cloudPromise, timeoutPromise]);
         this.lastCloudError = null;
@@ -1666,68 +1477,11 @@ Study Hub ke tamam **90 tests** aur sliced PDFs strictly smart syllabus ke mutab
     };
   }
 
-  private async callOpenAIAPI(
-    prompt: string,
-    userCtx: ReturnType<typeof this.getDynamicUserAcademicContext>,
-    history?: AIChatMessage[]
-  ): Promise<AIChatMessage> {
-    const rawModel = this.config.model || 'gpt-4o-mini';
-    const model = rawModel.includes('gpt-5') ? 'gpt-4o-mini' : rawModel;
-
-    const contextMessages: { role: 'system' | 'user' | 'assistant'; content: string }[] = [
-      {
-        role: 'system',
-        content: `You are Study Hub's mature, accurate Academic AI Copilot for 1st Year FA-IT students (BISE D.G. Khan Board, Punjab Textbook Board).
-${userCtx.fullContextString}
-
-Instructions:
-- Answer directly, clearly, and accurately without repeating the user's question.
-- Use structured bullet points, examples, and board exam tips where helpful.
-- Match the user's language (Roman Urdu, Urdu script, or English).`,
-      },
-    ];
-
-    if (history && history.length > 0) {
-      for (const m of history.slice(-8)) {
-        if (m.sender === 'user' || m.sender === 'assistant') {
-          contextMessages.push({ role: m.sender, content: m.text });
-        }
-      }
-    }
-    contextMessages.push({ role: 'user', content: prompt });
-
-    const response = await fetch('https://api.openai.com/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${this.config.apiKey.trim()}`,
-      },
-      body: JSON.stringify({ model, messages: contextMessages, temperature: 0.4 }),
-    });
-
-    if (!response.ok) {
-      const errData = await response.json().catch(() => ({}));
-      throw new Error(errData?.error?.message || `HTTP ${response.status} from OpenAI`);
-    }
-
-    const data = await response.json();
-    const content = data?.choices?.[0]?.message?.content?.trim() || 'No answer generated.';
-
-    return {
-      id: `msg_openai_${Date.now()}`,
-      sender: 'assistant',
-      text: content,
-      sourceLabel: model,
-      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-    };
-  }
-
   private async callGeminiAPI(
     prompt: string,
     userCtx: ReturnType<typeof this.getDynamicUserAcademicContext>,
     history?: AIChatMessage[]
   ): Promise<AIChatMessage> {
-    const cleanKey = this.config.apiKey.trim();
     const requestedModel =
       this.config.model && this.config.model !== 'gemini-1.5-flash'
         ? this.config.model
@@ -1759,126 +1513,27 @@ Strict Directives:
     }
     contents.push({ role: 'user', parts: [{ text: prompt }] });
 
-    const payload = {
-      systemInstruction: { parts: [{ text: systemInstructionText }] },
-      contents,
-      generationConfig: {
-        temperature: 0.4,
-        maxOutputTokens: 1500,
+    const { data, error } = await supabase.functions.invoke('study-hub-ai', {
+      body: {
+        action: 'chat',
+        model: requestedModel,
+        systemInstruction: systemInstructionText,
+        contents,
       },
-    };
-
-    const modelsToTry = Array.from(new Set([requestedModel, 'gemini-2.0-flash']));
-    let lastError = 'Gemini request failed';
-
-    for (const model of modelsToTry) {
-      // 1. Google AI Studio / Gemini Developer API endpoint
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 7000);
-      try {
-        const res = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(cleanKey)}`,
-          {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            signal: controller.signal,
-            body: JSON.stringify(payload),
-          }
-        );
-        clearTimeout(timeoutId);
-
-        if (res.ok) {
-          const data = await res.json();
-          const content =
-            data?.candidates?.[0]?.content?.parts
-              ?.map((p: any) => p.text || '')
-              .join('')
-              .trim() || 'No response generated.';
-          return {
-            id: `msg_gemini_${Date.now()}`,
-            sender: 'assistant',
-            text: content,
-            sourceLabel: `Gemini (${model})`,
-            timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-          };
-        }
-
-        const errData = await res.json().catch(() => ({}));
-        lastError = `HTTP ${res.status}: ${errData?.error?.message || 'Unknown error'}`;
-
-        // 2. If key starts with AQ. (GCP / Vertex Express format), try aiplatform endpoint
-        if (cleanKey.startsWith('AQ.')) {
-          const vRes = await fetch(
-            `https://aiplatform.googleapis.com/v1/publishers/google/models/${model}:generateContent?key=${encodeURIComponent(cleanKey)}`,
-            {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify(payload),
-            }
-          );
-          if (vRes.ok) {
-            const vData = await vRes.json();
-            const vContent =
-              vData?.candidates?.[0]?.content?.parts
-                ?.map((p: any) => p.text || '')
-                .join('')
-                .trim() || 'No response generated.';
-            return {
-              id: `msg_gemini_${Date.now()}`,
-              sender: 'assistant',
-              text: vContent,
-              sourceLabel: `Vertex Gemini (${model})`,
-              timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-            };
-          }
-        }
-
-        // If 403 Permission/Billing denied, don't retry other models uselessly
-        if (res.status === 403 || res.status === 401) {
-          break;
-        }
-      } catch (err: any) {
-        clearTimeout(timeoutId);
-        lastError = err?.message || 'Network timeout';
-      }
-    }
-
-    throw new Error(lastError);
-  }
-
-  private async callAnthropicAPI(prompt: string): Promise<AIChatMessage> {
-    const url = 'https://api.anthropic.com/v1/messages';
-    const response = await fetch(url, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-api-key': this.config.apiKey.trim(),
-        'anthropic-version': '2023-06-01',
-        'dangerously-allow-browser': 'true',
-      },
-      body: JSON.stringify({
-        model: 'claude-3-5-sonnet-20241022',
-        max_tokens: 1024,
-        messages: [{ role: 'user', content: prompt }],
-      }),
     });
-
-    if (!response.ok) {
-      const errData = await response.json().catch(() => ({}));
-      throw new Error(errData?.error?.message || `Anthropic HTTP ${response.status}`);
-    }
-
-    const data = await response.json();
-    const content = data?.content?.[0]?.text?.trim() || 'No answer generated.';
-
+    if (error) throw new Error(error.message || 'Protected AI function is unavailable.');
+    const text = typeof data?.text === 'string' ? data.text.trim() : '';
+    if (!data?.success || !text) throw new Error(data?.message || 'Protected AI function returned no answer.');
     return {
-      id: `msg_claude_${Date.now()}`,
+      id: `msg_gemini_${Date.now()}`,
       sender: 'assistant',
-      text: content,
-      sourceLabel: 'Claude 3.5 Sonnet',
+      text,
+      sourceLabel: `Gemini (${data.model || requestedModel})`,
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
     };
   }
+
+
 }
 
 export const aiStudyBotService = new AIStudyBotService();

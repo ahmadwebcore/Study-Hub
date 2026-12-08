@@ -1,19 +1,12 @@
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { StudySession, StudyPlan, StudySessionStatus } from '../types';
-import { SAMPLE_TODAY_SCHEDULE, SAMPLE_STUDY_PLANS } from '../data/sampleData';
 
 export const plannerService = {
   /**
    * Fetch study sessions with optional date and student filters
    */
   async fetchSessions(filters?: { date?: string; studentId?: string }): Promise<StudySession[]> {
-    if (!isSupabaseConfigured()) {
-      let filtered = [...SAMPLE_TODAY_SCHEDULE];
-      if (filters?.date) {
-        filtered = filtered.filter((s) => s.sessionDate === filters.date);
-      }
-      return filtered;
-    }
+    if (!isSupabaseConfigured()) return [];
 
     try {
       let query = supabase
@@ -36,7 +29,7 @@ export const plannerService = {
 
       const { data, error } = await query;
       if (error || !data || data.length === 0) {
-        return SAMPLE_TODAY_SCHEDULE;
+        return [];
       }
 
       return data.map((item) => ({
@@ -55,14 +48,14 @@ export const plannerService = {
         endTime: item.end_time,
         durationMinutes: item.duration_minutes || 90,
         type: item.type,
-        roomOrLink: item.location_or_link || 'Seminar Room',
-        locationOrLink: item.location_or_link || 'Seminar Room',
+        roomOrLink: item.location_or_link || '',
+        locationOrLink: item.location_or_link || '',
         notes: item.notes,
         status: item.status,
         createdBy: item.created_by,
       }));
     } catch {
-      return SAMPLE_TODAY_SCHEDULE;
+      return [];
     }
   },
 
@@ -249,12 +242,7 @@ export const plannerService = {
    * Fetch study plans (all for teacher, or student's own)
    */
   async fetchStudyPlans(studentId?: string): Promise<StudyPlan[]> {
-    if (!isSupabaseConfigured()) {
-      if (studentId) {
-        return SAMPLE_STUDY_PLANS.filter((p) => p.studentId === studentId);
-      }
-      return SAMPLE_STUDY_PLANS;
-    }
+    if (!isSupabaseConfigured()) return [];
 
     try {
       let query = supabase
@@ -271,7 +259,7 @@ export const plannerService = {
 
       const { data, error } = await query;
       if (error || !data || data.length === 0) {
-        return SAMPLE_STUDY_PLANS;
+        return [];
       }
 
       return data.map((item) => ({
@@ -294,7 +282,7 @@ export const plannerService = {
         }),
       }));
     } catch {
-      return SAMPLE_STUDY_PLANS;
+      return [];
     }
   },
 

@@ -52,7 +52,7 @@ export const PerformanceChart: React.FC<PerformanceChartProps> = ({
           <YAxis
             stroke="#8da39c"
             fontSize={12}
-            domain={[60, 100]}
+            domain={[0, 100]}
             tickLine={false}
             axisLine={false}
             tickFormatter={(v) => `${v}%`}

@@ -1,15 +1,12 @@
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { Assignment, AssignmentType } from '../types';
-import { SAMPLE_ASSIGNMENTS } from '../data/sampleData';
 
 export const assignmentService = {
   /**
    * Fetch assignments with full relation joins and student submission awareness
    */
   async fetchAssignments(studentId?: string): Promise<Assignment[]> {
-    if (!isSupabaseConfigured()) {
-      return SAMPLE_ASSIGNMENTS;
-    }
+    if (!isSupabaseConfigured()) return [];
 
     try {
       let query = supabase
@@ -29,9 +26,8 @@ export const assignmentService = {
       }
 
       const { data, error } = await query;
-      if (error || !data || data.length === 0) {
-        return SAMPLE_ASSIGNMENTS;
-      }
+      if (error) throw error;
+      if (!data) return [];
 
       const now = new Date();
 
@@ -88,7 +84,6 @@ export const assignmentService = {
           status: studentId ? computedStatus : ('pending' as const),
           priority: item.priority || 'medium',
           submissionCount: item.submissions?.length || 0,
-          totalStudents: 4,
           fileAttachmentName: item.file_attachment_name,
           fileAttachmentUrl: item.file_attachment_url,
           mySubmission: mySub
@@ -110,8 +105,9 @@ export const assignmentService = {
             : undefined,
         };
       });
-    } catch {
-      return SAMPLE_ASSIGNMENTS;
+    } catch (error) {
+      console.error('Unable to load assignments from Supabase:', error);
+      return [];
     }
   },
 
@@ -119,9 +115,7 @@ export const assignmentService = {
    * Upload an assignment attachment file to Supabase Storage
    */
   async uploadAttachment(file: File): Promise<{ path: string | null; error: Error | null }> {
-    if (!isSupabaseConfigured()) {
-      return { path: `mock-attachments/${file.name}`, error: null };
-    }
+    if (!isSupabaseConfigured()) return { path: null, error: new Error('Supabase is not configured. The attachment was not uploaded.') };
 
     try {
       const fileExt = file.name.split('.').pop();
@@ -185,33 +179,7 @@ export const assignmentService = {
     fileAttachmentUrl?: string;
   }): Promise<{ assignment: Assignment | null; error: Error | null }> {
     const finalType = assignment.assignmentType || 'Homework';
-    if (!isSupabaseConfigured()) {
-      const mockAsg: Assignment = {
-        id: `asg_${Date.now()}`,
-        title: assignment.title,
-        subjectId: assignment.subjectId,
-        subjectName: assignment.subjectName,
-        subjectCode: assignment.subjectCode,
-        unitId: assignment.unitId,
-        unitTitle: assignment.unitTitle,
-        topicId: assignment.topicId,
-        topicTitle: assignment.topicTitle,
-        assignedTo: assignment.assignedTo,
-        assignmentType: finalType,
-        dueDate: assignment.dueDate,
-        assignedDate: 'Just now',
-        totalMarks: assignment.totalMarks,
-        description: assignment.description,
-        submissionInstructions: assignment.submissionInstructions,
-        status: 'pending',
-        priority: 'medium',
-        submissionCount: 0,
-        totalStudents: 4,
-        fileAttachmentName: assignment.fileAttachmentName,
-        fileAttachmentUrl: assignment.fileAttachmentUrl,
-      };
-      return { assignment: mockAsg, error: null };
-    }
+    if (!isSupabaseConfigured()) return { assignment: null, error: new Error('Supabase is not configured. Assignment was not saved.') };
 
     try {
       const { data, error } = await supabase
@@ -264,7 +232,6 @@ export const assignmentService = {
           status: 'pending',
           priority: data.priority,
           submissionCount: 0,
-          totalStudents: 4,
           fileAttachmentName: data.file_attachment_name,
           fileAttachmentUrl: data.file_attachment_url,
         },
@@ -279,9 +246,7 @@ export const assignmentService = {
    * Delete an assignment
    */
   async deleteAssignment(id: string): Promise<{ success: boolean; error: Error | null }> {
-    if (!isSupabaseConfigured()) {
-      return { success: true, error: null };
-    }
+    if (!isSupabaseConfigured()) return { success: false, error: new Error('Supabase is not configured. Assignment was not deleted.') };
 
     try {
       const { error } = await supabase.from('assignments').delete().eq('id', id);

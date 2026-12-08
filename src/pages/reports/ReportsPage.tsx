@@ -14,13 +14,7 @@ import { Badge } from '../../components/ui/Badge';
 import { Modal } from '../../components/ui/Modal';
 import { PerformanceChart } from '../../components/charts/PerformanceChart';
 import { SubjectProgressChart } from '../../components/charts/SubjectProgressChart';
-import {
-  SAMPLE_PERFORMANCE_METRICS,
-  SAMPLE_SUBJECTS,
-  SAMPLE_STUDENTS_LIST,
-  SAMPLE_RESULTS,
-  SAMPLE_ASSIGNMENTS,
-} from '../../data/sampleData';
+
 import { Student, Subject, ResultRecord, Assignment } from '../../types';
 import { useRole } from '../../hooks/useRole';
 import { studentService } from '../../services/studentService';
@@ -31,23 +25,23 @@ import { reportService, AcademicAnalyticsSummary } from '../../services/reportSe
 
 export const ReportsPage: React.FC = () => {
   const { role, user } = useRole();
-  const [students, setStudents] = useState<Student[]>(SAMPLE_STUDENTS_LIST);
-  const [subjects, setSubjects] = useState<Subject[]>(SAMPLE_SUBJECTS);
-  const [results, setResults] = useState<ResultRecord[]>(SAMPLE_RESULTS);
-  const [assignments, setAssignments] = useState<Assignment[]>(SAMPLE_ASSIGNMENTS);
+  const [students, setStudents] = useState<Student[]>([]);
+  const [subjects, setSubjects] = useState<Subject[]>([]);
+  const [results, setResults] = useState<ResultRecord[]>([]);
+  const [assignments, setAssignments] = useState<Assignment[]>([]);
   const [analytics, setAnalytics] = useState<AcademicAnalyticsSummary>({
-    overallAverage: 88.5,
-    attendanceIndex: 96.8,
-    submissionRate: 98.2,
-    syllabusCompletion: 74.0,
-    strongSubjects: ['Computer Science (FAIT-CSC-11)', 'Urdu & Grammar (FAIT-URD-11)'],
-    weakSubjects: ['Economics (FAIT-ECO-11)'],
-    upcomingDeadlines: 3,
+    overallAverage: 0,
+    attendanceIndex: null,
+    submissionRate: null,
+    syllabusCompletion: null,
+    strongSubjects: [],
+    weakSubjects: [],
+    upcomingDeadlines: 0,
   });
 
   // Individual Student Dossier state (for teacher inspection or student view)
   const [selectedStudentId, setSelectedStudentId] = useState<string>(
-    role === 'student' ? user.id : SAMPLE_STUDENTS_LIST[0]?.id || ''
+    role === 'student' ? user.id : ''
   );
   const [studentReportModal, setStudentReportModal] = useState<Student | null>(null);
   const [downloadToast, setDownloadToast] = useState<string | null>(null);
@@ -68,7 +62,7 @@ export const ReportsPage: React.FC = () => {
         if (asgData && asgData.length > 0) setAssignments(asgData);
         if (anData) setAnalytics(anData);
       }
-    });
+    }).catch((error) => setDownloadToast(`Report could not be loaded: ${error.message}`));
 
     return () => {
       mounted = false;
@@ -77,7 +71,7 @@ export const ReportsPage: React.FC = () => {
 
   // Selected Student object
   const activeStudent =
-    students.find((s) => s.id === selectedStudentId) || students[0] || SAMPLE_STUDENTS_LIST[0];
+    students.find((s) => s.id === selectedStudentId) || students[0];
 
   // CSV Exporters
   const handleExportCohortCSV = () => {
@@ -195,7 +189,7 @@ export const ReportsPage: React.FC = () => {
           <div className="flex items-center justify-between text-xs text-[#557067]">
             <span className="font-semibold uppercase tracking-wider">Attendance Index</span>
             <Badge variant="primary" size="sm">
-              {analytics.attendanceIndex}%
+              {analytics.attendanceIndex == null ? 'Not available' : `${analytics.attendanceIndex}%`}
             </Badge>
           </div>
           <p className="text-2xl font-extrabold text-[#142D27] mt-2">Optimal</p>
@@ -206,7 +200,7 @@ export const ReportsPage: React.FC = () => {
           <div className="flex items-center justify-between text-xs text-[#557067]">
             <span className="font-semibold uppercase tracking-wider">On-Time Submissions</span>
             <Badge variant="primary" size="sm">
-              {analytics.submissionRate}%
+              {analytics.submissionRate == null ? 'Not available' : `${analytics.submissionRate}%`}
             </Badge>
           </div>
           <p className="text-2xl font-extrabold text-[#142D27] mt-2">Active</p>
@@ -217,7 +211,7 @@ export const ReportsPage: React.FC = () => {
           <div className="flex items-center justify-between text-xs text-[#557067]">
             <span className="font-semibold uppercase tracking-wider">Syllabus Progress</span>
             <Badge variant="info" size="sm">
-              {analytics.syllabusCompletion}%
+              {analytics.syllabusCompletion == null ? 'Not available' : `${analytics.syllabusCompletion}%`}
             </Badge>
           </div>
           <p className="text-2xl font-extrabold text-[#142D27] mt-2">On Track</p>
@@ -284,7 +278,7 @@ export const ReportsPage: React.FC = () => {
             </div>
           </CardHeader>
           <div className="mt-4">
-            <PerformanceChart data={SAMPLE_PERFORMANCE_METRICS} />
+            <PerformanceChart showClassAverage={false} data={results.map(result => ({ period: result.date, studentScore: result.maxScore > 0 ? result.score / result.maxScore * 100 : 0, classAverage: 0, targetScore: 0 }))} />
           </div>
         </Card>
 
@@ -333,7 +327,7 @@ export const ReportsPage: React.FC = () => {
                 variant="outline"
                 size="sm"
                 icon={<Eye className="w-3.5 h-3.5 text-[#14B866]" />}
-                onClick={() => setStudentReportModal(activeStudent)}
+                onClick={() => setStudentReportModal(activeStudent || null)}
               >
                 View Report Card
               </Button>

@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -33,11 +34,6 @@ import { submissionService } from '../../services/submissionService';
 import { subjectService } from '../../services/subjectService';
 import { syllabusService } from '../../services/syllabusService';
 import { studentService } from '../../services/studentService';
-import {
-  SAMPLE_ASSIGNMENTS,
-  SAMPLE_SUBJECTS,
-  SAMPLE_STUDENTS_LIST,
-} from '../../data/sampleData';
 
 const createAssignmentSchema = z.object({
   title: z.string().min(3, 'Title must be at least 3 characters'),
@@ -63,13 +59,14 @@ const createAssignmentSchema = z.object({
 type CreateAssignmentFormData = z.infer<typeof createAssignmentSchema>;
 
 export const AssignmentsPage: React.FC = () => {
+  const navigate = useNavigate();
   const { role, user } = useRole();
   const [filter, setFilter] = useState<'all' | 'pending' | 'submitted' | 'graded' | 'overdue'>('all');
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedSubjectFilter, setSelectedSubjectFilter] = useState('all');
-  const [assignments, setAssignments] = useState<Assignment[]>(SAMPLE_ASSIGNMENTS);
-  const [subjects, setSubjects] = useState<Subject[]>(SAMPLE_SUBJECTS);
-  const [students, setStudents] = useState<Student[]>(SAMPLE_STUDENTS_LIST);
+  const [assignments, setAssignments] = useState<Assignment[]>([]);
+  const [subjects, setSubjects] = useState<Subject[]>([]);
+  const [students, setStudents] = useState<Student[]>([]);
   const [units, setUnits] = useState<SyllabusUnit[]>([]);
 
   // Modals state
@@ -102,9 +99,9 @@ export const AssignmentsPage: React.FC = () => {
       studentService.fetchStudents(),
     ]).then(([asgData, subjData, studData]) => {
       if (mounted) {
-        if (asgData && asgData.length > 0) setAssignments(asgData);
-        if (subjData && subjData.length > 0) setSubjects(subjData);
-        if (studData && studData.length > 0) setStudents(studData);
+        setAssignments(asgData);
+        setSubjects(subjData);
+        setStudents(studData);
       }
     });
 
@@ -149,98 +146,77 @@ export const AssignmentsPage: React.FC = () => {
   const onPublishAssignment = async (data: CreateAssignmentFormData) => {
     setIsPublishing(true);
     const selectedSubj = subjects.find((s) => s.id === data.subjectId);
-    let uploadedAttachmentPath: string | undefined;
+    try {
+      if (!selectedSubj) throw new Error('Choose a subject that exists in the database.');
+      let uploadedAttachmentPath: string | undefined;
+      if (attachmentFile) {
+        const upload = await assignmentService.uploadAttachment(attachmentFile);
+        if (upload.error || !upload.path) throw upload.error || new Error('The attachment could not be uploaded.');
+        uploadedAttachmentPath = upload.path;
+      }
 
-    if (attachmentFile) {
-      const { path } = await assignmentService.uploadAttachment(attachmentFile);
-      if (path) uploadedAttachmentPath = path;
+      const result = await assignmentService.createAssignment({
+        title: data.title,
+        subjectId: data.subjectId,
+        subjectName: selectedSubj.name,
+        subjectCode: selectedSubj.code,
+        unitId: data.unitId,
+        topicId: data.topicId,
+        assignedTo: data.assignedTo && data.assignedTo !== 'all' ? data.assignedTo : undefined,
+        assignmentType: data.assignmentType,
+        description: data.description,
+        submissionInstructions: data.submissionInstructions,
+        totalMarks: data.totalMarks,
+        dueDate: data.dueDate,
+        createdBy: user.id,
+        fileAttachmentName: attachmentFile ? attachmentFile.name : undefined,
+        fileAttachmentUrl: uploadedAttachmentPath,
+      });
+      if (result.error || !result.assignment) throw result.error || new Error('Assignment was not saved.');
+      setAssignments((prev) => [result.assignment!, ...prev]);
+      setIsCreateModalOpen(false);
+      reset();
+      setAttachmentFile(null);
+      setSuccessToast(`Assignment "${data.title}" saved to the database.`);
+    } catch (error) {
+      setSuccessToast(error instanceof Error ? error.message : 'Assignment could not be saved.');
+    } finally {
+      setIsPublishing(false);
+      setTimeout(() => setSuccessToast(null), 4000);
     }
-
-    const { assignment } = await assignmentService.createAssignment({
-      title: data.title,
-      subjectId: data.subjectId,
-      subjectName: selectedSubj?.name || 'Advanced Subject',
-      subjectCode: selectedSubj?.code || 'SUBJ-101',
-      unitId: data.unitId,
-      topicId: data.topicId,
-      assignedTo: data.assignedTo && data.assignedTo !== 'all' ? data.assignedTo : undefined,
-      assignmentType: data.assignmentType,
-      description: data.description,
-      submissionInstructions: data.submissionInstructions,
-      totalMarks: data.totalMarks,
-      dueDate: data.dueDate,
-      createdBy: user.id,
-      fileAttachmentName: attachmentFile ? attachmentFile.name : undefined,
-      fileAttachmentUrl: uploadedAttachmentPath,
-    });
-
-    if (assignment) {
-      setAssignments((prev) => [assignment, ...prev]);
-    }
-
-    setIsPublishing(false);
-    setIsCreateModalOpen(false);
-    reset();
-    setAttachmentFile(null);
-    setSuccessToast(`Assignment "${data.title}" successfully created and dispatched!`);
-    setTimeout(() => setSuccessToast(null), 4000);
   };
 
   // Handle Student Submit Solution
   const handleConfirmSubmit = async () => {
     if (!submitModalAssignment) return;
     setIsSubmittingFile(true);
+    try {
+      if (!selectedSubmitFile) throw new Error('Choose a file before submitting your work.');
+      const upload = await submissionService.uploadSubmissionFile(selectedSubmitFile, user.id, `assignments/${submitModalAssignment.id}`);
+      if (upload.error || !upload.path) throw upload.error || new Error('The file could not be uploaded.');
+      const result = await submissionService.submitSolution({
+        assignmentId: submitModalAssignment.id,
+        studentId: user.id,
+        studentName: user.name || 'Student',
+        fileName: selectedSubmitFile.name,
+        fileUrl: upload.path,
+        fileSize: `${(selectedSubmitFile.size / (1024 * 1024)).toFixed(2)} MB`,
+        comment: submissionComment,
+      });
+      if (result.error || !result.submission) throw result.error || new Error('The database did not save this submission.');
 
-    let uploadedPath = '#mock-path';
-    let uploadedSize = '1.2 MB';
-
-    if (selectedSubmitFile) {
-      uploadedSize = `${(selectedSubmitFile.size / (1024 * 1024)).toFixed(2)} MB`;
-      const { path } = await submissionService.uploadSubmissionFile(
-        selectedSubmitFile,
-        user.id
-      );
-      if (path) uploadedPath = path;
+      const updated = await assignmentService.fetchAssignments(user.id);
+      setAssignments(updated);
+      setSuccessToast(`Solution for "${submitModalAssignment.title}" saved and sent to your teacher.`);
+      setSubmitModalAssignment(null);
+      setSelectedSubmitFile(null);
+      setSubmissionComment('');
+    } catch (error) {
+      setSuccessToast(error instanceof Error ? error.message : 'Submission could not be saved.');
+    } finally {
+      setIsSubmittingFile(false);
+      setTimeout(() => setSuccessToast(null), 4000);
     }
-
-    await submissionService.submitSolution({
-      assignmentId: submitModalAssignment.id,
-      studentId: user.id,
-      fileName: selectedSubmitFile
-        ? selectedSubmitFile.name
-        : `${user.name.replace(/\s+/g, '_')}_solution.pdf`,
-      fileUrl: uploadedPath,
-      fileSize: uploadedSize,
-      comment: submissionComment,
-    });
-
-    // Update assignment in state
-    setAssignments((prev) =>
-      prev.map((a) =>
-        a.id === submitModalAssignment.id
-          ? {
-              ...a,
-              status: 'submitted',
-              submissionCount: (a.submissionCount || 0) + 1,
-              mySubmission: {
-                id: `subm_${Date.now()}`,
-                submittedAt: 'Just now',
-                fileName: selectedSubmitFile ? selectedSubmitFile.name : 'solution.pdf',
-                status: 'submitted',
-                comment: submissionComment,
-              },
-            }
-          : a
-      )
-    );
-
-    const title = submitModalAssignment.title;
-    setIsSubmittingFile(false);
-    setSubmitModalAssignment(null);
-    setSelectedSubmitFile(null);
-    setSubmissionComment('');
-    setSuccessToast(`Solution for "${title}" successfully uploaded and registered!`);
-    setTimeout(() => setSuccessToast(null), 4000);
   };
 
   // Handle Teacher Grade Submission
@@ -567,17 +543,9 @@ export const AssignmentsPage: React.FC = () => {
                         variant="outline"
                         size="sm"
                         icon={<Award className="w-3.5 h-3.5 text-amber-500" />}
-                        onClick={() =>
-                          setGradeModalSubmission({
-                            assignment,
-                            studentName: assignment.assignedStudentName || 'Alex Rivera',
-                            studentId: assignment.assignedTo || 'usr_student_01',
-                            score: assignment.totalMarks * 0.9,
-                            feedback: 'Excellent work. Mathematical proofs are rigorous.',
-                          })
-                        }
+                        onClick={() => navigate(`/submissions?assignmentId=${encodeURIComponent(assignment.id)}`)}
                       >
-                        Grade
+                        Review Submissions ({assignment.submissionCount || 0})
                       </Button>
 
                       <button

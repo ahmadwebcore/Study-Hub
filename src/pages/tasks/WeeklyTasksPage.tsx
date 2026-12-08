@@ -170,7 +170,7 @@ export const WeeklyTasksPage: React.FC = () => {
     const { alertedCount } = taskService.checkAndDispatchLateAlerts();
     loadData();
     if (alertedCount > 0) {
-      setSuccessToast(`Late scan complete: ${alertedCount} automated overdue alert(s) dispatched to student Gmail!`);
+      setSuccessToast(`Late scan complete: ${alertedCount} overdue alert(s) added to the in-app notifications.`);
     } else {
       setSuccessToast(`Late scan complete: All tasks are current and on schedule.`);
     }

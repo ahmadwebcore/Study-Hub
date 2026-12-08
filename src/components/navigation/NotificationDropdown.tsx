@@ -17,17 +17,21 @@ import {
 import { NotificationItem } from '../../types';
 import { notificationService } from '../../services/notificationService';
 import { BISEDGKhanModal } from '../board/BISEDGKhanModal';
+import { useRole } from '../../hooks/useRole';
+import { supabase, isSupabaseConfigured } from '../../lib/supabase';
 
 type FilterCategory = 'all' | 'test' | 'quota' | 'board' | 'faculty';
 
 export const NotificationDropdown: React.FC = () => {
   const navigate = useNavigate();
+  const { role, user } = useRole();
   const [isOpen, setIsOpen] = useState(false);
   const [activeCategory, setActiveCategory] = useState<FilterCategory>('all');
   const [isBoardModalOpen, setIsBoardModalOpen] = useState(false);
   const [notifications, setNotifications] = useState<NotificationItem[]>(() =>
-    notificationService.getNotifications()
+    notificationService.getNotifications(role, user.id)
   );
+  const [preferences, setPreferences] = useState(() => notificationService.getPreferences(user.id));
   const [pushStatus, setPushStatus] = useState<'granted' | 'denied' | 'default' | 'unsupported'>(
     notificationService.getPushPermissionStatus()
   );
@@ -35,17 +39,43 @@ export const NotificationDropdown: React.FC = () => {
 
   const buttonRef = useRef<HTMLButtonElement>(null);
   const modalRef = useRef<HTMLDivElement>(null);
-  const unreadCount = notifications.filter((n) => !n.read).length;
+  const visibleNotifications = notifications.filter((n) => notificationService.isEnabledByPreference(n, preferences));
+  const unreadCount = visibleNotifications.filter((n) => !n.read).length;
 
   const refresh = () => {
-    setNotifications(notificationService.getNotifications());
+    void notificationService.fetchNotifications(role, user.id).then(setNotifications);
     setPushStatus(notificationService.getPushPermissionStatus());
   };
 
   useEffect(() => {
+    refresh();
+  }, [role, user.id]);
+
+  useEffect(() => {
+    const refreshPreferences = () => setPreferences(notificationService.getPreferences(user.id));
+    refreshPreferences();
+    window.addEventListener('studyhub_notification_preferences_updated', refreshPreferences);
+    window.addEventListener('storage', refreshPreferences);
+    return () => {
+      window.removeEventListener('studyhub_notification_preferences_updated', refreshPreferences);
+      window.removeEventListener('storage', refreshPreferences);
+    };
+  }, [user.id]);
+
+  useEffect(() => {
     window.addEventListener('studyhub_notification_update', refresh);
-    return () => window.removeEventListener('studyhub_notification_update', refresh);
-  }, []);
+    const timer = window.setInterval(refresh, 15000);
+    const channel = isSupabaseConfigured() && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(user.id)
+      ? supabase.channel(`notifications-${user.id}`).on('postgres_changes', {
+          event: 'INSERT', schema: 'public', table: 'notifications', filter: `recipient_id=eq.${user.id}`,
+        }, refresh).subscribe()
+      : null;
+    return () => {
+      window.removeEventListener('studyhub_notification_update', refresh);
+      window.clearInterval(timer);
+      if (channel) void supabase.removeChannel(channel);
+    };
+  }, [role, user.id]);
 
   // Close on Escape or click outside
   useEffect(() => {
@@ -88,13 +118,13 @@ export const NotificationDropdown: React.FC = () => {
 
   const markAllAsRead = (e: React.MouseEvent) => {
     e.stopPropagation();
-    notificationService.markAllAsRead();
+    notificationService.markAllAsRead(role, user.id);
     setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
   };
 
   const handleMarkItemRead = (e: React.MouseEvent, id: string) => {
     e.stopPropagation();
-    notificationService.markAsRead(id);
+    notificationService.markAsRead(id, user.id);
     setNotifications((prev) =>
       prev.map((n) => (n.id === id ? { ...n, read: true } : n))
     );
@@ -102,7 +132,7 @@ export const NotificationDropdown: React.FC = () => {
 
   const handleNotificationClick = (notif: NotificationItem) => {
     if (!notif.read) {
-      notificationService.markAsRead(notif.id);
+      notificationService.markAsRead(notif.id, user.id);
     }
     setIsOpen(false);
 
@@ -167,7 +197,7 @@ export const NotificationDropdown: React.FC = () => {
     }
   };
 
-  const filteredNotifications = notifications.filter((n) => {
+  const filteredNotifications = visibleNotifications.filter((n) => {
     if (activeCategory === 'all') return true;
     if (activeCategory === 'test') return n.category === 'test';
     if (activeCategory === 'quota') return n.category === 'assignment' || n.category === 'schedule';
@@ -177,18 +207,18 @@ export const NotificationDropdown: React.FC = () => {
   });
 
   const categories: { id: FilterCategory; label: string; count: number }[] = [
-    { id: 'all', label: 'All', count: notifications.length },
-    { id: 'test', label: '30M Tests', count: notifications.filter((n) => n.category === 'test').length },
+    { id: 'all', label: 'All', count: visibleNotifications.length },
+    { id: 'test', label: '30M Tests', count: visibleNotifications.filter((n) => n.category === 'test').length },
     {
       id: 'quota',
       label: 'Daily Quota',
-      count: notifications.filter((n) => n.category === 'assignment' || n.category === 'schedule').length,
+      count: visibleNotifications.filter((n) => n.category === 'assignment' || n.category === 'schedule').length,
     },
-    { id: 'board', label: 'DG Khan Board', count: notifications.filter((n) => n.category === 'board').length },
+    { id: 'board', label: 'DG Khan Board', count: visibleNotifications.filter((n) => n.category === 'board').length },
     {
       id: 'faculty',
       label: 'Faculty Lead',
-      count: notifications.filter((n) => n.category === 'chat' || n.category === 'grade').length,
+      count: visibleNotifications.filter((n) => n.category === 'chat' || n.category === 'grade').length,
     },
   ];
 
@@ -394,10 +424,14 @@ export const NotificationDropdown: React.FC = () => {
 
                           {/* Action Footer */}
                           <div className="mt-2.5 flex items-center justify-between pt-1.5 border-t border-zinc-100">
-                            <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 group-hover:text-emerald-800">
+                            <button
+                              type="button"
+                              onClick={(event) => { event.stopPropagation(); handleNotificationClick(notif); }}
+                              className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 group-hover:text-emerald-800"
+                            >
                               <span>{notif.actionLabel || 'View Details'}</span>
                               <ChevronRight className="w-3 h-3 group-hover:translate-x-0.5 transition-transform" />
-                            </span>
+                            </button>
 
                             {!notif.read && (
                               <button

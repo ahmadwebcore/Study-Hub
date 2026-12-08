@@ -18,25 +18,25 @@ import { Button } from '../../components/ui/Button';
 import { Badge } from '../../components/ui/Badge';
 import { Modal } from '../../components/ui/Modal';
 import { EmptyState } from '../../components/ui/EmptyState';
-import { SAMPLE_SUBMISSIONS } from '../../data/sampleData';
 import { Submission } from '../../types';
+import { TestItem } from '../../types';
 import { useRole } from '../../hooks/useRole';
 import { submissionService } from '../../services/submissionService';
-import { emailService } from '../../services/emailService';
-import { notificationService } from '../../services/notificationService';
-import { extractDayAndCleanTitle } from '../../services/testService';
+import { extractDayAndCleanTitle, testService, TeacherTestAttempt } from '../../services/testService';
 import { TestSubmissionPage } from '../tests/TestSubmissionPage';
 
 export const SubmissionsPage: React.FC = () => {
   const { role, user } = useRole();
   const [searchParams] = useSearchParams();
+  const assignmentFilter = searchParams.get('assignmentId');
+  const testFilter = searchParams.get('testId');
   const [viewMode, setViewMode] = useState<'submit_desk' | 'records'>(() => {
-    // If student or query param present, default to 'submit_desk'
-    if (searchParams.get('testId')) return 'submit_desk';
     return role === 'teacher' ? 'records' : 'submit_desk';
   });
 
-  const [submissions, setSubmissions] = useState<Submission[]>(SAMPLE_SUBMISSIONS);
+  const [submissions, setSubmissions] = useState<Submission[]>([]);
+  const [testAttempts, setTestAttempts] = useState<TeacherTestAttempt[]>([]);
+  const [onlineTests, setOnlineTests] = useState<TestItem[]>([]);
   const [filter, setFilter] = useState<'all' | 'submitted' | 'under-review' | 'graded'>('all');
   const [searchTerm, setSearchTerm] = useState('');
 
@@ -48,14 +48,22 @@ export const SubmissionsPage: React.FC = () => {
   const [feedbackInput, setFeedbackInput] = useState<string>('');
   const [successToast, setSuccessToast] = useState<string | null>(null);
   const [isGradingSaving, setIsGradingSaving] = useState(false);
+  const [selectedSubmissionIds, setSelectedSubmissionIds] = useState<string[]>([]);
+  const [isBulkGradeOpen, setIsBulkGradeOpen] = useState(false);
+  const [bulkGrades, setBulkGrades] = useState<Record<string, { score: string; feedback: string }>>({});
+  const [onlineGradingAttempt, setOnlineGradingAttempt] = useState<TeacherTestAttempt | null>(null);
+  const [onlineAnswerMarks, setOnlineAnswerMarks] = useState<Record<string, string>>({});
 
   // Load Submissions
   const loadSubmissions = () => {
     submissionService.fetchSubmissions().then((data) => {
-      if (data && data.length > 0) {
-        setSubmissions(data);
-      }
+      setSubmissions(data || []);
     });
+    testService.fetchTeacherTestAttempts(user.id).then(async (attempts) => {
+      setTestAttempts(attempts);
+      const tests = await Promise.all([...new Set(attempts.map((attempt) => attempt.testId))].map((testId) => testService.fetchTestById(testId)));
+      setOnlineTests(tests.filter((test): test is TestItem => !!test));
+    }).catch((error) => console.error('Unable to load student test attempts:', error));
   };
 
   useEffect(() => {
@@ -64,8 +72,10 @@ export const SubmissionsPage: React.FC = () => {
     const handleSync = () => loadSubmissions();
     window.addEventListener('studyhub_submissions_updated', handleSync);
     window.addEventListener('studyhub_tests_updated', handleSync);
+    const refreshTimer = window.setInterval(handleSync, 15000);
 
     return () => {
+      window.clearInterval(refreshTimer);
       window.removeEventListener('studyhub_submissions_updated', handleSync);
       window.removeEventListener('studyhub_tests_updated', handleSync);
     };
@@ -73,6 +83,8 @@ export const SubmissionsPage: React.FC = () => {
 
   // Filter Submissions
   const filtered = submissions.filter((s) => {
+    const submissionFilterId = assignmentFilter || testFilter;
+    if (submissionFilterId && s.assignmentId !== submissionFilterId) return false;
     const matchesFilter = filter === 'all' ? true : s.status === filter;
     const matchesSearch =
       s.studentName.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -92,6 +104,64 @@ export const SubmissionsPage: React.FC = () => {
     setGradingSubmission(sub);
     setGradeInput(sub.score !== undefined ? sub.score.toString() : '');
     setFeedbackInput(sub.feedback || sub.comment || '');
+  };
+
+  const openBulkGradeModal = () => {
+    setBulkGrades(Object.fromEntries(selectedSubmissionIds.map((id) => {
+      const submission = submissions.find((item) => item.id === id)!;
+      return [id, { score: submission.score?.toString() || '', feedback: submission.feedback || '' }];
+    })));
+    setIsBulkGradeOpen(true);
+  };
+
+  const handleBulkGrade = async () => {
+    setIsGradingSaving(true);
+    let completed = 0;
+    const failures: string[] = [];
+    for (const id of selectedSubmissionIds) {
+      const submission = submissions.find((item) => item.id === id);
+      const grade = bulkGrades[id];
+      if (!submission || !grade || grade.score.trim() === '') { failures.push(submission?.studentName || id); continue; }
+      const maxMarks = submission.maxScore || 30;
+      const score = Number(grade.score);
+      if (!Number.isFinite(score) || score < 0 || score > maxMarks) { failures.push(submission.studentName); continue; }
+      const result = await submissionService.gradeSubmission(id, score, grade.feedback, user.id);
+      if (!result.success) { failures.push(submission.studentName); continue; }
+      setSubmissions((previous) => previous.map((item) => item.id === id ? { ...item, status: 'graded', score, feedback: grade.feedback } : item));
+      completed += 1;
+    }
+    setIsGradingSaving(false);
+    setIsBulkGradeOpen(false);
+    setSelectedSubmissionIds([]);
+    setSuccessToast(`${completed} submission${completed === 1 ? '' : 's'} marked.${failures.length ? ` Could not grade: ${failures.join(', ')}.` : ''} Student dashboards have the saved marks and in-app alerts.`);
+    loadSubmissions();
+  };
+
+  const openOnlineGrade = (attempt: TeacherTestAttempt) => {
+    setOnlineAnswerMarks(Object.fromEntries((attempt.answers || []).map((answer) => [answer.questionId, answer.marksAwarded?.toString() || '0'])));
+    setOnlineGradingAttempt(attempt);
+  };
+
+  const handleGradeOnlineAttempt = async () => {
+    if (!onlineGradingAttempt) return;
+    const test = onlineTests.find((item) => item.id === onlineGradingAttempt.testId);
+    if (!test) { setSuccessToast('This test could not be loaded. Refresh the page and try again.'); return; }
+    setIsGradingSaving(true);
+    const result = await testService.gradeAttempt({
+      attemptId: onlineGradingAttempt.id,
+      test,
+      studentId: onlineGradingAttempt.studentId,
+      studentName: onlineGradingAttempt.studentName,
+      gradedQuestions: (onlineGradingAttempt.answers || []).map((answer) => ({ questionId: answer.questionId, marksAwarded: Number(onlineAnswerMarks[answer.questionId]) || 0 })),
+      overallFeedback: feedbackInput,
+      teacherId: user.id,
+    });
+    setIsGradingSaving(false);
+    if (!result.success) { setSuccessToast(`Could not save marks: ${result.error?.message || 'Unknown error'}`); return; }
+    setOnlineGradingAttempt(null);
+    setFeedbackInput('');
+    setSuccessToast(`Marks saved. ${onlineGradingAttempt.studentName}'s dashboard will refresh with the result.`);
+    loadSubmissions();
   };
 
   const handleDownloadFile = async (sub: Submission) => {
@@ -116,12 +186,17 @@ export const SubmissionsPage: React.FC = () => {
       ? maxMarks
       : Math.min(Math.max(0, enteredScore), maxMarks);
 
-    await submissionService.gradeSubmission(
+    const result = await submissionService.gradeSubmission(
       gradingSubmission.id,
       scoreVal,
       feedbackInput,
       user?.id
     );
+    if (!result.success) {
+      setIsGradingSaving(false);
+      setSuccessToast(`Could not save marks: ${result.error?.message || 'Unknown error'}`);
+      return;
+    }
 
     setSubmissions((prev) =>
       prev.map((s) =>
@@ -136,36 +211,13 @@ export const SubmissionsPage: React.FC = () => {
       )
     );
 
-    const studentName = gradingSubmission.studentName;
     const passingThreshold = Math.round(maxMarks * 0.5);
     const isPassed = scoreVal >= passingThreshold;
-
-    // Automated Dispatch to Student's Gmail
-    emailService.sendGradeResultEmail({
-      studentEmail: emailService.getStudentConfiguredEmail(),
-      studentName: studentName,
-      teacherName: user?.name || 'Ahmad',
-      testTitle: gradingSubmission.assignmentTitle,
-      subjectName: gradingSubmission.subjectName || 'Academic Assessment',
-      score: scoreVal,
-      maxScore: maxMarks,
-      passingMarks: passingThreshold,
-      feedback: feedbackInput,
-    });
-
-    // In-app & Mobile Push Notification Dispatch
-    notificationService.notifyCertifiedGrade(
-      gradingSubmission.assignmentTitle,
-      scoreVal,
-      maxMarks,
-      scoreVal >= 27 ? 'Grade A*' : scoreVal >= 24 ? 'Grade A' : isPassed ? 'Grade B' : 'Grade C',
-      feedbackInput || 'Evaluated by faculty director Ahmad.'
-    );
 
     setIsGradingSaving(false);
     setGradingSubmission(null);
     setSuccessToast(
-      `Grade (${scoreVal}/${maxMarks} - ${isPassed ? 'PASSED ✅' : 'NEEDS RETAKE ⚠️'}) certified & alert sent to ${studentName}'s Gmail!`
+      `Grade (${scoreVal}/${maxMarks} - ${isPassed ? 'PASSED ✅' : 'NEEDS RETAKE ⚠️'}) saved to the database. The student dashboard will show the result.`
     );
     setTimeout(() => setSuccessToast(null), 5000);
   };
@@ -235,6 +287,18 @@ export const SubmissionsPage: React.FC = () => {
         <TestSubmissionPage />
       ) : (
         <>
+          <section className="rounded-2xl border border-emerald-200 bg-white p-5 shadow-sm">
+            <div className="mb-4 flex items-center justify-between gap-3">
+              <div><h2 className="text-lg font-bold text-[#142D27]">Online Test Submissions</h2><p className="text-xs text-[#557067]">Student dashboard test attempts received for teacher review.</p></div>
+              <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-800">{testAttempts.filter((attempt) => (!testFilter || attempt.testId === testFilter) && attempt.status === 'submitted').length} awaiting review</span>
+            </div>
+            {(testFilter ? testAttempts.filter((attempt) => attempt.testId === testFilter) : testAttempts).length ? <div className="space-y-3">{(testFilter ? testAttempts.filter((attempt) => attempt.testId === testFilter) : testAttempts).map((attempt) => <article key={attempt.id} className="rounded-xl border border-[#e1ede7] bg-[#fbfdfc] p-4">
+              <div className="flex flex-wrap items-start justify-between gap-2"><div><p className="text-sm font-bold text-[#142D27]">{attempt.testTitle}</p><p className="mt-1 text-xs text-[#557067]">{attempt.studentName} · {attempt.subjectName} · submitted {attempt.submittedAt ? new Date(attempt.submittedAt).toLocaleString() : 'date unavailable'}</p></div><span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${attempt.status === 'graded' ? 'bg-sky-50 text-sky-700' : 'bg-amber-50 text-amber-800'}`}>{attempt.status === 'graded' ? 'Graded' : 'Submitted'}</span></div>
+              <p className="mt-2 text-xs text-[#557067]">{attempt.answers?.length || 0} answers · {attempt.totalScore ?? 'Pending'} marks{attempt.percentage !== undefined ? ` (${attempt.percentage}%)` : ''}</p>
+              {attempt.answers?.length ? <details className="mt-3"><summary className="cursor-pointer text-xs font-semibold text-emerald-800">View student answers</summary><div className="mt-2 space-y-2">{attempt.answers.map((answer, index) => <div key={answer.id || answer.questionId} className="rounded-lg bg-white p-2 text-xs"><span className="font-semibold">Answer {index + 1}:</span> {answer.textAnswer || (answer.selectedOptionId ? `Selected option ${answer.selectedOptionId}` : answer.fileUrl ? 'File attached' : 'No response recorded')}</div>)}</div></details> : null}
+              {attempt.status === 'submitted' && <div className="mt-3 flex justify-end"><Button variant="primary" size="sm" onClick={() => { setFeedbackInput(''); openOnlineGrade(attempt); }}>Review answers &amp; give marks</Button></div>}
+            </article>)}</div> : <p className="rounded-xl bg-[#F7F9F8] p-4 text-sm text-[#557067]">No online test submissions have been received yet.</p>}
+          </section>
           {/* Header */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-white/10">
             <div>
@@ -259,6 +323,14 @@ export const SubmissionsPage: React.FC = () => {
           </div>
 
       {/* Search and Filters Ribbon */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-white p-3">
+        <label className="flex items-center gap-2 text-xs font-semibold text-[#142D27]">
+          <input type="checkbox" checked={sortedSubmissions.length > 0 && sortedSubmissions.every((item) => selectedSubmissionIds.includes(item.id))} onChange={(event) => setSelectedSubmissionIds(event.target.checked ? sortedSubmissions.map((item) => item.id) : [])} />
+          Select visible submissions ({selectedSubmissionIds.length} selected)
+        </label>
+        <Button variant="primary" size="sm" disabled={selectedSubmissionIds.length === 0} onClick={openBulkGradeModal}>Grade selected students</Button>
+      </div>
+
       <div className="flex flex-col sm:flex-row gap-3">
         <div className="relative flex-1">
           <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[#7d9990]" />
@@ -305,6 +377,10 @@ export const SubmissionsPage: React.FC = () => {
                 className="p-4 rounded-2xl bg-white border border-zinc-200 transition-none flex flex-col justify-between shadow-xs select-none min-h-[220px]"
               >
                 <div>
+                  <label className="mb-2 flex items-center gap-2 text-[11px] font-semibold text-[#557067]">
+                    <input type="checkbox" checked={selectedSubmissionIds.includes(item.id)} onChange={(event) => setSelectedSubmissionIds((previous) => event.target.checked ? [...new Set([...previous, item.id])] : previous.filter((id) => id !== item.id))} />
+                    Select for batch grading
+                  </label>
                   {/* Top Metadata Row: Subject Code, Day & Page Count */}
                   <div className="flex items-center justify-between gap-1 pb-2.5 border-b border-[#e1ede7]">
                     <div className="flex items-center gap-1.5">
@@ -641,6 +717,64 @@ export const SubmissionsPage: React.FC = () => {
               Proceed to Grade
             </Button>
           </div>
+        </div>
+      </Modal>
+
+      <Modal
+        isOpen={!!onlineGradingAttempt}
+        onClose={() => setOnlineGradingAttempt(null)}
+        title={`Mark test: ${onlineGradingAttempt?.studentName || ''}`}
+        description={onlineGradingAttempt?.testTitle}
+      >
+        {onlineGradingAttempt && (() => {
+          const test = onlineTests.find((item) => item.id === onlineGradingAttempt.testId);
+          return <div className="space-y-3">
+            <div className="max-h-[55vh] space-y-3 overflow-y-auto pr-1">
+              {(onlineGradingAttempt.answers || []).map((answer, index) => {
+                const question = test?.questions?.find((item) => item.id === answer.questionId);
+                const answerText = answer.textAnswer || question?.options?.find((option) => option.id === answer.selectedOptionId)?.optionText || (answer.fileUrl ? 'File answer submitted' : 'No answer');
+                return <div key={answer.questionId} className="rounded-xl border border-[#e1ede7] p-3">
+                  <p className="text-xs font-bold text-[#142D27]">{index + 1}. {question?.questionText || 'Test question'}</p>
+                  <p className="mt-2 whitespace-pre-wrap text-xs text-[#557067]">Student answer: {answerText}</p>
+                  <label className="mt-3 block text-xs font-semibold text-zinc-700">Marks (out of {question?.marks || 0})</label>
+                  <input type="number" min="0" max={question?.marks || 0} value={onlineAnswerMarks[answer.questionId] || '0'} onChange={(event) => setOnlineAnswerMarks((current) => ({ ...current, [answer.questionId]: event.target.value }))} className="mt-1 w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm" />
+                </div>;
+              })}
+            </div>
+            <label className="block text-xs font-semibold text-zinc-700">Overall feedback</label>
+            <textarea rows={2} value={feedbackInput} onChange={(event) => setFeedbackInput(event.target.value)} className="w-full rounded-lg border border-zinc-300 px-3 py-2 text-xs" placeholder="Feedback for the student" />
+            <div className="flex justify-end gap-2 border-t border-[#e1ede7] pt-3">
+              <Button variant="outline" size="sm" onClick={() => setOnlineGradingAttempt(null)}>Cancel</Button>
+              <Button variant="primary" size="sm" isLoading={isGradingSaving} loadingText="Saving marks..." onClick={handleGradeOnlineAttempt}>Save marks &amp; notify student</Button>
+            </div>
+          </div>;
+        })()}
+      </Modal>
+
+      <Modal
+        isOpen={isBulkGradeOpen}
+        onClose={() => setIsBulkGradeOpen(false)}
+        title="Grade Multiple Student Submissions"
+        description="Enter a separate mark and optional feedback for each selected student."
+      >
+        <div className="max-h-[60vh] space-y-3 overflow-y-auto pr-1">
+          {selectedSubmissionIds.map((id) => {
+            const submission = submissions.find((item) => item.id === id);
+            if (!submission) return null;
+            const grade = bulkGrades[id] || { score: '', feedback: '' };
+            return <div key={id} className="rounded-xl border border-[#e1ede7] p-3">
+              <div className="mb-2 flex flex-wrap justify-between gap-1"><span className="text-sm font-bold text-[#142D27]">{submission.studentName}</span><span className="text-xs text-[#557067]">{submission.assignmentTitle} · /{submission.maxScore || 30}</span></div>
+              {submission.studentEmail && <p className="mb-2 text-xs text-[#557067]">Result notice for {submission.studentEmail}</p>}
+              <label className="mb-2 block text-xs font-semibold text-zinc-700">Marks</label>
+              <input type="number" min="0" max={submission.maxScore || 30} value={grade.score} onChange={(event) => setBulkGrades((current) => ({ ...current, [id]: { ...grade, score: event.target.value } }))} className="mb-3 w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm" />
+              <label className="mb-2 block text-xs font-semibold text-zinc-700">Feedback</label>
+              <textarea rows={2} value={grade.feedback} onChange={(event) => setBulkGrades((current) => ({ ...current, [id]: { ...grade, feedback: event.target.value } }))} className="w-full rounded-lg border border-zinc-300 px-3 py-2 text-xs" placeholder="Optional note for the student" />
+            </div>;
+          })}
+        </div>
+        <div className="mt-4 flex justify-end gap-2 border-t border-[#e1ede7] pt-3">
+          <Button variant="outline" size="sm" onClick={() => setIsBulkGradeOpen(false)}>Cancel</Button>
+          <Button variant="primary" size="sm" isLoading={isGradingSaving} loadingText="Grading submissions..." onClick={handleBulkGrade}>Save all marks &amp; notify students</Button>
         </div>
       </Modal>
 

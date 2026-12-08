@@ -1,6 +1,5 @@
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { BookItem } from '../types';
-import { SAMPLE_BOOKS } from '../data/sampleData';
 
 const BOOKS_STORAGE_KEY = 'studyhub_custom_books_v5';
 
@@ -11,10 +10,9 @@ export function getLocalBooks(): BookItem[] {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed) && parsed.length > 0) return parsed;
     }
-    saveLocalBooks(SAMPLE_BOOKS);
-    return SAMPLE_BOOKS;
+    return [];
   } catch {
-    return SAMPLE_BOOKS;
+    return [];
   }
 }
 
@@ -62,7 +60,7 @@ export const bookService = {
 
       const { data, error } = await query;
       if (error || !data || data.length === 0) {
-        return SAMPLE_BOOKS;
+        return [];
       }
 
       const mapped = data.map((item) => ({
@@ -75,7 +73,7 @@ export const bookService = {
         category: item.category as BookItem['category'],
         fileName: item.file_name,
         fileUrl: item.file_url,
-        fileSize: item.file_size || '12.4 MB',
+        fileSize: item.file_size || 'Size unavailable',
         fileType: item.file_type || 'pdf',
         version: item.version || 1,
         uploadedAt: new Date(item.uploaded_at).toLocaleDateString('en-US', {
@@ -98,7 +96,7 @@ export const bookService = {
 
       return mapped;
     } catch {
-      return SAMPLE_BOOKS;
+      return [];
     }
   },
 

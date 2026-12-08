@@ -5,35 +5,33 @@ import { z } from 'zod';
 import {
   CheckCircle,
   Plus,
-  Mail,
   Check,
   Search,
   UserPlus,
   Upload,
   GraduationCap,
   ArrowRight,
+  Users,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { Button } from '../../components/ui/Button';
 import { Modal } from '../../components/ui/Modal';
-import { ComposeEmailModal } from '../../components/mail/ComposeEmailModal';
 import { ChangePasswordModal } from '../../components/auth/ChangePasswordModal';
 import { useRole } from '../../hooks/useRole';
-import { testService, extractDayAndCleanTitle } from '../../services/testService';
+import { testService, extractDayAndCleanTitle, TeacherTestAttempt } from '../../services/testService';
 import { taskService, DailyTask } from '../../services/taskService';
-import { emailService } from '../../services/emailService';
 import { studentService } from '../../services/studentService';
-import { notificationService } from '../../services/notificationService';
+import { subjectService } from '../../services/subjectService';
+import { submissionService } from '../../services/submissionService';
 import { FebruarySprintTracker } from '../../components/planner/FebruarySprintTracker';
 import { BISEDGKhanBoardWidget } from '../../components/board/BISEDGKhanBoardWidget';
 import { MonthlyAttendanceReport } from '../../components/attendance/MonthlyAttendanceReport';
 import { DailyTestSeriesGrid } from '../../components/tests/DailyTestSeriesGrid';
-import { TestItem } from '../../types';
-import { SAMPLE_TESTS } from '../../data/sampleData';
+import { Submission, Subject, TestItem, Student } from '../../types';
 
 const testSchema = z.object({
   title: z.string().min(3, 'Test title must be at least 3 characters'),
-  subject: z.string().min(1, 'Please select a subject'),
+  subjectId: z.string().min(1, 'Please select a subject'),
   date: z.string().min(1, 'Date is required'),
   durationMinutes: z.number().min(15, 'Minimum 15 minutes').max(180, 'Maximum 180 minutes'),
 });
@@ -41,24 +39,24 @@ const testSchema = z.object({
 type TestFormData = z.infer<typeof testSchema>;
 
 export const TeacherDashboard: React.FC = () => {
-  const { user, switchToStudent, canSwitchRole } = useRole();
+  const { user, canSwitchRole } = useRole();
   const [tasks, setTasks] = useState<DailyTask[]>([]);
-  const [tests, setTests] = useState<TestItem[]>(SAMPLE_TESTS);
+  const [tests, setTests] = useState<TestItem[]>([]);
+  const [students, setStudents] = useState<Student[]>([]);
+  const [subjects, setSubjects] = useState<Subject[]>([]);
+  const [recentAttempts, setRecentAttempts] = useState<TeacherTestAttempt[]>([]);
+  const [recentPaperSubmissions, setRecentPaperSubmissions] = useState<Submission[]>([]);
   const [taskFilter, setTaskFilter] = useState<'all' | 'today' | 'awaiting' | 'approved'>('all');
   const [searchTerm, setSearchTerm] = useState('');
   const [isScheduleTestOpen, setIsScheduleTestOpen] = useState(false);
-  const [isComposeEmailOpen, setIsComposeEmailOpen] = useState(false);
   const [isInviteStudentOpen, setIsInviteStudentOpen] = useState(false);
   const [isChangePasswordOpen, setIsChangePasswordOpen] = useState(false);
-  const [newStudentName, setNewStudentName] = useState('Student Scholar');
-  const [newStudentEmail, setNewStudentEmail] = useState('dbaddiesvlog@gmail.com');
+  const [newStudentEmail, setNewStudentEmail] = useState('');
   const [successToast, setSuccessToast] = useState<string | null>(null);
   const [approvingTask, setApprovingTask] = useState<DailyTask | null>(null);
   const [approvalFeedback, setApprovalFeedback] = useState('Work verified and approved.');
   const [taskMarks, setTaskMarks] = useState<number>(27);
   const [taskMaxMarks, setTaskMaxMarks] = useState<number>(30);
-
-  const configuredStudent = emailService.getStudentConfiguredEmail();
 
   const loadTasks = () => {
     setTasks(taskService.getTasks());
@@ -67,17 +65,34 @@ export const TeacherDashboard: React.FC = () => {
   useEffect(() => {
     loadTasks();
     testService.fetchTests().then((t) => setTests(t || []));
+    studentService.fetchStudents(user.id).then(setStudents);
+    subjectService.fetchSubjects().then(setSubjects);
+    const loadPaperSubmissions = () => submissionService.fetchSubmissions()
+      .then((submissions) => setRecentPaperSubmissions(submissions.filter((submission) => submission.recordType === 'test_paper')));
+    loadPaperSubmissions();
+    const loadAttempts = () => testService.fetchTeacherTestAttempts(user.id).then(setRecentAttempts).catch(() => setRecentAttempts([]));
+    loadAttempts();
     const handleUpdate = () => {
       loadTasks();
       testService.fetchTests().then((t) => setTests(t || []));
+      studentService.fetchStudents(user.id).then(setStudents);
+      subjectService.fetchSubjects().then(setSubjects);
+      loadPaperSubmissions();
+      loadAttempts();
     };
     window.addEventListener('studyhub_tests_updated', handleUpdate);
     window.addEventListener('studyhub_tasks_updated', handleUpdate);
+    window.addEventListener('studyhub_submissions_updated', handleUpdate);
+    window.addEventListener('studyhub_notification_update', handleUpdate);
+    const refreshTimer = window.setInterval(handleUpdate, 15000);
     return () => {
+      window.clearInterval(refreshTimer);
       window.removeEventListener('studyhub_tests_updated', handleUpdate);
       window.removeEventListener('studyhub_tasks_updated', handleUpdate);
+      window.removeEventListener('studyhub_submissions_updated', handleUpdate);
+      window.removeEventListener('studyhub_notification_update', handleUpdate);
     };
-  }, []);
+  }, [user.id]);
 
   const {
     register,
@@ -87,113 +102,81 @@ export const TeacherDashboard: React.FC = () => {
   } = useForm<TestFormData>({
     resolver: zodResolver(testSchema),
     defaultValues: {
-      title: 'Physical Education Unit 1 Assessment',
-      subject: 'Physical Education',
-      date: '2026-11-20',
+      title: '',
+      subjectId: '',
+      date: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
       durationMinutes: 45,
     },
   });
 
   const onScheduleTest = async (data: TestFormData) => {
-    await testService.scheduleTest({
+    const subject = subjects.find((item) => item.id === data.subjectId);
+    if (!subject) {
+      setSuccessToast('Choose a subject loaded from the database.');
+      return;
+    }
+    const { test, error } = await testService.scheduleTest({
       title: data.title,
-      subjectId: 'sub_01',
-      subjectName: data.subject,
-      subjectCode: 'FSC-PED-11',
+      subjectId: subject.id,
+      subjectName: subject.name,
+      subjectCode: subject.code,
       date: data.date,
       time: '09:00',
       durationMinutes: data.durationMinutes,
       totalMarks: 30,
-      syllabusCoverage: 'Full Diagnostic',
+      syllabusCoverage: subject.description || subject.name,
+      createdBy: user.id,
     });
+    if (error || !test) {
+      setSuccessToast(error?.message || 'Test was not saved.');
+      return;
+    }
 
+    setTests((previous) => [test, ...previous]);
     setIsScheduleTestOpen(false);
     reset();
-    setSuccessToast(`Test "${data.title}" scheduled.`);
+    setSuccessToast(`Test "${data.title}" saved to the database.`);
     setTimeout(() => setSuccessToast(null), 3000);
   };
 
   const handleSendInvite = async () => {
     if (!newStudentEmail || !newStudentEmail.includes('@')) return;
+    if (!user.id) {
+      setSuccessToast('Sign in with your teacher account before creating an invitation.');
+      return;
+    }
 
-    const token = `INV-${Date.now().toString(36).toUpperCase()}-${Math.floor(1000 + Math.random() * 9000)}`;
-
-    await studentService.createInvitation(
+    const { invitation, error } = await studentService.createInvitation(
       newStudentEmail,
-      user.id || 'usr_t_01',
+      user.id,
       '1st Year Intermediate',
       '1st Year FA-IT (Intermediate Part 1)',
       'BISE D.G. Khan (Dera Ghazi Khan Board)',
       '2026-2027'
     );
-
-    emailService.sendInvitationEmail({
-      studentEmail: newStudentEmail,
-      studentName: newStudentName,
-      teacherName: 'Ahmad',
-      inviteToken: token,
-      course: '1st Year Intermediate',
-      board: 'Punjab & Federal Board',
-    });
-
-    notificationService.addNotification({
-      title: `✉️ Student Invitation Dispatched`,
-      message: `Invitation token ${token} sent to ${newStudentEmail}. Direct link issued.`,
-      category: 'system',
-    });
-
-    emailService.setStudentConfiguredEmail(newStudentEmail);
-    if (newStudentName) {
-      localStorage.setItem('studyhub_student_configured_name', newStudentName);
+    if (error || !invitation) {
+      setSuccessToast(`Invitation could not be created: ${error?.message || 'No invitation token was returned.'}`);
+      setTimeout(() => setSuccessToast(null), 5000);
+      return;
     }
+
+    const invitationLink = `${window.location.origin}/accept-invite?token=${encodeURIComponent(invitation.token)}`;
     setIsInviteStudentOpen(false);
-    setSuccessToast(`Invitation sent to ${newStudentEmail} with token ${token}.`);
+    setNewStudentEmail('');
+    setSuccessToast(`Invitation created for ${newStudentEmail}. Share this link: ${invitationLink}`);
     setTimeout(() => setSuccessToast(null), 4000);
   };
 
   const handleConfirmApproval = () => {
     if (!approvingTask) return;
 
-    const taskPercentage = taskMaxMarks > 0 ? Math.round((taskMarks / taskMaxMarks) * 100) : 100;
-    const gradeLetter = taskPercentage >= 90 ? 'Grade A*' : taskPercentage >= 80 ? 'Grade A' : taskPercentage >= 50 ? 'Grade B' : 'Grade C';
-    const finalNote = `${approvalFeedback || 'Certified by Sir Ahmad'} [Marks Awarded: ${taskMarks}/${taskMaxMarks} (${taskPercentage}%)]`;
-    taskService.approveTask(approvingTask.id, 'Ahmad', finalNote);
-
-    // Save dynamic result record
-    testService.saveLocalCertifiedResult({
-      id: `res_${approvingTask.id}_${Date.now()}`,
-      testId: approvingTask.id,
-      testTitle: approvingTask.title,
-      studentId: approvingTask.studentId || 'student_henza',
-      studentName: approvingTask.studentName || 'Henza Noor',
-      studentAvatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?q=80&w=256&auto=format&fit=crop',
-      subjectName: approvingTask.subjectName,
-      subjectCode: approvingTask.subjectCode,
-      score: taskMarks,
-      maxScore: taskMaxMarks,
-      percentage: taskPercentage,
-      grade: gradeLetter,
-      rank: '1st in Cohort',
-      passed: taskMarks >= Math.ceil(taskMaxMarks * 0.5),
-      date: new Date().toISOString().slice(0, 10),
-      feedback: finalNote,
-    });
-
-    // Dispatch real-time student notification
-    notificationService.notifyCertifiedGrade(
-      approvingTask.title,
-      taskMarks,
-      taskMaxMarks,
-      gradeLetter,
-      approvalFeedback || 'Excellent coursework completion.'
-    );
-
-    window.dispatchEvent(new Event('studyhub_results_updated'));
-    window.dispatchEvent(new Event('studyhub_tests_updated'));
+    const taskPercentage = taskMaxMarks > 0 ? Math.round((taskMarks / taskMaxMarks) * 100) : 0;
+    const finalNote = `${approvalFeedback || 'Reviewed'} [Marks: ${taskMarks}/${taskMaxMarks} (${taskPercentage}%)]`;
+    taskService.approveTask(approvingTask.id, user?.name || 'Teacher', finalNote);
 
     loadTasks();
     setApprovingTask(null);
-    setSuccessToast(`Task "${approvingTask.title}" approved with ${taskMarks}/${taskMaxMarks} Marks (${taskPercentage}%). Student notified instantly.`);
+    setSuccessToast(`Task "${approvingTask.title}" marked complete with ${taskMarks}/${taskMaxMarks} marks.`);
     setTimeout(() => setSuccessToast(null), 3500);
   };
 
@@ -241,7 +224,7 @@ export const TeacherDashboard: React.FC = () => {
             Faculty Overview
           </h1>
           <p className="text-xs text-zinc-400 mt-1">
-            Faculty Director: <strong className="text-zinc-200">Ahmad</strong> &bull; Manage student milestones, verify 30-mark assessments, and dispatch curriculum targets.
+            Faculty Director: <strong className="text-zinc-200">{user.name || 'Teacher'}</strong> &bull; Manage student milestones, review assessments, and assign curriculum targets.
           </p>
         </div>
 
@@ -267,13 +250,6 @@ export const TeacherDashboard: React.FC = () => {
             <Plus className="w-3.5 h-3.5 text-zinc-400" />
             Schedule 30M Test
           </button>
-          <button
-            onClick={() => setIsComposeEmailOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-zinc-200 bg-[#2e3533] border border-white/10 rounded-xl hover:bg-white/10 hover:text-white transition-colors shadow-2xs cursor-pointer"
-          >
-            <Mail className="w-3.5 h-3.5 text-zinc-400" />
-            Email Student
-          </button>
         </div>
       </div>
 
@@ -289,25 +265,52 @@ export const TeacherDashboard: React.FC = () => {
                 <span className="text-[10px] font-bold text-emerald-300 uppercase tracking-wider bg-emerald-900/80 px-2 py-0.5 rounded-full border border-emerald-400/30">
                   Faculty Authority Active
                 </span>
-                <span className="text-xs text-zinc-300">Signed in as <strong>Sir Ahmad</strong></span>
+                <span className="text-xs text-zinc-300">Signed in as <strong>{user.name || 'Teacher'}</strong></span>
               </div>
               <p className="text-xs text-zinc-300 mt-0.5">
-                Reviewing complete academic operations. You can switch to Henza Noor's view to see the student experience.
+                Student accounts use their own linked dashboard and results.
               </p>
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={switchToStudent}
-            className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-emerald-950 font-bold text-xs shadow-xs transition-all cursor-pointer shrink-0 active:scale-95 flex items-center justify-center gap-1.5"
-            title="Preview how student sees the dashboard, test series, and quota"
+          <Link
+            to="/students"
+            className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-emerald-950 font-bold text-xs shadow-xs transition-all shrink-0 active:scale-95 flex items-center justify-center gap-1.5"
           >
-            <span>Preview Student Portal (Henza Noor)</span>
+            <span>Open Connected Students</span>
             <ArrowRight className="w-4 h-4 text-emerald-950" />
-          </button>
+          </Link>
         </div>
       )}
+
+      {/* Scheduled Daily Test Series Grid (15-Week Timetable • 30-Mark Tests) */}
+      <section className="rounded-2xl border border-[#e1ede7] bg-white p-5 shadow-sm">
+        <div className="mb-4 flex items-center justify-between gap-3">
+          <div>
+            <h2 className="flex items-center gap-2 text-lg font-bold text-[#142D27]"><Users className="h-5 w-5 text-emerald-700" /> Students with Dashboard Access</h2>
+            <p className="mt-1 text-xs text-[#557067]">Enrolled student accounts and their access status.</p>
+          </div>
+          <Link to="/students" className="text-xs font-semibold text-emerald-700 hover:underline">Manage students →</Link>
+        </div>
+        {students.length ? <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+          {students.map((student) => <div key={student.id} className="flex items-center gap-3 rounded-xl border border-[#e1ede7] p-3">
+            {student.avatar ? <img src={student.avatar} alt="" className="h-10 w-10 rounded-full object-cover" /> : <div className="h-10 w-10 rounded-full bg-emerald-50 text-emerald-700 flex items-center justify-center text-sm font-bold">{student.name?.slice(0,1) || 'S'}</div>}
+            <div className="min-w-0 flex-1"><p className="truncate text-sm font-semibold text-[#142D27]">{student.name}</p><p className="truncate text-xs text-[#7d9990]">{student.email}</p></div>
+            <span className={`rounded-full px-2 py-1 text-[10px] font-bold ${student.status === 'active' ? 'bg-emerald-50 text-emerald-700' : 'bg-zinc-100 text-zinc-500'}`}>{student.status === 'active' ? 'Active' : 'Inactive'}</span>
+          </div>)}
+        </div> : <p className="rounded-xl bg-[#F7F9F8] p-4 text-sm text-[#557067]">No enrolled student accounts found.</p>}
+      </section>
+
+      <section className="rounded-2xl border border-amber-200 bg-white p-5 shadow-sm">
+        <div className="mb-3 flex items-center justify-between gap-3">
+          <div><h2 className="text-lg font-bold text-[#142D27]">Student Test Submissions</h2><p className="text-xs text-[#557067]">Live submissions from students connected to your account.</p></div>
+          <Link to="/submissions" className="text-xs font-semibold text-emerald-700 hover:underline">Review and mark →</Link>
+        </div>
+        {recentAttempts.length || recentPaperSubmissions.length ? <div className="space-y-2">
+          {recentPaperSubmissions.slice(0, 5).map((submission) => <div key={submission.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#e1ede7] p-3"><div><p className="text-sm font-bold text-[#142D27]">{submission.studentName} · {submission.assignmentTitle}</p><p className="text-xs text-[#557067]">{submission.subjectName || 'Test'} · {submission.pageCount || 0} answer pages · {submission.submittedAt}</p></div><Link to={`/submissions?assignmentId=${encodeURIComponent(submission.assignmentId)}`} className="rounded-full bg-amber-50 px-2.5 py-1 text-[10px] font-bold text-amber-800">{submission.status === 'graded' ? `${submission.score ?? 0} marks` : 'Needs marking'}</Link></div>)}
+          {recentAttempts.slice(0, 5).map((attempt) => <div key={attempt.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#e1ede7] p-3"><div><p className="text-sm font-bold text-[#142D27]">{attempt.studentName} · {attempt.testTitle}</p><p className="text-xs text-[#557067]">{attempt.subjectName} · {attempt.answers?.length || 0} answers · {attempt.submittedAt ? new Date(attempt.submittedAt).toLocaleString() : 'Submitted'}</p></div><span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${attempt.status === 'graded' ? 'bg-emerald-50 text-emerald-800' : 'bg-amber-50 text-amber-800'}`}>{attempt.status === 'graded' ? `${attempt.totalScore ?? 0} marks` : 'Needs marking'}</span></div>)}
+        </div> : <p className="rounded-xl bg-[#F7F9F8] p-4 text-sm text-[#557067]">No submitted tests yet.</p>}
+      </section>
 
       {/* Scheduled Daily Test Series Grid (15-Week Timetable • 30-Mark Tests) */}
       <div className="space-y-2">
@@ -356,7 +359,7 @@ export const TeacherDashboard: React.FC = () => {
           <span className="text-2xl sm:text-3xl font-extrabold text-emerald-600 font-serif mt-1 block tracking-tight">
             {approvedCount}
           </span>
-          <p className="text-[11px] text-emerald-700 mt-0.5 font-semibold">Approved by Ahmad Sir</p>
+          <p className="text-[11px] text-emerald-700 mt-0.5 font-semibold">Approved by {user.name || 'Teacher'}</p>
         </div>
       </div>
 
@@ -500,27 +503,16 @@ export const TeacherDashboard: React.FC = () => {
         )}
       </div>
 
-      {/* Modal: Invite Student by Email */}
+      {/* Modal: Create Student Invitation */}
       <Modal
         isOpen={isInviteStudentOpen}
         onClose={() => setIsInviteStudentOpen(false)}
-        title="Invite Student via Email"
+        title="Create Student Invitation"
       >
         <div className="space-y-3.5">
           <p className="text-xs text-zinc-600">
-            Invite a student to the Global Science Academy portal. They will receive an invitation token to redeem.
+            Create an invitation for the student's registered email. The next step will give you a shareable signup link.
           </p>
-
-          <div>
-            <label className="block text-xs font-medium text-zinc-700 mb-1">Student Full Name</label>
-            <input
-              type="text"
-              value={newStudentName}
-              onChange={(e) => setNewStudentName(e.target.value)}
-              placeholder="e.g. Student Name"
-              className="w-full h-9 px-3 text-xs rounded-lg border border-zinc-200 text-zinc-900 focus:outline-none focus:border-zinc-400"
-            />
-          </div>
 
           <div>
             <label className="block text-xs font-medium text-zinc-700 mb-1">Student Email Address</label>
@@ -528,7 +520,7 @@ export const TeacherDashboard: React.FC = () => {
               type="email"
               value={newStudentEmail}
               onChange={(e) => setNewStudentEmail(e.target.value)}
-              placeholder="e.g. dbaddiesvlog@gmail.com"
+              placeholder="student@example.com"
               className="w-full h-9 px-3 text-xs rounded-lg border border-zinc-200 text-zinc-900 focus:outline-none focus:border-zinc-400"
             />
           </div>
@@ -546,7 +538,7 @@ export const TeacherDashboard: React.FC = () => {
               onClick={handleSendInvite}
               className="px-3 py-1.5 text-xs font-semibold text-white bg-emerald-600 rounded-lg hover:bg-emerald-700 shadow-xs"
             >
-              Send Invitation Token
+              Create Invitation
             </button>
           </div>
         </div>
@@ -572,12 +564,14 @@ export const TeacherDashboard: React.FC = () => {
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-medium text-zinc-700 mb-1">Subject</label>
-              <input
-                type="text"
-                {...register('subject')}
+              <select
+                {...register('subjectId')}
                 className="w-full h-9 px-3 text-xs rounded-lg border border-zinc-200 text-zinc-900 focus:outline-none focus:border-zinc-400"
-              />
-              {errors.subject && <p className="text-xs text-rose-600 mt-1">{errors.subject.message}</p>}
+              >
+                <option value="">Select a saved subject</option>
+                {subjects.map((subject) => <option key={subject.id} value={subject.id}>{subject.name} ({subject.code})</option>)}
+              </select>
+              {errors.subjectId && <p className="text-xs text-rose-600 mt-1">{errors.subjectId.message}</p>}
             </div>
             <div>
               <label className="block text-xs font-medium text-zinc-700 mb-1">Date</label>
@@ -739,14 +733,6 @@ export const TeacherDashboard: React.FC = () => {
           </div>
         </div>
       </Modal>
-
-      {/* Direct Email Composer Modal */}
-      <ComposeEmailModal
-        isOpen={isComposeEmailOpen}
-        onClose={() => setIsComposeEmailOpen(false)}
-        defaultRecipientEmail={configuredStudent}
-        defaultRecipientName="Student Scholar"
-      />
 
       {/* Change Password Modal */}
       <ChangePasswordModal

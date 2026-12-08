@@ -18,7 +18,6 @@ import { Button } from '../../components/ui/Button';
 import { Badge } from '../../components/ui/Badge';
 import { SubjectProgressChart } from '../../components/charts/SubjectProgressChart';
 import { Modal } from '../../components/ui/Modal';
-import { SAMPLE_SUBJECTS, SAMPLE_STUDENTS_LIST } from '../../data/sampleData';
 import { Subject, Student } from '../../types';
 import { Link } from 'react-router-dom';
 import { useRole } from '../../hooks/useRole';
@@ -40,8 +39,8 @@ type SubjectFormData = z.infer<typeof subjectSchema>;
 
 export const SubjectsPage: React.FC = () => {
   const { role, user } = useRole();
-  const [subjects, setSubjects] = useState<Subject[]>(SAMPLE_SUBJECTS);
-  const [students, setStudents] = useState<Student[]>(SAMPLE_STUDENTS_LIST);
+  const [subjects, setSubjects] = useState<Subject[]>([]);
+  const [students, setStudents] = useState<Student[]>([]);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [selectedCourse, setSelectedCourse] = useState<string>('all');
@@ -60,8 +59,8 @@ export const SubjectsPage: React.FC = () => {
       studentService.fetchStudents(),
     ]).then(([subjectsData, studentsData]) => {
       if (mounted) {
-        if (subjectsData && subjectsData.length > 0) setSubjects(subjectsData);
-        if (studentsData && studentsData.length > 0) setStudents(studentsData);
+        setSubjects(subjectsData || []);
+        setStudents(studentsData || []);
       }
     });
     return () => {

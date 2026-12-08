@@ -63,8 +63,8 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenMobileMenu, isSidebarColla
     setShowProfileMenu(false);
   };
 
-  const userName = role === 'teacher' ? 'Ahmad' : (profile?.name && !profile.name.toLowerCase().includes('bilal') && !profile.name.toLowerCase().includes('scholar') ? profile.name : 'Henza Noor');
-  const userInitials = role === 'teacher' ? 'A' : (userName ? userName[0].toUpperCase() : 'H');
+  const userName = profile?.name || (role === 'teacher' ? 'Teacher' : 'Student');
+  const userInitials = userName.trim()[0]?.toUpperCase() || (role === 'teacher' ? 'T' : 'S');
 
   return (
     <header className="h-16 bg-[#262c2a]/95 backdrop-blur-md border-b border-white/10 sticky top-0 z-20 px-3 sm:px-6 lg:px-8 flex items-center justify-between gap-3 text-white">

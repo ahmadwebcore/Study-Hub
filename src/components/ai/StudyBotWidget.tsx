@@ -9,13 +9,16 @@ import {
   Zap,
   Settings,
   RotateCcw,
-  Key,
   AlertCircle,
-  Eye,
-  EyeOff,
   Check,
   MessageSquare,
+  BookOpen,
+  CalendarDays,
+  ChartNoAxesCombined,
+  ClipboardCheck,
+  Users,
 } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
 import {
   aiStudyBotService,
@@ -26,6 +29,7 @@ import {
 
 export const StudyBotWidget: React.FC = () => {
   const { role } = useAuth();
+  const navigate = useNavigate();
 
   const [isOpen, setIsOpen] = useState(false);
   const [messages, setMessages] = useState<AIChatMessage[]>([]);
@@ -38,8 +42,6 @@ export const StudyBotWidget: React.FC = () => {
   const [aiConfig, setAiConfig] = useState<AIProviderConfig>(() =>
     aiStudyBotService.loadConfig()
   );
-  const [keyInput, setKeyInput] = useState<string>(() => aiConfig.apiKey || '');
-  const [showKeyPassword, setShowKeyPassword] = useState(false);
   const [testFeedback, setTestFeedback] = useState<{
     status: 'idle' | 'testing' | 'success' | 'error';
     message: string;
@@ -47,12 +49,13 @@ export const StudyBotWidget: React.FC = () => {
   }>({ status: 'idle', message: '' });
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const isTeacher = role === 'teacher';
 
   const loadAllChatData = () => {
     setMessages(aiStudyBotService.getChatHistory(role as 'teacher' | 'student'));
     const freshConfig = aiStudyBotService.loadConfig();
     setAiConfig(freshConfig);
-    setKeyInput(freshConfig.apiKey || '');
   };
 
   useEffect(() => {
@@ -63,39 +66,24 @@ export const StudyBotWidget: React.FC = () => {
     if (isOpen) {
       setTimeout(() => {
         messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+        inputRef.current?.focus();
       }, 50);
     }
   }, [messages, isOpen]);
 
-  const handleDirectSaveConfig = () => {
-    const targetConfig: AIProviderConfig = {
-      ...aiConfig,
-      apiKey: keyInput.trim(),
+  useEffect(() => {
+    if (!isOpen) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setIsOpen(false);
     };
-    aiStudyBotService.saveConfig(targetConfig);
-    setAiConfig(targetConfig);
-    setTestFeedback({
-      status: 'success',
-      message: 'Key saved & activated directly in browser storage.',
-    });
-    setTimeout(() => {
-      setShowConfigDrawer(false);
-      setTestFeedback({ status: 'idle', message: '' });
-    }, 1500);
-  };
+    window.addEventListener('keydown', closeOnEscape);
+    return () => window.removeEventListener('keydown', closeOnEscape);
+  }, [isOpen]);
 
   const handleTestAndSaveConfig = async () => {
-    setTestFeedback({ status: 'testing', message: 'Testing live connection to API...' });
-    const targetConfig: AIProviderConfig = {
-      ...aiConfig,
-      apiKey: keyInput.trim(),
-    };
-
-    // Save key immediately so user never loses it
-    aiStudyBotService.saveConfig(targetConfig);
-    setAiConfig(targetConfig);
-
-    const res = await aiStudyBotService.testConnection(targetConfig);
+    setTestFeedback({ status: 'testing', message: 'Checking the protected AI connection…' });
+    aiStudyBotService.saveConfig(aiConfig);
+    const res = await aiStudyBotService.testConnection(aiConfig);
     if (res.success) {
       setTestFeedback({
         status: 'success',
@@ -109,7 +97,7 @@ export const StudyBotWidget: React.FC = () => {
     } else {
       setTestFeedback({
         status: 'error',
-        message: `${res.message} (Key saved anyway in storage)`,
+        message: res.message,
       });
     }
   };
@@ -117,6 +105,13 @@ export const StudyBotWidget: React.FC = () => {
   const handleClearChat = () => {
     aiStudyBotService.clearChatHistory(role as 'teacher' | 'student');
     setMessages(aiStudyBotService.getChatHistory(role as 'teacher' | 'student'));
+    setInputQuery('');
+    inputRef.current?.focus();
+  };
+
+  const handleOpenFeature = (path: string) => {
+    setIsOpen(false);
+    navigate(path);
   };
 
   const handleSendMessage = async (textToSend?: string) => {
@@ -133,6 +128,7 @@ export const StudyBotWidget: React.FC = () => {
 
     const updatedHistory = [...messages, userMsg];
     setMessages(updatedHistory);
+    aiStudyBotService.saveChatHistory(updatedHistory, role as 'teacher' | 'student');
     setInputQuery('');
     setIsLoading(true);
 
@@ -148,7 +144,9 @@ export const StudyBotWidget: React.FC = () => {
         text: `⚠️ **Connection Error**: ${err?.message || 'Unable to complete request'}. Please verify your API Key via the Settings (⚙️) button above.`,
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       };
-      setMessages([...updatedHistory, fallbackMsg]);
+      const failedHistory = [...updatedHistory, fallbackMsg];
+      setMessages(failedHistory);
+      aiStudyBotService.saveChatHistory(failedHistory, role as 'teacher' | 'student');
     } finally {
       setIsLoading(false);
     }
@@ -168,10 +166,15 @@ export const StudyBotWidget: React.FC = () => {
     aiStudyBotService.saveChatHistory(updated, role as 'teacher' | 'student');
   };
 
-  const handleCopyText = (id: string, text: string) => {
-    navigator.clipboard.writeText(text);
-    setCopiedId(id);
-    setTimeout(() => setCopiedId(null), 2000);
+  const handleCopyText = async (id: string, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedId(id);
+      setTimeout(() => setCopiedId(null), 2000);
+    } catch {
+      setCopiedId('copy-unavailable');
+      setTimeout(() => setCopiedId(null), 2500);
+    }
   };
 
   // Helper to render markdown-formatted text (tables, headings, bullets, code, Urdu RTL)
@@ -305,414 +308,228 @@ export const StudyBotWidget: React.FC = () => {
 
   return (
     <div className="fixed bottom-4 right-4 sm:bottom-6 sm:right-6 z-40">
-      {/* WhatsApp-Style Clean Floating Launcher Button */}
       {!isOpen && (
         <button
           type="button"
           onClick={() => setIsOpen(true)}
-          className="group relative flex items-center justify-center w-14 h-14 rounded-full bg-[#25D366] hover:bg-[#20ba5a] text-white shadow-xl hover:shadow-2xl shadow-emerald-950/30 transition-all duration-200 hover:scale-110 active:scale-95 border-2 border-white/40 cursor-pointer"
+          className="group relative flex items-center gap-2.5 rounded-full bg-[#123b31] hover:bg-[#174b3d] text-white pl-2.5 pr-4 py-2.5 shadow-xl shadow-emerald-950/25 ring-1 ring-white/20 transition-all duration-200 hover:-translate-y-0.5 active:scale-95 cursor-pointer"
           aria-label="Open Academic Chat"
           title="Open Academic Chat & AI Copilot"
         >
-          {/* WhatsApp-style message bubble icon */}
-          <MessageSquare className="w-6 h-6 text-white drop-shadow-xs fill-white/20 transition-transform group-hover:scale-105" />
-
-          {/* Pulse Ripple & Live Dot */}
-          <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center ring-2 ring-white shadow-xs">
-            1
+          <span className="flex h-9 w-9 items-center justify-center rounded-full bg-emerald-400 text-[#10372d] shadow-inner">
+            <MessageSquare className="h-4.5 w-4.5 transition-transform group-hover:scale-110" />
           </span>
-          <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-rose-400 animate-ping opacity-75" />
+          <span className="text-left leading-tight">
+            <span className="block text-xs font-bold">Study Hub AI</span>
+            <span className="block text-[10px] text-emerald-100/75">Ask for study help</span>
+          </span>
+          <span className="absolute right-2 top-2 h-2 w-2 rounded-full bg-emerald-300 ring-2 ring-[#123b31]" />
         </button>
       )}
 
-      {/* Modern Slide-over Chat Box */}
       {isOpen && (
-        <div className="fixed inset-2 sm:inset-auto sm:bottom-5 sm:right-5 sm:w-[440px] sm:h-[640px] h-[92vh] max-h-[92vh] sm:max-h-[88vh] bg-white rounded-3xl border border-zinc-200 shadow-2xl flex flex-col overflow-hidden animate-in slide-in-from-bottom-5 duration-200 z-50 text-zinc-900 font-sans">
-          {/* Header */}
-          <div className="px-4 py-3 bg-zinc-950 text-white border-b border-white/10 flex items-center justify-between shrink-0">
+        <section
+          role="dialog"
+          aria-modal="true"
+          aria-label="Study Hub AI chat"
+          className="fixed inset-0 sm:inset-auto sm:bottom-5 sm:right-5 sm:w-[420px] sm:h-[min(680px,calc(100vh-2.5rem))] bg-[#f7faf8] sm:rounded-[28px] border border-zinc-200 shadow-2xl flex flex-col overflow-hidden animate-in slide-in-from-bottom-5 duration-200 z-50 text-zinc-900 font-sans"
+        >
+          <div className="px-4 py-3.5 bg-[#123b31] text-white border-b border-white/10 flex items-center justify-between shrink-0">
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-8 h-8 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center shrink-0 text-emerald-400">
-                <Bot className="w-4 h-4" />
+              <div className="w-10 h-10 rounded-2xl bg-emerald-300 text-[#123b31] flex items-center justify-center shrink-0 shadow-sm">
+                <Bot className="w-5 h-5" />
               </div>
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5">
-                  <h4 className="text-xs font-bold text-white truncate">
-                    Global Science Academy
-                  </h4>
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+                  <h4 className="text-sm font-bold text-white truncate">Study Hub AI</h4>
+                  <span className="w-2 h-2 rounded-full bg-emerald-300 shrink-0" />
                 </div>
-                <p className="text-[10px] text-zinc-400 truncate">
-                  AI Academic Copilot &bull; Live 24/7
+                <p className="text-[10px] text-emerald-100/75 truncate">
+                  {aiConfig.provider === 'offline'
+                    ? 'Built-in syllabus assistant'
+                    : 'Protected Gemini endpoint · syllabus backup ready'}
                 </p>
               </div>
             </div>
 
-            {/* Header Action Tools */}
-            <div className="flex items-center gap-1.5 shrink-0">
-              {/* Active Model / Key Pill */}
+            <div className="flex items-center gap-1 shrink-0">
               <button
                 type="button"
                 onClick={() => setShowConfigDrawer(!showConfigDrawer)}
-                className={`px-2.5 py-1 rounded-lg border text-[10px] font-mono font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
-                  aiConfig.apiKey
-                    ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30 hover:bg-emerald-500/25'
-                    : 'bg-amber-500/15 text-amber-300 border-amber-500/30 hover:bg-amber-500/25'
-                }`}
-                title="Configure OpenAI API Key & Model"
+                className="p-2 rounded-xl text-emerald-50 hover:bg-white/10 transition-colors cursor-pointer"
+                title="AI settings"
+                aria-label="Open AI settings"
               >
-                <Zap className="w-3 h-3 text-emerald-400" />
-                <span className="truncate max-w-[100px]">
-                  {aiConfig.provider === 'gemini'
-                    ? aiConfig.model || 'gemini-2.5-flash'
-                    : aiConfig.model || aiConfig.provider}
-                </span>
-                <Settings className="w-3 h-3 opacity-70" />
+                <Settings className="w-4 h-4" />
               </button>
-
-              {/* Clear Chat Button */}
               <button
                 type="button"
                 onClick={handleClearChat}
-                className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
-                title="Clear chat history"
-                aria-label="Clear chat history"
+                className="p-2 rounded-xl text-emerald-50 hover:bg-white/10 transition-colors cursor-pointer"
+                title="Start a new chat"
+                aria-label="Start a new chat"
               >
-                <RotateCcw className="w-3.5 h-3.5" />
+                <RotateCcw className="w-4 h-4" />
               </button>
-
-              {/* Close Button */}
               <button
                 type="button"
                 onClick={() => setIsOpen(false)}
-                className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
-                aria-label="Close Chat"
+                className="p-2 rounded-xl text-emerald-50 hover:bg-white/10 transition-colors cursor-pointer"
+                aria-label="Close chat"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
           </div>
 
-          {/* Inline API Key & Model Configuration Drawer */}
           {showConfigDrawer && (
-            <div className="p-3.5 bg-zinc-900 text-white border-b border-white/10 text-xs space-y-3 animate-in slide-in-from-top duration-150 shrink-0">
+            <div className="p-3.5 bg-[#183e34] text-white border-b border-white/10 text-xs space-y-3 animate-in slide-in-from-top duration-150 shrink-0">
               <div className="flex items-center justify-between">
-                <span className="font-bold flex items-center gap-1.5 text-zinc-200">
-                  <Key className="w-3.5 h-3.5 text-emerald-400" />
-                  <span>Real-Time OpenAI / Gemini Key Setup</span>
+                <span className="font-bold flex items-center gap-1.5 text-zinc-100">
+                  <Settings className="w-3.5 h-3.5 text-emerald-300" />
+                  <span>Secure AI settings</span>
                 </span>
                 <button
                   type="button"
                   onClick={() => setShowConfigDrawer(false)}
-                  className="p-1 text-zinc-400 hover:text-white rounded-md cursor-pointer"
+                  className="p-1 text-zinc-300 hover:text-white rounded-md cursor-pointer"
+                  aria-label="Close AI settings"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
               </div>
 
-              {/* Provider & Model Selectors */}
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="block text-[10px] font-bold text-zinc-400 mb-1">
-                    AI Provider
-                  </label>
-                  <select
-                    value={aiConfig.provider}
-                    onChange={(e) => {
-                      const newP = e.target.value as any;
-                      setAiConfig({
-                        ...aiConfig,
-                        provider: newP,
-                        model: newP === 'gemini' ? 'gemini-2.5-flash' : newP === 'openai' ? 'gpt-4o-mini' : 'offline-kb',
-                      });
-                    }}
-                    className="w-full bg-zinc-800 border border-white/10 rounded-xl px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-emerald-500 font-medium"
-                  >
-                    <option value="gemini">Google Gemini (Active)</option>
-                    <option value="offline">Local Syllabus Engine (0ms)</option>
-                    <option value="openai">OpenAI</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-[10px] font-bold text-zinc-400 mb-1">
-                    Model Target
-                  </label>
-                  {aiConfig.provider === 'gemini' ? (
-                    <select
-                      value={aiConfig.model || 'gemini-2.5-flash'}
-                      onChange={(e) =>
-                        setAiConfig({ ...aiConfig, model: e.target.value })
-                      }
-                      className="w-full bg-zinc-800 border border-white/10 rounded-xl px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-emerald-500 font-medium font-mono"
-                    >
-                      <option value="gemini-2.5-flash">gemini-2.5-flash (Recommended)</option>
-                      <option value="gemini-2.0-flash">gemini-2.0-flash (Fast)</option>
-                      <option value="gemini-2.5-pro">gemini-2.5-pro (Deep Reasoning)</option>
-                    </select>
-                  ) : aiConfig.provider === 'openai' ? (
-                    <select
-                      value={aiConfig.model || 'gpt-4o-mini'}
-                      onChange={(e) =>
-                        setAiConfig({ ...aiConfig, model: e.target.value })
-                      }
-                      className="w-full bg-zinc-800 border border-white/10 rounded-xl px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-emerald-500 font-medium font-mono"
-                    >
-                      <option value="gpt-4o-mini">gpt-4o-mini (Recommended)</option>
-                      <option value="gpt-4o">gpt-4o (Flagship)</option>
-                      <option value="o3-mini">o3-mini (Reasoning)</option>
-                    </select>
-                  ) : (
-                    <input
-                      type="text"
-                      disabled
-                      value="offline-kb"
-                      className="w-full bg-zinc-800 border border-white/10 rounded-xl px-2.5 py-1.5 text-xs text-zinc-400 font-mono"
-                    />
-                  )}
-                </div>
-              </div>
-
-              {/* API Key Input */}
-              <div>
-                <label className="block text-[10px] font-bold text-zinc-400 mb-1">
-                  {aiConfig.provider === 'gemini'
-                    ? 'Gemini API Key (AQ... or AIza...)'
-                    : 'OpenAI API Key (sk-...)'}
-                </label>
-                <div className="relative">
-                  <input
-                    type={showKeyPassword ? 'text' : 'password'}
-                    placeholder={
-                      aiConfig.provider === 'gemini'
-                        ? 'AIzaSy... or Gemini API Key'
-                        : 'sk-proj-...'
-                    }
-                    value={keyInput}
-                    onChange={(e) => setKeyInput(e.target.value)}
-                    className="w-full bg-zinc-800 border border-white/10 rounded-xl pl-3 pr-9 py-1.5 text-xs text-white focus:outline-none focus:border-emerald-500 font-mono"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowKeyPassword(!showKeyPassword)}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-white"
-                  >
-                    {showKeyPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                  </button>
-                </div>
-              </div>
-
-              {/* Feedback status */}
-              {testFeedback.message && (
-                <div
-                  className={`p-2 rounded-xl text-[11px] font-medium flex items-center gap-1.5 ${
-                    testFeedback.status === 'success'
-                      ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
-                      : testFeedback.status === 'error'
-                      ? 'bg-rose-500/20 text-rose-300 border border-rose-500/30'
-                      : 'bg-zinc-800 text-zinc-300 border border-white/10'
-                  }`}
+              <p className="text-[11px] text-emerald-50/80 leading-relaxed">
+                Gemini credentials are kept in Supabase server secrets. This browser does not store or send provider API keys.
+              </p>
+              <label className="block text-[10px] font-bold text-zinc-300">
+                Model
+                <select
+                  value={aiConfig.model || 'gemini-2.5-flash'}
+                  onChange={(event) => setAiConfig({ ...aiConfig, model: event.target.value })}
+                  className="mt-1 w-full bg-zinc-800 border border-white/10 rounded-xl px-2.5 py-2 text-xs text-white focus:outline-none focus:border-emerald-400 font-mono"
                 >
-                  {testFeedback.status === 'success' ? (
-                    <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                  ) : testFeedback.status === 'error' ? (
-                    <AlertCircle className="w-3.5 h-3.5 text-rose-400 shrink-0" />
-                  ) : (
-                    <span className="w-3.5 h-3.5 border-2 border-emerald-400 border-t-transparent rounded-full animate-spin shrink-0" />
-                  )}
+                  <option value="gemini-2.5-flash">gemini-2.5-flash</option>
+                  <option value="gemini-2.0-flash">gemini-2.0-flash</option>
+                  <option value="gemini-2.5-pro">gemini-2.5-pro</option>
+                </select>
+              </label>
+
+              {testFeedback.message && (
+                <div className={`p-2 rounded-xl text-[11px] font-medium flex items-center gap-1.5 ${testFeedback.status === 'success' ? 'bg-emerald-500/20 text-emerald-200 border border-emerald-500/30' : testFeedback.status === 'error' ? 'bg-rose-500/20 text-rose-200 border border-rose-500/30' : 'bg-zinc-800 text-zinc-300 border border-white/10'}`}>
+                  {testFeedback.status === 'success' ? <Check className="w-3.5 h-3.5 shrink-0" /> : testFeedback.status === 'error' ? <AlertCircle className="w-3.5 h-3.5 shrink-0" /> : <span className="w-3.5 h-3.5 border-2 border-emerald-400 border-t-transparent rounded-full animate-spin shrink-0" />}
                   <span className="leading-tight">{testFeedback.message}</span>
                 </div>
               )}
 
-              {/* Save & Test Button */}
               <div className="flex items-center justify-end gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() => setShowConfigDrawer(false)}
-                  className="px-3 py-1.5 text-xs text-zinc-400 hover:text-white transition-colors cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  onClick={handleDirectSaveConfig}
-                  className="px-3 py-1.5 rounded-xl bg-zinc-700 hover:bg-zinc-600 text-white font-medium text-xs transition-colors cursor-pointer"
-                  title="Save key immediately into browser storage without testing"
-                >
-                  Save Directly
-                </button>
-                <button
-                  type="button"
-                  onClick={handleTestAndSaveConfig}
-                  disabled={testFeedback.status === 'testing'}
-                  className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow-md transition-all active:scale-95 cursor-pointer disabled:opacity-50"
-                >
-                  {testFeedback.status === 'testing' ? 'Verifying...' : 'Test & Save'}
-                </button>
+                <button type="button" onClick={() => setShowConfigDrawer(false)} className="px-3 py-1.5 text-xs text-zinc-300 hover:text-white transition-colors cursor-pointer">Cancel</button>
+                <button type="button" onClick={() => { aiStudyBotService.saveConfig(aiConfig); setShowConfigDrawer(false); }} className="px-3 py-1.5 rounded-xl bg-zinc-700 hover:bg-zinc-600 text-white font-medium text-xs transition-colors cursor-pointer">Save model</button>
+                <button type="button" onClick={handleTestAndSaveConfig} disabled={testFeedback.status === 'testing'} className="px-3.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-[#10372d] font-bold text-xs shadow-md transition-all active:scale-95 cursor-pointer disabled:opacity-50">{testFeedback.status === 'testing' ? 'Testing…' : 'Test secure connection'}</button>
               </div>
             </div>
           )}
 
-          {/* Messages Scroll Area */}
-          <div className="flex-1 overflow-y-auto p-4 space-y-3.5 bg-[#F8FAF9]">
-            {messages.map((msg) => (
-                <div
-                  key={msg.id}
-                  className={`flex flex-col ${msg.sender === 'user' ? 'items-end' : 'items-start'}`}
-                >
-                  {/* Action Executed Banner */}
-                  {msg.actionExecuted && (
-                    <div className="mb-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px] font-bold flex items-center gap-1 max-w-[85%]">
-                      <Zap className="w-3 h-3 text-emerald-600 shrink-0" />
-                      <span>{msg.actionExecuted}</span>
-                    </div>
-                  )}
-
-                  {msg.sender === 'user' ? (
-                    // User Question: Clean, simple, modern bubble aligned right
-                    <div className="max-w-[85%] rounded-2xl rounded-br-xs px-3.5 py-2.5 bg-emerald-600 text-white shadow-xs">
-                      <div className="text-xs leading-relaxed font-normal whitespace-pre-line select-text">
-                        {msg.text}
-                      </div>
-                      <div className="text-[9px] text-emerald-100/75 text-right mt-1 font-mono">
-                        {msg.timestamp}
-                      </div>
-                    </div>
-                  ) : (
-                    // Assistant Answer: Clean, clear card aligned left
-                    <div className="max-w-[90%] rounded-2xl rounded-bl-xs p-3.5 bg-white border border-zinc-200/90 text-zinc-900 shadow-2xs">
-                      <div className="flex items-center justify-between gap-2 mb-2 pb-1.5 border-b border-zinc-100 text-[10px]">
-                        <span className="text-emerald-700 font-bold flex items-center gap-1.5">
-                          <Sparkles className="w-3 h-3 text-emerald-600 shrink-0" />
-                          <span>{msg.sourceLabel || 'AI Copilot'}</span>
-                        </span>
-                        <span className="text-zinc-400 font-mono text-[9px]">
-                          {msg.timestamp}
-                        </span>
-                      </div>
-
-                      {/* Answer Content */}
-                      <div className="text-xs text-zinc-900 leading-relaxed font-normal">
-                        {renderFormattedText(msg.text)}
-                      </div>
-
-                      {/* Urdu Nastaliq Content if present */}
-                      {msg.urduText && (
-                        <div className="mt-2.5 pt-2 border-t border-zinc-100 space-y-1">
-                          <p className="font-urdu text-[13px] text-zinc-900 leading-relaxed text-right dir-rtl whitespace-pre-line font-medium">
-                            {msg.urduText}
-                          </p>
-                        </div>
-                      )}
-
-                      {/* Interactive Actions if specifically provided */}
-                      {msg.actions && msg.actions.length > 0 && (
-                        <div className="mt-2.5 pt-2 border-t border-zinc-100 flex flex-wrap gap-1.5">
-                          {msg.actions.map((act) => (
-                            <button
-                              key={act.id}
-                              type="button"
-                              onClick={() => handleActionClick(act)}
-                              className="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-[10px] font-bold transition-all flex items-center gap-1 shadow-2xs cursor-pointer active:scale-95"
-                            >
-                              <Zap className="w-3 h-3 text-emerald-600" />
-                              <span>{act.label}</span>
-                            </button>
-                          ))}
-                        </div>
-                      )}
-
-                      {/* Copy Action */}
-                      <div className="mt-2 flex items-center justify-end text-[10px] pt-1.5 border-t border-zinc-100">
-                        <button
-                          type="button"
-                          onClick={() => handleCopyText(msg.id, msg.text)}
-                          className="text-zinc-400 hover:text-zinc-700 flex items-center gap-1 cursor-pointer transition-colors"
-                        >
-                          {copiedId === msg.id ? (
-                            <>
-                              <CheckCheck className="w-3 h-3 text-emerald-600" />
-                              <span className="text-[9px] text-emerald-600 font-semibold">Copied</span>
-                            </>
-                          ) : (
-                            <>
-                              <Copy className="w-3 h-3" />
-                              <span className="text-[9px]">Copy</span>
-                            </>
-                          )}
-                        </button>
-                      </div>
-                    </div>
-                  )}
+          <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4 bg-gradient-to-b from-[#f5faf7] to-[#f8faf9]" aria-live="polite">
+            {messages.length <= 1 && messages[0]?.id.startsWith('msg_welcome_') && (
+              <div className="rounded-3xl bg-white border border-emerald-100 p-4 shadow-sm">
+                <div className="flex items-start gap-3">
+                  <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-700"><Sparkles className="h-5 w-5" /></span>
+                  <div>
+                    <p className="text-sm font-bold text-zinc-900">What would you like help with?</p>
+                    <p className="mt-1 text-[11px] leading-relaxed text-zinc-500">Ask in English, Urdu, or Roman Urdu. Your chat stays saved in this browser.</p>
+                  </div>
                 </div>
-              ))}
-
-            {isLoading && (
-              <div className="flex items-center gap-2 bg-white border border-zinc-200/80 px-3.5 py-2.5 rounded-2xl rounded-bl-xs shadow-2xs w-fit">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 animate-bounce [animation-delay:-0.3s]"></span>
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 animate-bounce [animation-delay:-0.15s]"></span>
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 animate-bounce"></span>
-                <span className="text-[10px] text-zinc-500 font-medium ml-1">
-                  Thinking...
-                </span>
+                <div className="mt-4 grid grid-cols-2 gap-2">
+                  {(isTeacher ? [
+                    { label: "Today's test", query: 'aaj ka test kya hai', route: '', icon: CalendarDays },
+                    { label: 'Review submissions', query: '', route: '/submissions', icon: ClipboardCheck },
+                    { label: 'Student roster', query: '', route: '/students', icon: Users },
+                    { label: 'Marking guide', query: '30 marks test paper pattern batao', route: '', icon: ChartNoAxesCombined },
+                  ] : [
+                    { label: "Today's test", query: 'aaj ka test kya hai', route: '', icon: CalendarDays },
+                    { label: 'My results', query: '', route: '/results', icon: ChartNoAxesCombined },
+                    { label: 'Attendance', query: 'meri attendance status batao', route: '', icon: ClipboardCheck },
+                    { label: 'Explain a topic', query: 'Bus topology aur Star topology mein farq batao', route: '', icon: BookOpen },
+                  ]).map((prompt) => {
+                    const Icon = prompt.icon;
+                    return <button key={prompt.label} type="button" onClick={() => prompt.route ? handleOpenFeature(prompt.route) : handleSendMessage(prompt.query)} className="flex min-h-12 items-center gap-2 rounded-2xl border border-zinc-200 bg-white px-3 py-2 text-left text-[11px] font-semibold text-zinc-700 shadow-sm transition hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-900 active:scale-[.98] cursor-pointer"><Icon className="h-4 w-4 shrink-0 text-emerald-700" />{prompt.label}</button>;
+                  })}
+                </div>
               </div>
             )}
+
+            {messages.map((msg) => (
+              <div key={msg.id} className={`flex flex-col ${msg.sender === 'user' ? 'items-end' : 'items-start'}`}>
+                {msg.id.startsWith('msg_welcome_') ? null : (
+                  <>
+                    {msg.actionExecuted && (
+                      <div className="mb-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px] font-bold flex items-center gap-1 max-w-[85%]"><Zap className="w-3 h-3 text-emerald-600 shrink-0" /><span>{msg.actionExecuted}</span></div>
+                    )}
+
+                    {msg.sender === 'user' ? (
+                      <div className="max-w-[88%] rounded-2xl rounded-br-md px-3.5 py-2.5 bg-[#176b53] text-white shadow-sm">
+                        <div className="text-xs leading-relaxed font-normal whitespace-pre-line select-text">{msg.text}</div>
+                        <div className="text-[9px] text-emerald-100/75 text-right mt-1 font-mono">{msg.timestamp}</div>
+                      </div>
+                    ) : (
+                      <div className="max-w-[94%] rounded-2xl rounded-bl-md p-3.5 bg-white border border-zinc-200 text-zinc-900 shadow-sm">
+                        <div className="flex items-center justify-between gap-2 mb-2 pb-1.5 border-b border-zinc-100 text-[10px]">
+                          <span className="text-emerald-700 font-bold flex items-center gap-1.5"><Sparkles className="w-3 h-3 text-emerald-600 shrink-0" /><span>{msg.sourceLabel || 'Study Hub AI'}</span></span>
+                          <span className="text-zinc-400 font-mono text-[9px]">{msg.timestamp}</span>
+                        </div>
+                        <div className="text-xs text-zinc-900 leading-relaxed font-normal">{renderFormattedText(msg.text)}</div>
+                        {msg.urduText && <div className="mt-2.5 pt-2 border-t border-zinc-100"><p className="font-urdu text-[13px] text-zinc-900 leading-relaxed text-right dir-rtl whitespace-pre-line font-medium">{msg.urduText}</p></div>}
+                        {msg.actions && msg.actions.length > 0 && <div className="mt-2.5 pt-2 border-t border-zinc-100 flex flex-wrap gap-1.5">{msg.actions.map((act) => <button key={act.id} type="button" onClick={() => handleActionClick(act)} className="px-2.5 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-[10px] font-bold transition-all flex items-center gap-1 shadow-xs cursor-pointer active:scale-95"><Zap className="w-3 h-3 text-emerald-600" /><span>{act.label}</span></button>)}</div>}
+                        <div className="mt-2 flex items-center justify-end text-[10px] pt-1.5 border-t border-zinc-100">
+                          <button type="button" onClick={() => handleCopyText(msg.id, msg.text)} className="text-zinc-400 hover:text-zinc-700 flex items-center gap-1 cursor-pointer transition-colors" aria-label="Copy answer">
+                            {copiedId === msg.id ? <><CheckCheck className="w-3 h-3 text-emerald-600" /><span className="text-[9px] text-emerald-600 font-semibold">Copied</span></> : copiedId === 'copy-unavailable' ? <span className="text-[9px] text-rose-600">Clipboard unavailable</span> : <><Copy className="w-3 h-3" /><span className="text-[9px]">Copy</span></>}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+            ))}
+
+            {isLoading && <div className="flex items-center gap-2 bg-white border border-zinc-200 px-3.5 py-2.5 rounded-2xl rounded-bl-md shadow-sm w-fit"><span className="w-1.5 h-1.5 rounded-full bg-emerald-600 animate-bounce [animation-delay:-0.3s]"></span><span className="w-1.5 h-1.5 rounded-full bg-emerald-600 animate-bounce [animation-delay:-0.15s]"></span><span className="w-1.5 h-1.5 rounded-full bg-emerald-600 animate-bounce"></span><span className="text-[10px] text-zinc-500 font-medium ml-1">Thinking…</span></div>}
             <div ref={messagesEndRef} />
           </div>
 
-          {/* Quick Prompt Chips (Sleek Horizontal Scroll Bar) */}
-          <div className="px-3 py-2 bg-zinc-50 border-t border-zinc-200 flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0 text-xs">
-            <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider shrink-0 flex items-center gap-1">
-              <Zap className="w-3 h-3 text-amber-500" />
-              Quick:
-            </span>
+          <div className="px-3 py-2 bg-white border-t border-zinc-100 flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
+            <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider shrink-0 flex items-center gap-1"><Zap className="w-3 h-3 text-amber-500" />Try</span>
             {[
-              { label: '📝 Aaj Ka Test', query: 'aaj ka test kya hai' },
-              { label: '📆 Kal Ka Test', query: 'kal ka test konsa hai' },
-              { label: '📅 Timetable', query: '15-week timetable aur schedule batao' },
-              { label: '📊 Mere Marks', query: 'mere marks kitne hain' },
-              { label: '💡 Bus vs Star', query: 'Bus topology aur Star topology mein farq batao' },
-              { label: '📖 Economics', query: 'Qanoon e Talab aur Economics definitions batao' },
-              { label: '🦴 Physical Ed', query: 'Physical Education bones aur joints Urdu mein samjhao' },
-              { label: '✂️ Redacted Syllabus', query: 'redacted smart syllabus kya hai' },
-              { label: '🔓 Unlock Test', query: 'unlock test' },
-              { label: '🟢 Mark Hazri', query: 'mark attendance' },
-            ].map((chip, idx) => (
-              <button
-                key={idx}
-                type="button"
-                onClick={() => handleSendMessage(chip.query)}
-                className="px-2.5 py-1 rounded-full bg-white hover:bg-emerald-50 text-zinc-700 hover:text-emerald-800 border border-zinc-200 hover:border-emerald-300 text-[10px] font-semibold transition-all whitespace-nowrap cursor-pointer shadow-2xs active:scale-95"
-              >
-                {chip.label}
-              </button>
-            ))}
+              { label: 'Today', query: 'aaj ka test kya hai', route: '' },
+              { label: 'Tomorrow', query: 'kal ka test konsa hai', route: '' },
+              ...(isTeacher ? [
+                { label: 'Review work', query: '', route: '/submissions' },
+                { label: 'Students', query: '', route: '/students' },
+              ] : [{ label: 'My results', query: '', route: '/results' }]),
+              { label: 'Topic help', query: 'Bus topology aur Star topology mein farq batao', route: '' },
+              ...(!isTeacher ? [{ label: 'Attendance', query: 'meri attendance status batao', route: '' }] : []),
+            ].map((chip) => <button key={chip.label} type="button" onClick={() => chip.route ? handleOpenFeature(chip.route) : handleSendMessage(chip.query)} className="px-3 py-1.5 rounded-full bg-[#f6f8f7] hover:bg-emerald-50 text-zinc-700 hover:text-emerald-800 border border-zinc-200 hover:border-emerald-300 text-[10px] font-semibold transition-all whitespace-nowrap cursor-pointer">{chip.label}</button>)}
           </div>
 
-          {/* Modern Input Bar */}
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              handleSendMessage();
-            }}
-            className="p-3 bg-white border-t border-zinc-200 flex items-center gap-2 shrink-0"
-          >
-            <input
-              type="text"
-              placeholder="Sawal poochhein ya action dein (e.g. bus topology, schedule, unlock test)..."
-              value={inputQuery}
-              onChange={(e) => setInputQuery(e.target.value)}
-              className="flex-1 px-3.5 py-2.5 text-xs rounded-xl border border-zinc-200 bg-zinc-50 focus:bg-white focus:outline-none focus:border-emerald-600 text-zinc-900 placeholder:text-zinc-400 transition-all"
-            />
-            <button
-              type="submit"
-              disabled={!inputQuery.trim() || isLoading}
-              className="p-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white transition-all shadow-xs active:scale-95 shrink-0 cursor-pointer"
-              aria-label="Send message"
-            >
-              <Send className="w-4 h-4" />
-            </button>
+          <form onSubmit={(e) => { e.preventDefault(); handleSendMessage(); }} className="px-3 pb-3 pt-2 bg-white shrink-0">
+            <div className="flex items-end gap-2 rounded-[20px] border border-zinc-200 bg-[#f7f9f8] p-1.5 pl-3 focus-within:border-emerald-500 focus-within:ring-4 focus-within:ring-emerald-500/10 transition">
+              <textarea
+                ref={inputRef}
+                rows={1}
+                value={inputQuery}
+                onChange={(e) => setInputQuery(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleSendMessage(); } }}
+                placeholder="Message in English or Roman Urdu…"
+                aria-label="Message Study Hub AI"
+                className="max-h-28 min-h-10 flex-1 resize-y bg-transparent py-2.5 text-xs text-zinc-900 placeholder:text-zinc-400 focus:outline-none"
+              />
+              <button type="submit" disabled={!inputQuery.trim() || isLoading} className="mb-0.5 flex h-9 w-9 items-center justify-center rounded-full bg-[#176b53] text-white transition hover:bg-[#125741] disabled:opacity-40 active:scale-95 shrink-0 cursor-pointer" aria-label="Send message" title="Send message (Enter)">
+                <Send className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="mt-1.5 px-2 text-[9px] text-zinc-400">Enter to send · Shift + Enter for a new line</p>
           </form>
-        </div>
+        </section>
       )}
     </div>
   );

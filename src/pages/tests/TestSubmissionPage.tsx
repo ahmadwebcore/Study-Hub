@@ -26,15 +26,11 @@ import { Modal } from '../../components/ui/Modal';
 import {
   testService,
   extractDayAndCleanTitle,
-  getLocalCertifiedResults,
-  getLocalTestStatuses,
   isDateToday,
   ensureQuestionsForTest,
 } from '../../services/testService';
 import { submissionService } from '../../services/submissionService';
-import { notificationService } from '../../services/notificationService';
 import { TestItem, ResultRecord } from '../../types';
-import { SAMPLE_TESTS, SAMPLE_SUBJECTS } from '../../data/sampleData';
 import { ACADEMIC_WEEKS } from '../../components/tests/DailyTestSeriesGrid';
 import { useRole } from '../../hooks/useRole';
 import { PDFViewerModal } from '../../components/books/PDFViewerModal';
@@ -48,12 +44,14 @@ interface UploadedPage {
   pageNumber: number;
 }
 
+const getPassingMarks = (test: TestItem) => test.passingMarks ?? Math.ceil(test.totalMarks * 0.4);
+
 export const TestSubmissionPage: React.FC = () => {
   const { user } = useRole();
   const [searchParams] = useSearchParams();
   const queryTestId = searchParams.get('testId');
 
-  const [tests, setTests] = useState<TestItem[]>(SAMPLE_TESTS);
+  const [tests, setTests] = useState<TestItem[]>([]);
   const [activeTest, setActiveTest] = useState<TestItem | null>(null);
   const [isRetakeMode, setIsRetakeMode] = useState<boolean>(false);
 
@@ -62,6 +60,7 @@ export const TestSubmissionPage: React.FC = () => {
   const [studentComment, setStudentComment] = useState<string>('');
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [successToast, setSuccessToast] = useState<string | null>(null);
+  const [submissionError, setSubmissionError] = useState(false);
   const [zoomPage, setZoomPage] = useState<UploadedPage | null>(null);
   const [pdfViewerTest, setPdfViewerTest] = useState<TestItem | null>(null);
 
@@ -94,10 +93,10 @@ export const TestSubmissionPage: React.FC = () => {
   // Load all tests, statuses, and certified grades
   const loadData = () => {
     testService.fetchTests(user?.id).then((data) => {
+      setTests(data || []);
       if (data && data.length > 0) {
-        setTests(data);
 
-        // Select active test: from URL query, or default to today's active test (Nov 17, 2026), or first
+        // Select a test from the URL or use the next item returned by the database.
         if (queryTestId) {
           const matched = data.find((t) => t.id === queryTestId);
           if (matched) setActiveTest(matched);
@@ -106,14 +105,18 @@ export const TestSubmissionPage: React.FC = () => {
           const todayMatch = data.find((t) => isDateToday(t.date, t.title, t.id)) || data.find((t) => t.status === 'ongoing') || data[0];
           setActiveTest(todayMatch);
         }
+      } else {
+        setActiveTest(null);
       }
     });
 
-    const localCert = getLocalCertifiedResults();
-    setCertifiedResults(localCert);
-
-    const statuses = getLocalTestStatuses();
-    setTestStatuses(statuses);
+    testService.fetchResults(user?.id).then(setCertifiedResults);
+    testService.fetchTests(user?.id).then((currentTests) => {
+      const statuses = Object.fromEntries(currentTests
+        .filter((test) => test.myAttempt)
+        .map((test) => [test.id, { status: test.myAttempt!.status, score: test.myAttempt!.totalScore }]));
+      setTestStatuses(statuses);
+    });
   };
 
   useEffect(() => {
@@ -171,52 +174,43 @@ export const TestSubmissionPage: React.FC = () => {
     );
   };
 
-  // Submit test solutions to Ahmad Sir
+  // Upload test pages and save the submission to Supabase.
   const handleSubmitTestSolution = async () => {
     if (!activeTest || uploadedPages.length === 0) return;
     setIsSubmitting(true);
+    setSubmissionError(false);
 
     try {
-      await new Promise((r) => setTimeout(r, 600));
+      if (!user?.id) throw new Error('Sign in with your student account before submitting.');
+      const pages = uploadedPages.filter((page): page is UploadedPage & { file: File } => Boolean(page.file));
+      if (pages.length !== uploadedPages.length) throw new Error('One or more answer pages are missing. Please upload them again.');
 
-      const fileNameSummary =
-        uploadedPages.length === 1
-          ? uploadedPages[0].name
-          : `${activeTest.subjectCode}_solution_${uploadedPages.length}_pages.pdf`;
-
-      await submissionService.createSubmission({
-        assignmentId: activeTest.id,
-        assignmentTitle: activeTest.title,
-        subjectName: activeTest.subjectName,
-        studentId: user?.id || 'usr_henza_noor',
-        studentName: user?.name || 'Henza Noor',
-        maxScore: activeTest.totalMarks || 30,
+      await submissionService.createTestPaperSubmission({
+        testId: activeTest.id,
+        studentId: user.id,
+        studentName: user.name || 'Student',
+        totalMarks: activeTest.totalMarks,
+        files: pages.map((page) => page.file),
+        previewUrls: pages.map((page) => page.previewUrl),
         comment: studentComment || (isRetakeMode ? 'Retake Attempt Solution Paper' : 'Daily Test Solution Paper'),
-        fileName: fileNameSummary,
-        fileSize: `${(uploadedPages.length * 1.4).toFixed(1)} MB`,
-        pageCount: uploadedPages.length,
-        pageThumbnails: uploadedPages.map((p) => p.previewUrl),
-        isRetest: isRetakeMode,
       });
 
-      notificationService.notifyStudentSubmission(
-        user?.name || 'Henza Noor',
-        activeTest.title
-      );
 
       setIsSubmitting(false);
+      uploadedPages.forEach((page) => URL.revokeObjectURL(page.previewUrl));
       setUploadedPages([]);
       setStudentComment('');
       setIsRetakeMode(false);
       setSuccessToast(
-        `🎉 30-Marks Answer Sheet for "${activeTest.subjectName}" submitted successfully! Ahmad Sir has been notified to evaluate and award certified marks.`
+        `Answer sheet for "${activeTest.subjectName}" saved. Your teacher has been notified to review it.`
       );
 
       // Refresh local test status
       loadData();
-    } catch {
+    } catch (error) {
       setIsSubmitting(false);
-      setSuccessToast('Submission completed and saved to examination ledger.');
+      setSubmissionError(true);
+      setSuccessToast(error instanceof Error ? error.message : 'The answer sheet could not be saved.');
     }
   };
 
@@ -226,13 +220,19 @@ export const TestSubmissionPage: React.FC = () => {
     : undefined;
   const activeLocalStatus = activeTest ? testStatuses[activeTest.id] : undefined;
   const isPreviouslyFailed =
-    (activeCertified && activeCertified.score < 15) || activeLocalStatus?.status === 'failed_retest';
+    (activeCertified && !activeCertified.passed) || activeLocalStatus?.status === 'failed_retest';
 
   const activeDayAndTitle = activeTest
     ? extractDayAndCleanTitle(activeTest.title, activeTest.date)
     : { day: 'Tuesday', cleanTitle: '', isUrdu: false };
 
   // Sort tests: Newest / Today's test at the VERY TOP, followed by scheduled tests
+  const availableSubjects = Array.from(new Map(tests.map((test) => [test.subjectId, {
+    id: test.subjectId,
+    name: test.subjectName,
+    code: test.subjectCode,
+  }])).values());
+
   const sortedTests = [...tests].sort((a, b) => {
     const isTodayA = isDateToday(a.date, a.title, a.id);
     const isTodayB = isDateToday(b.date, b.title, b.id);
@@ -282,10 +282,10 @@ export const TestSubmissionPage: React.FC = () => {
       return isDateToday(test.date, test.title, test.id);
     }
     if (filterTab === 'passed') {
-      return (cert && cert.passed) || stat === 'passed' || (cert && cert.score >= 15);
+      return (cert && cert.passed) || stat === 'passed' || (cert && cert.score >= getPassingMarks(test));
     }
     if (filterTab === 'retest') {
-      return (cert && cert.score < 15) || stat === 'failed_retest';
+      return (cert && cert.score < getPassingMarks(test)) || stat === 'failed_retest';
     }
     if (filterTab === 'under_review') {
       return stat === 'submitted' && !cert;
@@ -326,9 +326,9 @@ export const TestSubmissionPage: React.FC = () => {
 
       {/* Floating Success Toast */}
       {successToast && (
-        <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-300 text-[#142D27] flex items-center justify-between text-xs font-semibold shadow-md animate-in fade-in duration-200">
+        <div className={`p-4 rounded-2xl border flex items-center justify-between text-xs font-semibold shadow-md animate-in fade-in duration-200 ${submissionError ? 'bg-rose-50 border-rose-300 text-rose-950' : 'bg-emerald-50 border-emerald-300 text-[#142D27]'}`}>
           <span className="flex items-center gap-2.5">
-            <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
+            {submissionError ? <AlertCircle className="w-5 h-5 text-rose-600 shrink-0" /> : <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />}
             <span>{successToast}</span>
           </span>
           <button
@@ -346,7 +346,7 @@ export const TestSubmissionPage: React.FC = () => {
           <div className="flex items-center gap-2.5">
             <h1 className="text-2xl font-bold text-white font-serif">Daily Test Submission Terminal</h1>
             <Badge variant="primary" size="sm" dot>
-              30 Marks BISE DG Khan Pattern
+              {activeTest ? `${activeTest.totalMarks} Marks · ${activeTest.type}` : 'Teacher assigned assessments'}
             </Badge>
           </div>
           <p className="text-xs sm:text-sm text-zinc-400 mt-1">
@@ -386,7 +386,7 @@ export const TestSubmissionPage: React.FC = () => {
                     {activeTest.subjectCode}
                   </span>
                   <span className="px-2.5 py-0.5 rounded-md bg-emerald-50 text-emerald-800 text-[11px] font-bold border border-emerald-200">
-                    30 Marks Total
+                    {activeTest.totalMarks} Marks Total
                   </span>
                 </div>
 
@@ -396,7 +396,7 @@ export const TestSubmissionPage: React.FC = () => {
                     {activeTest.durationMinutes || 45} Mins
                   </span>
                   <span>&bull;</span>
-                  <span className="text-emerald-700 font-bold">Passing: 15 / 30 (50%)</span>
+                  <span className="text-emerald-700 font-bold">Passing: {activeTest.passingMarks ?? Math.ceil(activeTest.totalMarks * 0.4)} / {activeTest.totalMarks}</span>
                 </div>
               </div>
 
@@ -406,7 +406,7 @@ export const TestSubmissionPage: React.FC = () => {
                   <bdi>{activeDayAndTitle.cleanTitle}</bdi>
                 </h2>
                 <p className="text-xs text-[#557067] font-medium mt-1">
-                  {activeTest.subjectName} &bull; BISE DG Khan FA-IT Examination Standard
+                  {activeTest.subjectName} &bull; {activeTest.type}
                 </p>
               </div>
 
@@ -420,7 +420,7 @@ export const TestSubmissionPage: React.FC = () => {
                     </span>
                     <p className="text-[11px] text-rose-700 mt-0.5">
                       Your previous score was{' '}
-                      <strong>{activeCertified?.score ?? activeLocalStatus?.score ?? 11}/30</strong>. Submit fresh, corrected answer sheets to clear the 15-mark passing threshold.
+                      <strong>{activeCertified?.score ?? activeLocalStatus?.score ?? '—'}/{activeTest.totalMarks}</strong>. Submit a corrected answer sheet to reach the passing mark of {getPassingMarks(activeTest)}.
                     </p>
                   </div>
                 </div>
@@ -448,7 +448,7 @@ export const TestSubmissionPage: React.FC = () => {
                     </div>
                     {activeCertified.feedback && (
                       <p className="text-[11px] mt-1 italic opacity-90">
-                        &quot;{activeCertified.feedback}&quot; — Ahmad (Faculty Lead)
+                        &quot;{activeCertified.feedback}&quot; — Teacher
                       </p>
                     )}
                   </div>
@@ -466,7 +466,7 @@ export const TestSubmissionPage: React.FC = () => {
 
                 {activeTest.instructions && (
                   <div className="p-3 rounded-2xl bg-[#F7F9F8] border border-[#e1ede7] text-xs">
-                    <span className="font-bold text-[#142D27] block mb-1">✍️ Ahmad&apos;s Teacher Instructions:</span>
+                    <span className="font-bold text-[#142D27] block mb-1">✍️ Teacher Instructions:</span>
                     <p className="font-urdu text-[13px] text-right dir-rtl leading-loose text-[#142D27]">
                       {activeTest.instructions}
                     </p>
@@ -474,7 +474,7 @@ export const TestSubmissionPage: React.FC = () => {
                 )}
               </div>
 
-              {/* CURATED QUESTION PAPER BREAKDOWN (30 Marks BISE DG Khan) */}
+              {/* Saved test questions and instructions from Supabase */}
               {(() => {
                 const fullTest = ensureQuestionsForTest(activeTest);
                 const questions = fullTest.questions || [];
@@ -487,20 +487,20 @@ export const TestSubmissionPage: React.FC = () => {
                     {/* Official Examination Paper Header */}
                     <div className="p-4 rounded-2xl bg-zinc-900 text-white space-y-2">
                       <div className="flex flex-wrap items-center justify-between text-[10px] font-mono font-bold text-emerald-400 border-b border-white/10 pb-1.5">
-                        <span>BISE DERA GHAZI KHAN BOARD</span>
-                        <span>FA-IT DIAGNOSTIC ASSESSMENT 2026–2027</span>
+                        <span>{activeTest.type}</span>
+                        <span>{activeTest.date}</span>
                       </div>
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 pt-0.5">
                         <span className="text-xs font-bold text-white truncate">
                           {activeTest.subjectName} ({activeTest.subjectCode})
                         </span>
                         <span className="text-[11px] text-zinc-300 font-mono">
-                          Roll No: <strong>SH-2026-001 (Henza Noor)</strong>
+                          Student: <strong>{user?.name || 'Signed in student'}</strong>
                         </span>
                       </div>
                       <div className="flex items-center justify-between text-[11px] text-zinc-300 pt-1 border-t border-white/10">
                         <span>Time: {activeTest.durationMinutes || 45} Mins</span>
-                        <span className="font-bold text-emerald-400">Total: 30 Marks &bull; Pass: 15 (50%)</span>
+                        <span className="font-bold text-emerald-400">Total: {activeTest.totalMarks} Marks &bull; Pass: {activeTest.passingMarks ?? Math.ceil(activeTest.totalMarks * 0.4)}</span>
                       </div>
                     </div>
 
@@ -508,10 +508,10 @@ export const TestSubmissionPage: React.FC = () => {
                     <div className="p-3.5 rounded-2xl bg-[#F7F9F8] border border-[#e1ede7] space-y-2.5">
                       <div className="flex items-center justify-between pb-1.5 border-b border-[#e1ede7]">
                         <span className="text-xs font-bold text-[#142D27]">
-                          حصہ اوّل — کثیر الانتخابی سوالات (Section A: Objective MCQs)
+                          Objective questions ({mcqQuestions.length})
                         </span>
                         <span className="text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
-                          10 Marks
+                          {mcqQuestions.reduce((sum, question) => sum + Number(question.marks || 0), 0)} Marks
                         </span>
                       </div>
                       {mcqQuestions.length > 0 ? (
@@ -547,8 +547,8 @@ export const TestSubmissionPage: React.FC = () => {
                         </div>
                       ) : (
                         <div className="p-3 rounded-xl bg-white border border-[#e1ede7] text-xs text-[#263B35] space-y-1">
-                          <p className="font-bold text-[#142D27]">درسی کتاب کے سبق اور خلاصہ سے 10 اہم کثیر الانتخابی سوالات حل کریں:</p>
-                          <p className="text-[11px] text-[#557067]">درست جواب کا انتخاب کر کے جوابی کاپی پر نمبر شمار کے ساتھ واضح تحریر کریں۔</p>
+                          <p className="font-bold text-[#142D27]">No objective questions have been added for this test yet.</p>
+                          <p className="text-[11px] text-[#557067]">Ask your teacher to publish the questions, or follow the saved test instructions.</p>
                         </div>
                       )}
                     </div>
@@ -557,10 +557,10 @@ export const TestSubmissionPage: React.FC = () => {
                     <div className="p-3.5 rounded-2xl bg-[#F7F9F8] border border-[#e1ede7] space-y-2.5">
                       <div className="flex items-center justify-between pb-1.5 border-b border-[#e1ede7]">
                         <span className="text-xs font-bold text-[#142D27]">
-                          حصہ دوم — مختصر سوالات (Section B: Short Questions)
+                          Written questions ({shortQuestions.length})
                         </span>
                         <span className="text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
-                          10 Marks (5 &times; 2M)
+                          {shortQuestions.reduce((sum, question) => sum + Number(question.marks || 0), 0)} Marks
                         </span>
                       </div>
                       <div className="space-y-2">
@@ -583,12 +583,7 @@ export const TestSubmissionPage: React.FC = () => {
                           })
                         ) : (
                           <>
-                            <div className="p-2.5 rounded-xl bg-white border border-[#e1ede7] text-xs font-urdu text-right dir-rtl leading-loose text-[#142D27]">
-                              س 1: دیے گئے نصابی سبق کے مرکزی خیال، مصنف کے تعارف یا بنیادی اصطلاح کی مختصر تعریف کریں۔
-                            </div>
-                            <div className="p-2.5 rounded-xl bg-white border border-[#e1ede7] text-xs font-urdu text-right dir-rtl leading-loose text-[#142D27]">
-                              س 2: بورڈ پیٹرن کے مطابق اہم فنی و تکنیکی نکات کو 3 سے 4 لائنوں میں خوشخط تحریر کریں۔
-                            </div>
+                            <div className="p-2.5 rounded-xl bg-white border border-[#e1ede7] text-xs text-[#557067]">No written questions have been added for this test yet.</div>
                           </>
                         )}
                       </div>
@@ -598,10 +593,10 @@ export const TestSubmissionPage: React.FC = () => {
                     <div className="p-3.5 rounded-2xl bg-[#F7F9F8] border border-[#e1ede7] space-y-2.5">
                       <div className="flex items-center justify-between pb-1.5 border-b border-[#e1ede7]">
                         <span className="text-xs font-bold text-[#142D27]">
-                          حصہ سوم — تفصیلی سوال و خاکہ (Section C: Long / Essay / Diagram)
+                          Extended questions ({longQuestions.length})
                         </span>
                         <span className="text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
-                          10 Marks
+                          {longQuestions.reduce((sum, question) => sum + Number(question.marks || 0), 0)} Marks
                         </span>
                       </div>
                       {longQuestions.length > 0 ? (
@@ -626,9 +621,7 @@ export const TestSubmissionPage: React.FC = () => {
                         })
                       ) : (
                         <div className="p-3 rounded-xl bg-white border border-[#e1ede7] text-xs">
-                          <p className="font-urdu text-[13px] font-bold text-right dir-rtl leading-loose text-[#142D27]">
-                            سوال: عنوان کا مکمل جامع خلاصہ، متعلقہ خاکہ (Diagram)، تعریفات یا تشریح خوشخط تحریر کریں۔
-                          </p>
+                          <p className="text-[#557067]">No extended questions have been added for this test yet.</p>
                         </div>
                       )}
                     </div>
@@ -730,7 +723,7 @@ export const TestSubmissionPage: React.FC = () => {
                     </div>
                     <p className="text-xs font-bold text-[#142D27]">No pages captured yet</p>
                     <p className="text-[11px] text-[#7d9990] max-w-xs mx-auto leading-relaxed">
-                      Tap <strong>Take Photo</strong> on your phone to capture each handwritten page of your solution. Passing is 15/30 marks.
+                      Tap <strong>Take Photo</strong> on your phone to capture each handwritten page. Passing mark: {activeTest ? getPassingMarks(activeTest) : '—'}.
                     </p>
                   </div>
                 ) : (
@@ -800,7 +793,7 @@ export const TestSubmissionPage: React.FC = () => {
               {/* Student Remarks / Notes */}
               <div className="mt-3.5">
                 <label className="text-xs font-bold text-[#142D27] block mb-1">
-                  Optional Note for Ahmad Sir:
+                  Optional note for your teacher:
                 </label>
                 <textarea
                   rows={2}
@@ -824,10 +817,10 @@ export const TestSubmissionPage: React.FC = () => {
               >
                 {isSubmitting
                   ? 'Submitting Answer Sheets...'
-                  : `Submit 30-Marks Test (${uploadedPages.length} Pages)`}
+                      : `Submit Test (${uploadedPages.length} Pages)`}
               </Button>
               <p className="text-[10px] text-center text-[#7d9990] mt-1.5">
-                Once submitted, Ahmad Sir verifies handwritten work &amp; issues official certified marks.
+                Your linked teacher can review this submission and publish the marks to your dashboard.
               </p>
             </div>
           </div>
@@ -845,7 +838,7 @@ export const TestSubmissionPage: React.FC = () => {
               </span>
             </h2>
             <p className="text-xs text-[#557067] mt-0.5">
-              Complete archive from past months through Feb 28, 2027. Newest and active tests at the top. Retake any test to improve your score.
+              Tests published for your account appear here. Newest and active tests are shown first.
             </p>
           </div>
 
@@ -876,7 +869,7 @@ export const TestSubmissionPage: React.FC = () => {
             {/* 2. Subject Dropdown */}
             <div className="flex flex-col gap-1">
               <label className="text-[10px] font-bold text-zinc-500 uppercase tracking-wider">
-                Subject ({SAMPLE_SUBJECTS.length})
+                Subject ({availableSubjects.length})
               </label>
               <div className="relative">
                 <select
@@ -885,8 +878,8 @@ export const TestSubmissionPage: React.FC = () => {
                   style={{ WebkitAppearance: 'none', MozAppearance: 'none', appearance: 'none', backgroundImage: 'none' }}
                   className="w-full h-9 px-3 pr-8 rounded-xl border border-zinc-200 bg-white text-xs font-semibold text-zinc-800 hover:border-zinc-300 focus:border-emerald-500 focus:outline-none transition-colors appearance-none cursor-pointer"
                 >
-                  <option value="all">All {SAMPLE_SUBJECTS.length} Subjects</option>
-                  {SAMPLE_SUBJECTS.map((s) => (
+                  <option value="all">All {availableSubjects.length} Subjects</option>
+                  {availableSubjects.map((s) => (
                     <option key={s.id} value={s.id}>
                       {s.name} ({s.code})
                     </option>
@@ -910,8 +903,8 @@ export const TestSubmissionPage: React.FC = () => {
                 >
                   <option value="all">All Tests ({tests.length})</option>
                   <option value="today">Today's Active</option>
-                  <option value="passed">Passed (15-30 Marks)</option>
-                  <option value="retest">Retest Needed (&lt;15 Marks)</option>
+                  <option value="passed">Passed</option>
+                  <option value="retest">Retest Needed</option>
                   <option value="under_review">Awaiting Check</option>
                 </select>
                 <ChevronDown className="w-3.5 h-3.5 text-zinc-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -992,8 +985,9 @@ export const TestSubmissionPage: React.FC = () => {
               const cert = certifiedResults.find((r) => r.testId === test.id);
               const statusInfo = testStatuses[test.id];
               const score = cert?.score ?? statusInfo?.score ?? test.studentScore;
-              const isPassed = (cert && cert.passed) || (score !== undefined && score >= 15);
-              const isRetest = (cert && !cert.passed) || (score !== undefined && score < 15);
+              const passingMarks = getPassingMarks(test);
+              const isPassed = (cert && cert.passed) || (score !== undefined && score >= passingMarks);
+              const isRetest = (cert && !cert.passed) || (score !== undefined && score < passingMarks);
               const isSubmitted = statusInfo?.status === 'submitted' && !cert;
               const isSelected = activeTest?.id === test.id;
 
@@ -1028,7 +1022,7 @@ export const TestSubmissionPage: React.FC = () => {
                       </div>
 
                       <div className="flex items-center gap-1 text-[11px] font-bold text-emerald-700">
-                        <span>30M</span>
+                        <span>{test.totalMarks}M</span>
                         <span className="text-zinc-300">&bull;</span>
                         <span className="text-zinc-500 font-semibold">{test.durationMinutes || 45}m</span>
                       </div>
@@ -1066,7 +1060,7 @@ export const TestSubmissionPage: React.FC = () => {
                             <AlertCircle className="w-3.5 h-3.5 text-rose-600 shrink-0" />
                             Score: {score}/30 &bull; Retest
                           </span>
-                          <span className="text-[10px] font-bold text-rose-700">&lt;15 Pass</span>
+                          <span className="text-[10px] font-bold text-rose-700">&lt;{passingMarks} Pass</span>
                         </div>
                       ) : isSubmitted ? (
                         <div className="p-1.5 px-2.5 rounded-xl bg-blue-50 border border-blue-200 text-xs flex items-center justify-between">

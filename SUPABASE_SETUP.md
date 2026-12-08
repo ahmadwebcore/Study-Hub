@@ -1,5 +1,23 @@
 # StudyHub — Supabase Setup & Deployment Guide
 
+## Live verification status — December 8, 2026
+
+The CLI is linked to project `xobngxwmlmkmicpkloxd`. Migrations
+`20261207000001`, `20261207000003`, `20261207000004`, and `20261208000001`
+were applied and recorded in migration history. The test paper, notification,
+and direct message tables exist with RLS enabled.
+
+An administrative query found one Auth user (teacher), zero student profiles,
+and zero invitations in this project. Actual student sign-in, submission,
+grading, and cross-account notification delivery remain unverified. Locate
+the existing students' project before connecting or migrating their accounts.
+
+Earlier schema was installed outside CLI migration history. Do not blindly
+run all pending migrations: inspect existing schema first and exclude the
+optional demo seed. Direct chat requires the December 8 migration. Other
+legacy local-only flows still require further auditing. The AI Edge Function
+and its provider secret require separate deployment verification.
+
 This guide walks you through provisioning, configuring, and verifying the production-grade Supabase backend for **StudyHub**.
 
 ---
@@ -27,11 +45,10 @@ This guide walks you through provisioning, configuring, and verifying the produc
 ## Step 2: Configure Environment Variables
 
 1. In your Supabase project dashboard, navigate to **Project Settings** (gear icon in sidebar) -> **API**.
-2. Locate the following two values:
+2. Locate the following two frontend-safe values:
    - **Project URL**: (e.g., `https://abcdefghijklm.supabase.co`)
    - **Project API Keys** -> `anon` / `public`: (a long JWT string)
-   > [!WARNING]
-   > Never use or expose the `service_role` key in frontend code. Only use the `anon` public key.
+   > The anon/publishable key is public by design and relies on strict RLS. Never put the `service_role` key or an AI provider key in a `VITE_*` variable.
 
 3. In the root directory of the StudyHub project, create a `.env` file from `.env.example`:
    ```bash
@@ -57,6 +74,8 @@ StudyHub includes version-controlled SQL migrations located in `supabase/migrati
 2. Click **New query**.
 3. Run the migrations **in numerical order**:
 
+If SQL Editor reports `relation "public.profiles" does not exist`, first run migration 1 against this same Supabase project. It creates the core `profiles` table used by the later migrations.
+
 ### Migration 1: Core Schema & Enums
 - Copy the entire contents of [`supabase/migrations/20261112000001_initial_schema.sql`](file:///c:/Users/Bilal%20Ahmad/Desktop/Study%20Hub/supabase/migrations/20261112000001_initial_schema.sql).
 - Paste into SQL Editor and click **Run**.
@@ -72,33 +91,42 @@ StudyHub includes version-controlled SQL migrations located in `supabase/migrati
 - Paste into SQL Editor and click **Run**.
 - *Configures*: Private buckets `student-submissions` and `syllabus-materials` with strict storage RLS policies.
 
-### Migration 4: Initial Academic Curriculum Seed Data (Optional)
+### Migration 4: Demo Curriculum Seed Data (Optional)
 - Copy the entire contents of [`supabase/migrations/20261112000004_seed_data.sql`](file:///c:/Users/Bilal%20Ahmad/Desktop/Study%20Hub/supabase/migrations/20261112000004_seed_data.sql).
 - Paste into SQL Editor and click **Run**.
-- *Seeds*: Standard STEM subjects (Advanced Calculus, Quantum Mechanics, Organic Chemistry, Classical Mechanics), syllabus units, diagnostic tests, assignments, and sample schedule.
+- This is demonstration data, not your real students or Study Hub curriculum. Skip it in production.
+
+### Required application migrations: 5–12
+
+Run these files in order after the core schema and RLS migrations. Paste one file at a time into SQL Editor and click **Run**. For a production database with real student accounts, **skip the demo seed migration above**.
+
+5. [`20261112000005_phase3_academic_management.sql`](supabase/migrations/20261112000005_phase3_academic_management.sql) — academic management tables and fields.
+6. [`20261112000006_phase4_planner_assignments.sql`](supabase/migrations/20261112000006_phase4_planner_assignments.sql) — planner and assignment schema.
+7. [`20261112000007_phase5_test_center_marking.sql`](supabase/migrations/20261112000007_phase5_test_center_marking.sql) — online tests, attempts, answers, and marking columns.
+8. [`20261113000008_teacher_two_factor.sql`](supabase/migrations/20261113000008_teacher_two_factor.sql) — teacher MFA data and policies.
+9. [`20261207000001_teacher_student_relationship.sql`](supabase/migrations/20261207000001_teacher_student_relationship.sql) — links students to the inviting teacher and scopes reads by that link.
+10. [`20261207000002_backfill_first_teacher_profile.sql`](supabase/migrations/20261207000002_backfill_first_teacher_profile.sql) — repairs a missing first teacher profile only when there is exactly one Auth user and no profile rows.
+11. [`20261207000003_test_paper_submissions.sql`](supabase/migrations/20261207000003_test_paper_submissions.sql) — private handwritten test uploads, teacher marking, and published student results.
+12. [`20261207000004_persistent_dashboard_notifications.sql`](supabase/migrations/20261207000004_persistent_dashboard_notifications.sql) — saved, per-user alerts for invites, test submissions, and graded results.
+
+If migrations 1–8 are already applied, run only migrations 9–12. These files add tables, policies, triggers, and relationship columns; they do not delete student profile rows. Do not run the optional seed migration against real student data.
 
 ---
 
-## Step 4: Create the Initial Teacher / Admin Account
+## Step 4: Create the Initial Teacher Account
 
 The teacher serves as the administrator of the LMS.
 
 ### Method A: Through StudyHub Web UI (Recommended)
 1. Open StudyHub at `http://localhost:5173/login`.
 2. Select the **Teacher Portal** tab.
-3. Enter your teacher credentials (e.g. `teacher@studyhub.edu` and a secure password).
+3. Enter the teacher's real Supabase Auth email and private password. The app no longer accepts sample credentials.
 4. If this is a fresh setup with email verification enabled, check your email inbox to confirm your account.
-5. Once logged in, your profile is created automatically in `public.profiles` with `role = 'teacher'`.
+5. The auth trigger creates the teacher profile in `public.profiles`; confirm its actual role before inviting students.
 
 ### Method B: Through Supabase Dashboard
 1. Go to **Authentication** -> **Users** -> **Add user** -> **Create user**.
-2. Enter email: `teacher@studyhub.edu` and set a password. Auto-confirm email if desired.
-3. Run this single query in the **SQL Editor** to ensure the initial profile has the teacher role:
-   ```sql
-   UPDATE public.profiles
-   SET role = 'teacher', full_name = 'Dr. Clara Evans'
-   WHERE email = 'teacher@studyhub.edu';
-   ```
+2. Enter the teacher's real account details. Avoid sample identities and verify the profile row created by the auth trigger.
 
 ---
 
@@ -116,13 +144,12 @@ StudyHub enforces an invitation-only onboarding flow for students.
    - Course: `Advanced STEM Honors`
    - Board: `Cambridge International (CIE / A-Levels)`
    - Academic Session: `2026–2027`
-5. Click **Create & Send Invitation**.
-6. The modal displays a secure invitation link:
+5. Click **Create Invitation**.
+6. Copy the secure invitation link shown in the modal and share it with the student:
    ```
    http://localhost:5173/accept-invite?token=inv_sec_...
    ```
-7. Copy this link and send it to the student.
-8. The student opens the link, sets their password, and immediately accesses their personalized student dashboard.
+7. The student opens the link, creates their account, confirms it through Supabase Auth if email confirmation is enabled, and then accesses their own student dashboard.
 
 ---
 
@@ -146,18 +173,31 @@ In Supabase Dashboard under **Authentication** -> **URL Configuration**:
 Under **Authentication** -> **Email Templates**:
 - Customize the Confirmation, Invite, and Reset Password email templates with the StudyHub branding colors (`#14B866` and `#142D27`).
 
+### Protected Gemini assistant (optional)
+
+The browser calls the `study-hub-ai` Supabase Edge Function. Store the Gemini key in Supabase Function Secrets, never in a `VITE_*` variable or browser storage:
+
+```bash
+npx supabase login
+npx supabase link --project-ref YOUR_PROJECT_REF
+npx supabase secrets set GEMINI_API_KEY=YOUR_GEMINI_KEY
+npx supabase functions deploy study-hub-ai
+```
+
+Remove any existing `VITE_GEMINI_API_KEY` from Vercel and rotate that key, since earlier builds could have embedded it in browser JavaScript. The Supabase URL and anon key remain browser-visible by design; RLS controls data access.
+
 ---
 
 ## Step 8: Verification Checklist
 
 | Test Item | Expected Result | Verified |
 |---|---|---|
-| Teacher Login | Authenticates and lands on `/` with Teacher Command Center | Yes |
-| Student Login | Authenticates and lands on `/` with Student Dashboard | Yes |
-| Role Guard | Student navigating to `/students` is redirected with access denied notice | Yes |
-| Direct RLS Check | Querying another user's submissions via REST API returns empty array | Yes |
-| Storage Access | Unsigned URLs to submission files return 403 Forbidden | Yes |
-| Role Escalation | Attempting to update `role = 'teacher'` via client API fails with trigger exception | Yes |
+| Teacher Login | Real Supabase Auth account with teacher role and Supabase MFA | Not verified in this workspace |
+| Student Login | Redeemed invite, confirmed email, and Supabase MFA | Not verified in this workspace |
+| Student roster | Reads linked student profiles from Supabase | Requires teacher sign-in and migration 9; roster contents not verified here |
+| Test submissions | Reads linked `test_attempts` and handwritten test papers; grading writes `results` | Requires migrations 9–11; end-to-end submit/grade not verified here |
+| Dashboard notifications | Stored per account, marked read in Supabase, and sent by database triggers | Requires migration 12; end-to-end notification not verified here |
+| AI key protection | Server-only Edge Function secret | Code ready; function secret/deploy requires Supabase CLI setup |
 
 ---
 
@@ -166,4 +206,4 @@ Under **Authentication** -> **Email Templates**:
 - **"Invalid API key" error**: Verify that `VITE_SUPABASE_ANON_KEY` in `.env` contains the full public JWT and no surrounding quotes or whitespace.
 - **"Network error / Failed to fetch"**: Check that `VITE_SUPABASE_URL` begins with `https://` and does not include trailing slashes.
 - **Vite not reloading `.env`**: Stop the dev server (`Ctrl+C`), and re-run `npm.cmd run dev`.
-- **Operating in Demo Mode**: If credentials are unset or invalid, StudyHub automatically switches to safe Demo & Preview mode so the application remains fully interactive without crashing.
+- **Operating in Demo Mode**: The app does not fabricate teacher/student sessions, credentials, roster entries, tests, or results when Supabase is unavailable.

@@ -20,13 +20,11 @@ import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
 import { Badge } from '../../components/ui/Badge';
 import { Modal } from '../../components/ui/Modal';
-import { SAMPLE_SYLLABUS, SAMPLE_SUBJECTS } from '../../data/sampleData';
 import { SyllabusUnit, SyllabusTopic, Subject } from '../../types';
 import { useRole } from '../../hooks/useRole';
 import { syllabusService } from '../../services/syllabusService';
 import { subjectService } from '../../services/subjectService';
 import { taskService } from '../../services/taskService';
-import { emailService } from '../../services/emailService';
 
 const chapterSchema = z.object({
   title: z.string().min(3, 'Chapter title must be at least 3 characters'),
@@ -47,26 +45,9 @@ type TopicFormData = z.infer<typeof topicSchema>;
 
 export const SyllabusPage: React.FC = () => {
   const { role, user } = useRole();
-  const [subjects, setSubjects] = useState<Subject[]>(SAMPLE_SUBJECTS);
-  const [selectedSubjectId, setSelectedSubjectId] = useState<string>('sub_02');
-  const [syllabusList, setSyllabusList] = useState<SyllabusUnit[]>(() => {
-    try {
-      const raw = localStorage.getItem('studyhub_syllabus_progress_v3');
-      const localMap = raw ? JSON.parse(raw) : {};
-      const urduUnits = SAMPLE_SYLLABUS.filter((u) => u.subjectId === 'sub_02');
-      return urduUnits.map((u) => {
-        const topics = u.topics.map((t) => {
-          const st = localMap[t.id] || (t.completed ? 'completed' : t.progressStatus || 'not_started');
-          return { ...t, completed: st === 'completed', progressStatus: st };
-        });
-        const completedCount = topics.filter((t) => t.completed).length;
-        const progress = topics.length > 0 ? Math.round((completedCount / topics.length) * 100) : 0;
-        return { ...u, topics, progress };
-      });
-    } catch {
-      return SAMPLE_SYLLABUS.filter((u) => u.subjectId === 'sub_02');
-    }
-  });
+  const [subjects, setSubjects] = useState<Subject[]>([]);
+  const [selectedSubjectId, setSelectedSubjectId] = useState<string>('');
+  const [syllabusList, setSyllabusList] = useState<SyllabusUnit[]>([]);
   const [selectedChapterId, setSelectedChapterId] = useState<string>('all');
   const [selectedTopicStatus, setSelectedTopicStatus] = useState<string>('all');
   const [activeNotesTopic, setActiveNotesTopic] = useState<{ topic: SyllabusTopic; unitTitle: string } | null>(null);
@@ -107,13 +88,13 @@ export const SyllabusPage: React.FC = () => {
       if (mounted) {
         setSyllabusList(data || []);
       }
-    });
+    }).catch(error => { if (mounted) setSuccessToast(error.message); });
     return () => {
       mounted = false;
     };
   }, [selectedSubjectId, user?.id]);
 
-  const currentSubject = subjects.find((s) => s.id === selectedSubjectId) || subjects[0] || SAMPLE_SUBJECTS[0];
+  const currentSubject = subjects.find((s) => s.id === selectedSubjectId) || subjects[0];
 
   // Forms
   const {
@@ -177,6 +158,8 @@ export const SyllabusPage: React.FC = () => {
     else if (currentStatus === 'in_progress') nextStatus = 'completed';
     else nextStatus = 'not_started';
 
+    const result = await syllabusService.updateStudentTopicProgress(user.id, topic.id, nextStatus);
+    if (result.error) { setSuccessToast(result.error.message); return; }
     setSyllabusList((prev) =>
       prev.map((unit) => {
         if (unit.id !== unitId) return unit;
@@ -196,7 +179,7 @@ export const SyllabusPage: React.FC = () => {
       })
     );
 
-    await syllabusService.updateStudentTopicProgress(user?.id || 'faculty_lead_ahmad', topic.id, nextStatus);
+
 
     const statusLabel =
       nextStatus === 'completed'
@@ -240,24 +223,12 @@ export const SyllabusPage: React.FC = () => {
       // Auto-generate daily tasks across weekdays with Sunday OFF
       taskService.generateDailyTasksFromSource({
         sourceType: 'syllabus',
-        sourceTitle: `${currentSubject.name}: ${data.title}`,
+        sourceTitle: `${currentSubject?.name}: ${data.title}`,
         subjectId: selectedSubjectId,
-        subjectName: currentSubject.name,
-        subjectCode: currentSubject.code,
+        subjectName: currentSubject?.name || '',
+        subjectCode: currentSubject?.code || '',
         totalPagesOrTopics: 12,
         startPage: 1,
-      });
-
-      const studentGmail = emailService.getStudentConfiguredEmail();
-      const teacherGmail = emailService.getTeacherConfiguredEmail();
-      emailService.sendManualDirectEmail({
-        senderEmail: teacherGmail,
-        senderName: user?.name || 'Ahmad',
-        recipientEmail: studentGmail,
-        recipientName: 'Student Scholar',
-        subject: `📋 Syllabus Daily Tasks Assigned: ${data.title}`,
-        message: `New syllabus chapter "${data.title}" has been scheduled into daily study targets across Monday to Saturday.\n\n• Subject: ${currentSubject.name}\n• Sunday Policy: Mandatory Rest Day (Zero tasks scheduled)\n• Pakistan Holiday Policy: Gazetted public holidays are observed with zero homework.\n\nLog in to your StudyHub student portal to track progress and submit notes.`,
-        category: 'system',
       });
 
       setIsChapterModalOpen(false);
@@ -356,9 +327,9 @@ export const SyllabusPage: React.FC = () => {
 
     taskService.createCustomTask({
       title: manualTaskTitle.trim(),
-      description: `Manual target for ${currentSubject.name}`,
+      description: `Manual target for ${currentSubject?.name}`,
       subjectId: selectedSubjectId,
-      subjectName: currentSubject.name,
+      subjectName: currentSubject?.name || '',
       dueDate: manualTaskDate,
       estimatedMinutes: manualTaskMinutes,
     });
@@ -505,14 +476,14 @@ export const SyllabusPage: React.FC = () => {
           <div className="space-y-1">
             <div className="flex items-center gap-2">
               <span className="text-xs font-bold text-[#14B866] uppercase tracking-wider">
-                {currentSubject.course || '1st Year FA-IT (BISE DG Khan)'} Track
+                {currentSubject?.course || '1st Year FA-IT (BISE DG Khan)'} Track
               </span>
               <span className="text-xs text-[#7d9990]">&bull;</span>
-              <span className="text-xs text-[#557067]">Session: {currentSubject.academicSession || '2026-2027'}</span>
+              <span className="text-xs text-[#557067]">Session: {currentSubject?.academicSession || '2026-2027'}</span>
               <span className="text-xs text-[#7d9990]">&bull;</span>
-              <span className="text-xs text-[#557067]">Faculty: {currentSubject.teacherName}</span>
+              <span className="text-xs text-[#557067]">Faculty: {currentSubject?.teacherName}</span>
             </div>
-            <h3 className="text-xl font-bold text-[#142D27]">{currentSubject.name}</h3>
+            <h3 className="text-xl font-bold text-[#142D27]">{currentSubject?.name}</h3>
             <p className="text-xs text-[#557067]">
               {syllabusList.length} formal chapters with {allTopics.length} topic checkpoints mapped to examination standards.
             </p>
@@ -763,7 +734,7 @@ export const SyllabusPage: React.FC = () => {
         isOpen={isChapterModalOpen}
         onClose={() => setIsChapterModalOpen(false)}
         title={editingChapter ? 'Edit Chapter Unit' : 'Create Syllabus Chapter'}
-        description={`Configure modular chapter for ${currentSubject.name}.`}
+        description={`Configure modular chapter for ${currentSubject?.name}.`}
       >
         <form onSubmit={handleChapterSubmit(onSaveChapter)} className="space-y-4">
           <div className="grid grid-cols-4 gap-3">

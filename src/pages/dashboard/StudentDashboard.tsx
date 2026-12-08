@@ -15,27 +15,26 @@ import {
   Sparkles,
   BookOpen,
   CalendarCheck,
-  ExternalLink,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useRole } from '../../hooks/useRole';
 import { taskService, DailyTask } from '../../services/taskService';
 import { testService, isDateToday } from '../../services/testService';
 import { TestItem, ResultRecord } from '../../types';
-import { SAMPLE_TESTS } from '../../data/sampleData';
 import { DailyTestSeriesGrid } from '../../components/tests/DailyTestSeriesGrid';
 import { BISEDGKhanModal } from '../../components/board/BISEDGKhanModal';
 import { ChangePasswordModal } from '../../components/auth/ChangePasswordModal';
 import { PDFViewerModal } from '../../components/books/PDFViewerModal';
 import { attendanceService, AttendanceRecord } from '../../services/attendanceService';
-import { notificationService } from '../../services/notificationService';
 
 export const StudentDashboard: React.FC = () => {
   const { userProfile, user } = useRole();
-  const studentName = userProfile?.fullName || userProfile?.name || user?.name || 'Henza Noor';
+  const studentName = userProfile?.fullName || userProfile?.name || user?.name || 'Student';
+  const profileContext = [userProfile?.institution, userProfile?.academicClass || userProfile?.course].filter(Boolean).join(' • ');
+  const profileSession = [userProfile?.board, userProfile?.academicSession].filter(Boolean).join(' • ');
 
   const [tasks, setTasks] = useState<DailyTask[]>([]);
-  const [tests, setTests] = useState<TestItem[]>(SAMPLE_TESTS);
+  const [tests, setTests] = useState<TestItem[]>([]);
   const [results, setResults] = useState<ResultRecord[]>([]);
   const [successToast, setSuccessToast] = useState<string | null>(null);
   const [isChangePasswordOpen, setIsChangePasswordOpen] = useState(false);
@@ -69,6 +68,7 @@ export const StudentDashboard: React.FC = () => {
     window.addEventListener('studyhub_tasks_updated', handleUpdate);
     window.addEventListener('studyhub_attendance_updated', handleUpdate);
     window.addEventListener('studyhub_submissions_updated', handleUpdate);
+    window.addEventListener('studyhub_notification_update', handleUpdate);
     window.addEventListener('studyhub_certified_results_update', handleUpdate);
     window.addEventListener('storage', handleUpdate);
 
@@ -84,6 +84,7 @@ export const StudentDashboard: React.FC = () => {
       window.removeEventListener('studyhub_tasks_updated', handleUpdate);
       window.removeEventListener('studyhub_attendance_updated', handleUpdate);
       window.removeEventListener('studyhub_submissions_updated', handleUpdate);
+      window.removeEventListener('studyhub_notification_update', handleUpdate);
       window.removeEventListener('studyhub_certified_results_update', handleUpdate);
       window.removeEventListener('storage', handleUpdate);
     };
@@ -91,13 +92,6 @@ export const StudentDashboard: React.FC = () => {
 
   const handleDismissDailyWelcome = () => {
     localStorage.setItem(`gsa_daily_welcome_${todayStr}`, 'true');
-    if (!attendanceService.isTodayMarked()) {
-      const res = attendanceService.markPresentToday(studentName);
-      if (res.success) {
-        setIsTodayPresent(true);
-        setTodayAttendanceRecord(res.record);
-      }
-    }
     setIsDailyWelcomeOpen(false);
   };
 
@@ -106,8 +100,7 @@ export const StudentDashboard: React.FC = () => {
     if (res.success) {
       setIsTodayPresent(true);
       setTodayAttendanceRecord(res.record);
-      notificationService.notifyStudentAttendance(studentName, res.record.timeMarked);
-      setSuccessToast(`Attendance recorded: Present today at ${res.record.timeMarked}! Synced to Google Sheets.`);
+      setSuccessToast(`Attendance recorded in this browser at ${res.record.timeMarked}.`);
       setTimeout(() => setSuccessToast(null), 4000);
     }
   };
@@ -146,13 +139,20 @@ export const StudentDashboard: React.FC = () => {
   const now = new Date();
   const currentMonthStats = attendanceService.getMonthlyStats(now.getFullYear(), now.getMonth());
 
-  // Week 1 tests (or current week tests)
-  const currentWeekTests = tests.filter((t) => t.id.endsWith('_w1'));
+  const weekStart = new Date(now);
+  weekStart.setDate(now.getDate() - ((now.getDay() + 6) % 7));
+  weekStart.setHours(0, 0, 0, 0);
+  const weekEnd = new Date(weekStart);
+  weekEnd.setDate(weekStart.getDate() + 7);
+  const currentWeekTests = tests.filter((test) => {
+    const date = new Date(test.date);
+    return !Number.isNaN(date.getTime()) && date >= weekStart && date < weekEnd;
+  });
   const completedWeekTests = currentWeekTests.filter((t) => {
-    return t.studentScore !== undefined || t.myAttempt?.status === 'submitted' || t.status === 'graded';
+    return t.studentScore !== undefined || t.myAttempt?.status === 'graded' || t.status === 'graded';
   });
   const weekTotalScore = completedWeekTests.reduce((acc, t) => acc + (t.studentScore ?? t.myAttempt?.totalScore ?? 0), 0);
-  const weekMaxScore = completedWeekTests.length * 30;
+  const weekMaxScore = completedWeekTests.reduce((total, test) => total + Number(test.totalMarks || 0), 0);
   const weekPercentage = weekMaxScore > 0 ? Math.round((weekTotalScore / weekMaxScore) * 100) : 0;
 
   const formattedToday = new Intl.DateTimeFormat('en-PK', {
@@ -203,13 +203,13 @@ export const StudentDashboard: React.FC = () => {
         <div>
           <div className="inline-flex items-center gap-2 px-2.5 py-0.5 rounded-full bg-emerald-950/60 border border-emerald-500/30 text-emerald-300 text-[11px] font-semibold mb-1.5">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-            <span>Global Science Academy &bull; Fatehpur &bull; 1st Year FA-IT</span>
+            <span>{profileContext || 'Student Dashboard'}</span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-bold text-white tracking-tight font-serif">
             Welcome back, {studentName}
           </h1>
           <p className="text-xs text-zinc-400 mt-1">
-            Faculty Director: <strong className="text-zinc-200">Ahmad</strong> &bull; BISE DG Khan Board &bull; Daily quota &amp; 30-mark diagnostic test.
+            {profileSession || 'Your linked teacher’s tests, submissions, and marks appear here.'}
           </p>
         </div>
 
@@ -219,7 +219,7 @@ export const StudentDashboard: React.FC = () => {
           {isTodayPresent ? (
             <div
               className="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-bold text-emerald-300 bg-emerald-950/70 border border-emerald-500/40 rounded-xl shadow-2xs"
-              title="Daily attendance recorded and synced to Google Sheets"
+              title="Attendance status stored in this browser"
             >
               <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
               <span>Present ({todayAttendanceRecord?.timeMarked || 'Marked'})</span>
@@ -263,7 +263,7 @@ export const StudentDashboard: React.FC = () => {
             className="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-zinc-200 bg-[#2e3533] border border-white/10 rounded-xl hover:bg-white/10 hover:text-white transition-all shadow-2xs text-center"
           >
             <MessageSquare className="w-3.5 h-3.5 text-emerald-400" />
-            <span>Message Ahmad</span>
+            <span>Message your teacher</span>
           </Link>
           <Link
             to="/ai-teacher"
@@ -293,7 +293,7 @@ export const StudentDashboard: React.FC = () => {
                 Mark Daily Presentation for {formattedToday}
               </h3>
               <p className="text-xs text-zinc-300">
-                Tap to record your official attendance today. Synced live with Faculty Lead Ahmad and Google Sheets ledger.
+                Attendance check-in is stored in this browser.
               </p>
             </div>
           </div>
@@ -311,18 +311,10 @@ export const StudentDashboard: React.FC = () => {
           <div className="flex items-center gap-2">
             <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
             <span>
-              <strong>Attendance Recorded:</strong> Present today ({todayAttendanceRecord?.timeMarked || 'Morning'}) &bull; Synchronized with Sir Ahmad
+              <strong>Attendance Recorded:</strong> Present today ({todayAttendanceRecord?.timeMarked || 'Marked'}) in this browser.
             </span>
           </div>
-          <Link
-            to="/integrations"
-            className="text-[10px] font-semibold text-emerald-300 hover:text-white bg-emerald-900/60 hover:bg-emerald-800/80 px-2.5 py-1 rounded-full border border-emerald-500/30 transition-all flex items-center gap-1.5 w-fit shrink-0 cursor-pointer"
-            title="View live Google Sheets sync stream and download ledger"
-          >
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-            <span>Google Sheets Synchronized</span>
-            <ExternalLink className="w-2.5 h-2.5 text-emerald-400" />
-          </Link>
+          <span className="text-[10px] text-emerald-200">Local attendance</span>
         </div>
       )}
 
@@ -334,7 +326,7 @@ export const StudentDashboard: React.FC = () => {
             <p className="text-xs text-zinc-400">Simple weekly progress and monthly attendance overview.</p>
           </div>
           <span className="text-[11px] font-semibold text-zinc-400">
-            Session: <strong className="text-zinc-200">1st Year FA-IT</strong>
+            Session: <strong className="text-zinc-200">{userProfile?.course || userProfile?.academicClass || 'Not set'}</strong>
           </span>
         </div>
 
@@ -344,37 +336,37 @@ export const StudentDashboard: React.FC = () => {
             <div className="space-y-1">
               <div className="flex items-center justify-between">
                 <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-800 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200">
-                  Weekly Performance &bull; Week 1
+                  Test activity &bull; This week
                 </span>
                 <span className="text-xs font-semibold text-[#557067]">
-                  Nov 20 &ndash; Nov 21
+                  {weekStart.toLocaleDateString('en', { month: 'short', day: 'numeric' })} – {new Date(weekEnd.getTime() - 1).toLocaleDateString('en', { month: 'short', day: 'numeric' })}
                 </span>
               </div>
               <h3 className="text-base font-bold text-[#142D27] font-serif pt-1">
-                Current Week Targets
+                Graded Tests
               </h3>
               <p className="text-xs text-[#557067]">
-                Official 15-week timetable starting Friday (2 Books Combined: اسلامیات لازمی + ترجمۃ القرآن), Saturday (اصولِ معاشیات). Sundays Strictly OFF!
+                Test activity recorded for the current calendar week.
               </p>
             </div>
 
             <div className="grid grid-cols-3 gap-2 pt-2 border-t border-[#e1ede7] text-center">
               <div className="p-2.5 rounded-xl bg-[#F7F9F8] border border-zinc-200/70">
-                <span className="text-[10px] font-bold text-zinc-500 uppercase block">Tests Done</span>
+                <span className="text-[10px] font-bold text-zinc-500 uppercase block">Graded</span>
                 <span className="text-base font-extrabold text-[#142D27] mt-0.5 block">
-                  {completedWeekTests.length} / {currentWeekTests.length || 2}
+                  {completedWeekTests.length} / {currentWeekTests.length}
                 </span>
               </div>
               <div className="p-2.5 rounded-xl bg-[#F7F9F8] border border-zinc-200/70">
-                <span className="text-[10px] font-bold text-zinc-500 uppercase block">Pass Rate</span>
+                <span className="text-[10px] font-bold text-zinc-500 uppercase block">Average Score</span>
                 <span className="text-base font-extrabold text-emerald-700 mt-0.5 block">
-                  {completedWeekTests.length > 0 ? `${weekPercentage}%` : 'Starts Tomorrow'}
+                  {completedWeekTests.length > 0 ? `${weekPercentage}%` : 'No graded tests'}
                 </span>
               </div>
               <div className="p-2.5 rounded-xl bg-[#F7F9F8] border border-zinc-200/70">
-                <span className="text-[10px] font-bold text-zinc-500 uppercase block">Sunday Rest</span>
+                <span className="text-[10px] font-bold text-zinc-500 uppercase block">Scheduled</span>
                 <span className="text-base font-extrabold text-sky-700 mt-0.5 block">
-                  Strictly OFF
+                  {currentWeekTests.length} tests
                 </span>
               </div>
             </div>
@@ -395,7 +387,7 @@ export const StudentDashboard: React.FC = () => {
                 Cumulative Monthly Ledger
               </h3>
               <p className="text-xs text-[#557067]">
-                Live attendance presentation and verified examination evaluation recorded by Sir Ahmad.
+                Attendance check-ins on this device and test results saved to your account.
               </p>
             </div>
 
@@ -409,13 +401,13 @@ export const StudentDashboard: React.FC = () => {
               <div className="p-2.5 rounded-xl bg-[#F7F9F8] border border-zinc-200/70">
                 <span className="text-[10px] font-bold text-zinc-500 uppercase block">Board Standing</span>
                 <span className="text-base font-extrabold text-[#142D27] mt-0.5 block">
-                  A* Grade
+                  {results[0]?.grade || '—'}
                 </span>
               </div>
               <div className="p-2.5 rounded-xl bg-[#F7F9F8] border border-zinc-200/70">
                 <span className="text-[10px] font-bold text-zinc-500 uppercase block">Faculty Lead</span>
                 <span className="text-base font-extrabold text-emerald-800 mt-0.5 block">
-                  Ahmad
+                  Linked teacher
                 </span>
               </div>
             </div>
@@ -437,7 +429,7 @@ export const StudentDashboard: React.FC = () => {
               <GraduationCap className="w-4 h-4 text-emerald-600" />
             </div>
             <h3 className="text-sm font-bold text-[#142D27] font-serif">
-              Academic Tutor (Global Science Academy)
+              Academic Tutor{userProfile?.institution ? ` (${userProfile.institution})` : ''}
             </h3>
             <p className="text-xs text-[#557067] leading-relaxed">
               Have doubts on Bus Topology, CPU registers, or Urdu grammar? Ask in English, Urdu, or Roman Urdu for clear analogies.
@@ -462,7 +454,7 @@ export const StudentDashboard: React.FC = () => {
               BISE DG Khan Board Updates &amp; Pairing
             </h3>
             <p className="text-xs text-[#557067] leading-relaxed">
-              Review question distributions for 1st Year FA-IT: MCQs, Short Questions, Long Questions, and 2026–2027 annual timetable.
+              Review question distributions and exam updates for {userProfile?.course || 'your course'} {userProfile?.academicSession || ''}.
             </p>
           </div>
           <button
@@ -470,7 +462,7 @@ export const StudentDashboard: React.FC = () => {
             onClick={() => setIsBoardModalOpen(true)}
             className="inline-flex items-center justify-between p-2.5 rounded-xl bg-[#F7F9F8] hover:bg-[#e8f8f0] border border-[#e1ede7] text-xs font-semibold text-[#263B35] transition-colors cursor-pointer"
           >
-            <span>View 1st Year FA-IT Pairing Scheme</span>
+            <span>View {userProfile?.course || 'Pairing Scheme'}</span>
             <Layers className="w-4 h-4 text-emerald-600" />
           </button>
         </div>
@@ -489,7 +481,7 @@ export const StudentDashboard: React.FC = () => {
               </span>
             </div>
             <p className="text-[11px] text-[#557067] mt-0.5">
-              Evaluated and certified by faculty director Ahmad. Records are permanently preserved.
+              Saved test results are shared with your linked teacher account.
             </p>
           </div>
           <Link
@@ -507,7 +499,7 @@ export const StudentDashboard: React.FC = () => {
             </div>
             <h4 className="text-xs font-bold text-[#142D27]">No Certified Records Yet</h4>
             <p className="text-[11px] text-[#557067] max-w-sm mx-auto leading-relaxed">
-              Assessment checking starts tomorrow. Once faculty director Ahmad grades Henza Noor's daily tests, certified marks and feedback will appear here dynamically.
+              Marks and feedback will appear here after your teacher reviews a submitted test.
             </p>
           </div>
         ) : (
@@ -515,8 +507,8 @@ export const StudentDashboard: React.FC = () => {
             {results.slice(0, 5).map((r) => (
               <div key={r.id} className="py-2.5 flex items-center justify-between gap-3">
                 <div>
-                  <span className="font-bold text-[#142D27] block">{r.testTitle || 'Diagnostic Assessment'}</span>
-                  <span className="text-[11px] text-[#7d9990]">{r.subjectName || 'FA-IT'} &bull; Evaluated by Ahmad</span>
+                  <span className="font-bold text-[#142D27] block">{r.testTitle || 'Test result'}</span>
+                  <span className="text-[11px] text-[#7d9990]">{r.subjectName || 'Test result'}</span>
                 </div>
                 <div className="text-right">
                   <span className={`font-extrabold px-2 py-0.5 rounded-full ${
@@ -550,7 +542,7 @@ export const StudentDashboard: React.FC = () => {
                 <div className="space-y-1 min-w-0 flex-1">
                   <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px] sm:text-[11px] font-bold">
                     <Sparkles className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                    <span className="truncate">Global Science Academy &bull; Fatehpur</span>
+                    <span className="truncate">{profileContext || 'Student Dashboard'}</span>
                   </div>
                   <h2 className="text-lg sm:text-2xl font-bold tracking-tight font-serif text-zinc-900 truncate">
                     Daily Briefing &bull; {studentName}
@@ -559,7 +551,7 @@ export const StudentDashboard: React.FC = () => {
                     <Calendar className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                     <span>{formattedToday}</span>
                     <span className="text-zinc-300">&bull;</span>
-                    <span>1st Year FA-IT (BISE DG Khan)</span>
+                    <span>{profileSession || 'Your academic details'}</span>
                   </p>
                 </div>
 
@@ -593,8 +585,8 @@ export const StudentDashboard: React.FC = () => {
                       </span>
                       <span className="text-[11px] text-zinc-500 block truncate">
                         {isTodayPresent
-                          ? 'Synchronized directly to Faculty Google Sheet ledger.'
-                          : 'Click to mark attendance and notify Sir Ahmad.'}
+                          ? 'Saved in this browser.'
+                          : 'Click to record attendance in this browser.'}
                       </span>
                     </div>
                   </div>
@@ -628,7 +620,7 @@ export const StudentDashboard: React.FC = () => {
                         {todayTask ? `${todayTask.subjectName}: ${todayTask.title}` : 'Computer Science: Read Pages'}
                       </h4>
                       <p className="text-[11px] text-zinc-600 leading-relaxed">
-                        {todayTask?.description || 'Daily reading quota target for BISE DG Khan examination.'}
+                        {todayTask?.description || 'Your assigned reading tasks appear here.'}
                       </p>
                     </div>
                   </div>
@@ -645,7 +637,7 @@ export const StudentDashboard: React.FC = () => {
                         {todayTest ? `${todayTest.subjectName} — ${todayTest.title}` : "Today's Assessment"}
                       </h4>
                       <p className="text-[11px] text-zinc-600 leading-relaxed">
-                        {todayTest?.instructions || 'Attempt 10 MCQs + Short Questions. Passing score is 15 marks. Evaluated by Ahmad.'}
+                        {todayTest?.instructions || 'Open the test to view its questions and instructions.'}
                       </p>
                     </div>
                   </div>

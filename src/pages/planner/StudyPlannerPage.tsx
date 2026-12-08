@@ -33,7 +33,6 @@ import { plannerService } from '../../services/plannerService';
 import { subjectService } from '../../services/subjectService';
 import { syllabusService } from '../../services/syllabusService';
 import { studentService } from '../../services/studentService';
-import { SAMPLE_TODAY_SCHEDULE, SAMPLE_STUDY_PLANS, SAMPLE_SUBJECTS, SAMPLE_STUDENTS_LIST } from '../../data/sampleData';
 import { FebruarySprintTracker } from '../../components/planner/FebruarySprintTracker';
 
 // Form Schemas
@@ -70,11 +69,11 @@ export const StudyPlannerPage: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'calendar' | 'plans'>('calendar');
   const [viewMode, setViewMode] = useState<'day' | 'week' | 'month'>('day');
   const [selectedDate, setSelectedDate] = useState<string>(() => new Date().toISOString().slice(0, 10));
-  const [sessions, setSessions] = useState<StudySession[]>(SAMPLE_TODAY_SCHEDULE);
-  const [studyPlans, setStudyPlans] = useState<StudyPlan[]>(SAMPLE_STUDY_PLANS);
-  const [subjects, setSubjects] = useState<Subject[]>(SAMPLE_SUBJECTS);
+  const [sessions, setSessions] = useState<StudySession[]>([]);
+  const [studyPlans, setStudyPlans] = useState<StudyPlan[]>([]);
+  const [subjects, setSubjects] = useState<Subject[]>([]);
   const [units, setUnits] = useState<SyllabusUnit[]>([]);
-  const [students, setStudents] = useState<Student[]>(SAMPLE_STUDENTS_LIST);
+  const [students, setStudents] = useState<Student[]>([]);
 
   // Modals state
   const [isSessionModalOpen, setIsSessionModalOpen] = useState(false);
@@ -95,10 +94,10 @@ export const StudyPlannerPage: React.FC = () => {
       studentService.fetchStudents(),
     ]).then(([sessData, plansData, subjData, studData]) => {
       if (mounted) {
-        if (sessData && sessData.length > 0) setSessions(sessData);
-        if (plansData && plansData.length > 0) setStudyPlans(plansData);
-        if (subjData && subjData.length > 0) setSubjects(subjData);
-        if (studData && studData.length > 0) setStudents(studData);
+        setSessions(sessData || []);
+        setStudyPlans(plansData || []);
+        setSubjects(subjData || []);
+        setStudents(studData || []);
       }
     });
 

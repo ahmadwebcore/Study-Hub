@@ -5,8 +5,8 @@ import { z } from 'zod';
 import {
   Users,
   Search,
-  UserPlus,
   Mail,
+  UserPlus,
   CheckCircle,
   Eye,
   GraduationCap,
@@ -23,13 +23,10 @@ import { Button } from '../../components/ui/Button';
 import { Badge } from '../../components/ui/Badge';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { Modal } from '../../components/ui/Modal';
-import { ComposeEmailModal } from '../../components/mail/ComposeEmailModal';
-import { SAMPLE_STUDENTS_LIST, SAMPLE_SUBJECTS } from '../../data/sampleData';
 import { Student, Subject } from '../../types';
 import { useRole } from '../../hooks/useRole';
 import { studentService } from '../../services/studentService';
 import { subjectService } from '../../services/subjectService';
-import { emailService } from '../../services/emailService';
 
 const inviteStudentSchema = z.object({
   name: z.string().min(2, 'Name must be at least 2 characters'),
@@ -56,8 +53,8 @@ type EditStudentFormData = z.infer<typeof editStudentSchema>;
 
 export const StudentsPage: React.FC = () => {
   const { role, user } = useRole();
-  const [students, setStudents] = useState<Student[]>(SAMPLE_STUDENTS_LIST);
-  const [subjects, setSubjects] = useState<Subject[]>(SAMPLE_SUBJECTS);
+  const [students, setStudents] = useState<Student[]>([]);
+  const [subjects, setSubjects] = useState<Subject[]>([]);
   const [searchTerm, setSearchTerm] = useState('');
   const [filterClass, setFilterClass] = useState('all');
   const [filterCourse, setFilterCourse] = useState('all');
@@ -75,24 +72,22 @@ export const StudentsPage: React.FC = () => {
   const [generatedInviteLink, setGeneratedInviteLink] = useState<string | null>(null);
   const [studentToDelete, setStudentToDelete] = useState<Student | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
-  const [composingStudent, setComposingStudent] = useState<Student | null>(null);
-  const [isComposeModalOpen, setIsComposeModalOpen] = useState(false);
 
   useEffect(() => {
     let mounted = true;
     Promise.all([
-      studentService.fetchStudents(),
+      studentService.fetchStudents(user.id),
       subjectService.fetchSubjects(),
     ]).then(([studentsData, subjectsData]) => {
       if (mounted) {
-        if (studentsData && studentsData.length > 0) setStudents(studentsData);
+        setStudents(studentsData || []);
         if (subjectsData && subjectsData.length > 0) setSubjects(subjectsData);
       }
     });
     return () => {
       mounted = false;
     };
-  }, []);
+  }, [user.id]);
 
   const {
     register: registerInvite,
@@ -122,7 +117,7 @@ export const StudentsPage: React.FC = () => {
 
   const onInviteSubmit = async (data: InviteStudentFormData) => {
     setIsInviting(true);
-    const { invitation } = await studentService.createInvitation(
+    const { invitation, error } = await studentService.createInvitation(
       data.email,
       user.id,
       data.academicClass,
@@ -131,47 +126,20 @@ export const StudentsPage: React.FC = () => {
       data.academicSession
     );
     setIsInviting(false);
+    if (error || !invitation) {
+      setSuccessToast(`Invitation could not be created: ${error?.message || 'No invitation token was returned.'}`);
+      setTimeout(() => setSuccessToast(null), 5000);
+      return;
+    }
 
-    const newStudent: Student = {
-      id: `usr_s_${Date.now()}`,
-      name: data.name,
-      email: data.email,
-      avatar: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?q=80&w=256&auto=format&fit=crop',
-      grade: data.academicClass,
-      enrolledSubjects: ['Computer Science (FA-IT)', 'Urdu & Grammar', 'English & Grammar'],
-      assignedSubjectIds: ['sub_01', 'sub_02'],
-      overallPerformance: 88.0,
-      attendanceRate: 100,
-      pendingAssignmentsCount: 0,
-      upcomingTestsCount: 1,
-      lastActive: 'Invited just now',
-      status: 'active',
-      rollNumber: `SH-2026-00${students.length + 1}`,
-      enrolledAt: new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
-      academicClass: data.academicClass,
-      course: data.course,
-      board: data.board,
-      academicSession: data.academicSession,
-    };
+    const connectedStudents = await studentService.fetchStudents(user.id);
+    setStudents(connectedStudents);
 
-    setStudents((prev) => [newStudent, ...prev]);
-    await studentService.saveStudent(newStudent);
-
-    const token = invitation?.token || `sh_inv_${Date.now()}`;
+    const token = invitation.token;
     const inviteUrl = `${window.location.origin}/accept-invite?token=${token}`;
     setGeneratedInviteLink(inviteUrl);
 
-    // Automated dispatch to student's Gmail
-    emailService.sendInvitationEmail({
-      studentEmail: data.email,
-      studentName: data.name,
-      teacherName: user?.name || 'Ahmad',
-      inviteToken: token,
-      course: data.course,
-      board: data.board,
-    });
-
-    setSuccessToast(`Official invitation dispatched to ${data.email}'s Gmail! Connection established.`);
+    setSuccessToast('Invitation link created. Copy it below and share it with the student.');
     setTimeout(() => setSuccessToast(null), 6000);
   };
 
@@ -294,7 +262,6 @@ export const StudentsPage: React.FC = () => {
 
     return matchesSearch && matchesClass && matchesCourse && matchesBoard && matchesStatus;
   });
-
   return (
     <div className="space-y-6">
       {/* Toast Notification */}
@@ -316,7 +283,7 @@ export const StudentsPage: React.FC = () => {
           <div className="flex items-center gap-2.5">
             <GraduationCap className="w-5 h-5 text-emerald-600 shrink-0" />
             <span>
-              <strong>Enrolled Scholar Roster:</strong> You are viewing your enrolled 1st Year FA-IT cohort profile under Faculty Lead <strong>Ahmad</strong>.
+              <strong>Enrolled Scholar Roster:</strong> Your account and submitted work are connected to your invited teacher.
             </span>
           </div>
         </div>
@@ -328,7 +295,7 @@ export const StudentsPage: React.FC = () => {
           <div className="flex items-center gap-2">
             <h1 className="text-2xl font-bold text-[#142D27]">Student Roster & Cohort Management</h1>
             <Badge variant="primary" size="sm" dot>
-              {students.length} Registered Scholars
+              {students.length} Connected Students
             </Badge>
           </div>
           <p className="text-sm text-[#557067] mt-1">
@@ -338,16 +305,6 @@ export const StudentsPage: React.FC = () => {
 
         {role === 'teacher' && (
           <div className="flex items-center gap-2">
-            <Button
-              variant="outline"
-              icon={<Mail className="w-4 h-4 text-[#14B866]" />}
-              onClick={() => {
-                setComposingStudent(null);
-                setIsComposeModalOpen(true);
-              }}
-            >
-              Compose Gmail
-            </Button>
             <Button
               variant="primary"
               icon={<UserPlus className="w-4 h-4" />}
@@ -453,7 +410,7 @@ export const StudentsPage: React.FC = () => {
                       <div className="flex items-center gap-2">
                         <h3 className="text-sm font-bold text-[#142D27]">{student.name}</h3>
                         <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-[#E7EFEA] text-[#142D27]">
-                          {student.rollNumber || 'SH-2026'}
+                          {student.rollNumber || 'No roll number'}
                         </span>
                       </div>
                       <p className="text-xs text-[#557067] flex items-center gap-1 mt-0.5">
@@ -461,7 +418,7 @@ export const StudentsPage: React.FC = () => {
                         {student.email}
                       </p>
                       <span className="text-[11px] font-semibold text-[#14B866] mt-0.5 inline-block">
-                        {student.academicClass || student.grade} &bull; {student.course || '1st Year FA-IT'}
+                        {student.academicClass || student.grade} &bull; {student.course || 'Course not set'}
                       </span>
                     </div>
                   </div>
@@ -494,7 +451,7 @@ export const StudentsPage: React.FC = () => {
                       Mastery
                     </p>
                     <p className="text-sm font-bold text-[#14B866] mt-0.5">
-                      {student.overallPerformance}%
+                      {student.gradedTestsCount ? `${student.overallPerformance}%` : 'No marks'}
                     </p>
                   </div>
                   <div className="p-2 rounded-xl bg-[#F7F9F8]">
@@ -502,7 +459,7 @@ export const StudentsPage: React.FC = () => {
                       Attendance
                     </p>
                     <p className="text-sm font-bold text-[#142D27] mt-0.5">
-                      {student.attendanceRate}%
+                      {student.attendanceRate > 0 ? `${student.attendanceRate}%` : '—'}
                     </p>
                   </div>
                   <div className="p-2 rounded-xl bg-[#F7F9F8]">
@@ -544,23 +501,11 @@ export const StudentsPage: React.FC = () => {
               {/* Card Footer Actions */}
               <div className="mt-5 pt-3 border-t border-[#e1ede7] flex items-center justify-between text-xs">
                 <span className="text-[#7d9990] text-[11px]">
-                  Enrolled: {student.enrolledAt || 'Aug 2026'}
+                  Enrolled: {student.enrolledAt || 'Date unavailable'}
                 </span>
                 <div className="flex flex-wrap items-center gap-1.5">
                   {role === 'teacher' && (
                     <>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        title="Send direct email to student"
-                        icon={<Mail className="w-3.5 h-3.5 text-[#14B866]" />}
-                        onClick={() => {
-                          setComposingStudent(student);
-                          setIsComposeModalOpen(true);
-                        }}
-                      >
-                        Mail
-                      </Button>
                       <Button
                         variant="outline"
                         size="sm"
@@ -800,7 +745,7 @@ export const StudentsPage: React.FC = () => {
                 </div>
                 <p className="text-xs text-[#557067]">{selectedStudentPreview.email}</p>
                 <p className="text-xs font-mono font-semibold text-[#14B866]">
-                  Roll: {selectedStudentPreview.rollNumber || 'SH-2026-001'} &bull; Enrolled: {selectedStudentPreview.enrolledAt || 'Aug 2026'}
+                  Roll: {selectedStudentPreview.rollNumber || 'No roll number'} &bull; Enrolled: {selectedStudentPreview.enrolledAt || 'Date unavailable'}
                 </p>
               </div>
             </div>
@@ -913,7 +858,7 @@ export const StudentsPage: React.FC = () => {
               <input
                 type="text"
                 {...registerInvite('name')}
-                placeholder="e.g. Henza Noor"
+                placeholder="Student full name"
                 className="w-full px-3 py-2 text-sm rounded-xl border border-[#e1ede7] focus:outline-none focus:border-[#14B866]"
               />
               {inviteErrors.name && (
@@ -926,7 +871,7 @@ export const StudentsPage: React.FC = () => {
               <input
                 type="email"
                 {...registerInvite('email')}
-                placeholder="e.g. dbaddiesvlog@gmail.com"
+                placeholder="student@example.com"
                 className="w-full px-3 py-2 text-sm rounded-xl border border-[#e1ede7] focus:outline-none focus:border-[#14B866]"
               />
               {inviteErrors.email && (
@@ -1036,20 +981,6 @@ export const StudentsPage: React.FC = () => {
         </Modal>
       )}
 
-      {/* Direct Compose Email Modal */}
-      <ComposeEmailModal
-        isOpen={isComposeModalOpen}
-        onClose={() => {
-          setIsComposeModalOpen(false);
-          setComposingStudent(null);
-        }}
-        defaultRecipientEmail={composingStudent?.email}
-        defaultRecipientName={composingStudent?.name}
-        onSuccess={(msg) => {
-          setSuccessToast(msg);
-          setTimeout(() => setSuccessToast(null), 5000);
-        }}
-      />
     </div>
   );
 };

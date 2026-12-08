@@ -17,13 +17,15 @@ import { Badge } from '../../components/ui/Badge';
 import { taskService, DailyTask } from '../../services/taskService';
 import { subjectService } from '../../services/subjectService';
 import {
-  getLocalCertifiedResults,
   extractDayAndCleanTitle,
+  testService,
 } from '../../services/testService';
 import { Subject, ResultRecord } from '../../types';
 import { PDFViewerModal } from '../../components/books/PDFViewerModal';
+import { useRole } from '../../hooks/useRole';
 
 export const CompletedWorkPage: React.FC = () => {
+  const { role, user } = useRole();
   const [completedTasks, setCompletedTasks] = useState<DailyTask[]>([]);
   const [certifiedResults, setCertifiedResults] = useState<ResultRecord[]>([]);
   const [subjects, setSubjects] = useState<Subject[]>([]);
@@ -36,8 +38,7 @@ export const CompletedWorkPage: React.FC = () => {
     const list = taskService.getApprovedCompletedTasks();
     setCompletedTasks(list);
 
-    const certList = getLocalCertifiedResults();
-    setCertifiedResults(certList);
+    testService.fetchResults(role === 'student' ? user.id : undefined).then(setCertifiedResults);
 
     subjectService.fetchSubjects().then((data) => {
       if (data) setSubjects(data);
@@ -60,7 +61,7 @@ export const CompletedWorkPage: React.FC = () => {
       window.removeEventListener('studyhub_submissions_updated', handleSync);
       window.removeEventListener('studyhub_tests_updated', handleSync);
     };
-  }, []);
+  }, [role, user.id]);
 
   // Filter certified tests
   const filteredTests = certifiedResults.filter((r) => {
@@ -91,7 +92,7 @@ export const CompletedWorkPage: React.FC = () => {
   const passedTestsCount = certifiedResults.filter((r) => r.passed || r.score >= 15).length;
   const passRate = certifiedResults.length > 0
     ? Math.round((passedTestsCount / certifiedResults.length) * 100)
-    : 100;
+    : null;
 
   return (
     <div className="space-y-6 pb-16">
@@ -105,7 +106,7 @@ export const CompletedWorkPage: React.FC = () => {
             </Badge>
           </div>
           <p className="text-xs sm:text-sm text-[#557067] mt-1">
-            Official ledger of certified examinations, 30-mark test grades, and completed coursework approved by <strong>Ahmad (Faculty Lead)</strong>.
+            Official ledger of graded tests and coursework reviewed by your linked teacher.
           </p>
         </div>
 
@@ -169,8 +170,8 @@ export const CompletedWorkPage: React.FC = () => {
               <CheckCircle2 className="w-4 h-4" />
             </div>
           </div>
-          <p className="text-2xl font-extrabold text-emerald-700 font-serif mt-2">{passRate}%</p>
-          <p className="text-[11px] text-[#7d9990] mt-0.5">{passedTestsCount} of {certifiedResults.length || 1} passed (&ge;15/30)</p>
+          <p className="text-2xl font-extrabold text-emerald-700 font-serif mt-2">{passRate === null ? '—' : `${passRate}%`}</p>
+          <p className="text-[11px] text-[#7d9990] mt-0.5">{certifiedResults.length ? `${passedTestsCount} of ${certifiedResults.length} passed` : 'No graded tests yet'}</p>
         </div>
 
         <div className="p-4 sm:p-5 rounded-3xl bg-white border border-[#e1ede7] text-[#142D27] shadow-sm hover:shadow-md transition-all">
@@ -195,7 +196,7 @@ export const CompletedWorkPage: React.FC = () => {
               <ShieldCheck className="w-4 h-4" />
             </div>
           </div>
-          <p className="text-lg font-bold text-[#142D27] font-serif mt-2 truncate">Ahmad</p>
+          <p className="text-lg font-bold text-[#142D27] font-serif mt-2 truncate">Teacher</p>
           <p className="text-[11px] text-emerald-700 mt-0.5 font-semibold">Faculty Lead &bull; Certified</p>
         </div>
       </div>
@@ -210,7 +211,7 @@ export const CompletedWorkPage: React.FC = () => {
             onChange={(e) => setSearchTerm(e.target.value)}
             placeholder={
               activeTab === 'tests'
-                ? 'Search certified examination tests, marks, or Ahmad Sir comments...'
+                ? 'Search certified tests, marks, or teacher feedback...'
                 : 'Search completed FA-IT coursework units or topics...'
             }
             className="w-full h-11 pl-10 pr-4 rounded-2xl border border-zinc-200 bg-white text-xs text-zinc-900 focus:outline-none focus:border-emerald-600 shadow-2xs"
@@ -240,7 +241,7 @@ export const CompletedWorkPage: React.FC = () => {
               <FileCheck2 className="w-10 h-10 text-zinc-400 mx-auto mb-2 opacity-60" />
               <h3 className="text-sm font-bold text-[#142D27] font-serif">No Certified Test Records Found</h3>
               <p className="text-xs text-[#557067] mt-1 max-w-md mx-auto">
-                Once Ahmad Sir evaluates your handwritten solutions on the Submissions Desk, your official marks, grade, and feedback will appear here in real time.
+                Once your teacher grades the submitted work, your marks and feedback will appear here.
               </p>
               <Link
                 to="/test-submit"
@@ -321,11 +322,11 @@ export const CompletedWorkPage: React.FC = () => {
                         </div>
                       </div>
 
-                      {/* Ahmad's Feedback */}
+                      {/* Teacher feedback */}
                       {record.feedback && (
                         <div className="mt-3 p-2.5 rounded-xl bg-emerald-50/50 border border-emerald-200/60 text-xs">
                           <span className="text-[10px] font-bold text-emerald-800 block mb-0.5">
-                            Ahmad Sir&apos;s Faculty Remarks:
+                            Teacher feedback:
                           </span>
                           <p className="text-[11px] text-[#2e473f] italic leading-relaxed">
                             &quot;{record.feedback}&quot;
@@ -376,7 +377,7 @@ export const CompletedWorkPage: React.FC = () => {
               <Award className="w-10 h-10 text-zinc-400 mx-auto mb-2 opacity-60" />
               <h3 className="text-sm font-bold text-zinc-900 font-serif">No Verified Records</h3>
               <p className="text-xs text-zinc-500 mt-1">
-                Work submitted by students will appear here once reviewed and verified by Ahmad.
+                Student work will appear here after it has been reviewed by the linked teacher.
               </p>
             </div>
           ) : (
@@ -428,7 +429,7 @@ export const CompletedWorkPage: React.FC = () => {
 
                     <div className="pt-2.5 mt-3 border-t border-[#e1ede7] flex items-center justify-between gap-1">
                       <span className="text-[10px] font-semibold text-emerald-700 truncate">
-                        Signed: {task.approval?.approvedBy || 'Ahmad'}
+                        Signed: {task.approval?.approvedBy || 'Teacher'}
                       </span>
                       <span className="inline-flex items-center gap-1 text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 shrink-0">
                         <CheckCircle2 className="w-2.5 h-2.5 text-emerald-600" />

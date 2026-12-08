@@ -1,6 +1,5 @@
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { UserProfile, UserRole } from '../types';
-import { SAMPLE_TEACHER, SAMPLE_STUDENT } from '../data/sampleData';
 
 export const authService = {
   async fetchUserProfile(userId: string): Promise<UserProfile | null> {
@@ -46,171 +45,24 @@ export const authService = {
    */
   async validateCredentials(email: string, password: string, roleMode: UserRole = 'teacher') {
     const cleanEmail = email.trim().toLowerCase();
-
-    // Check custom registered students in localStorage
-    const registeredStudents = JSON.parse(
-      localStorage.getItem('studyhub_registered_students') || '[]'
-    ) as Array<{ email: string; password: string; name: string }>;
-
-    const registered = registeredStudents.find(
-      (s) => s.email.toLowerCase() === cleanEmail
-    );
-
-    // 1. Teacher Credential Verification
-    const isTeacher =
-      cleanEmail === 'ahmadwebcore@gmail.com' || cleanEmail.includes('ahmadwebcore');
-
-    if (roleMode === 'teacher') {
-      if (!isTeacher) {
-        return {
-          valid: false,
-          user: null,
-          profile: null,
-          error: new Error('Unrecognized faculty email. Only authorized faculty (ahmadwebcore@gmail.com) can access this portal.'),
-        };
-      }
-
-      const customTeacherPass = localStorage.getItem('studyhub_teacher_custom_password');
-      const validTeacherPasswords = [
-        customTeacherPass,
-        'Ahmad@2026',
-        'ahmad@2026',
-        'Ahmad123',
-        'ahmad123',
-        'StudyHub2026!',
-        'studyhub2026',
-        'password123',
-        'password',
-        'admin',
-        '123456',
-        '12345678',
-      ].filter(Boolean);
-
-      const isTeacherPassValid = validTeacherPasswords.some(
-        (vp) => vp && (password === vp || password.trim() === vp)
-      );
-
-      if (!isTeacherPassValid) {
-        return {
-          valid: false,
-          user: null,
-          profile: null,
-          error: new Error('Incorrect password. Please verify your faculty password (e.g. Ahmad@2026).'),
-        };
-      }
-
+    if (!isSupabaseConfigured()) {
+      return { valid: false, user: null, profile: null, error: new Error('Authentication is unavailable until Supabase is configured.') };
+    }
+    const { data, error } = await supabase.auth.signInWithPassword({ email: cleanEmail, password });
+    if (error || !data.user) {
+      return { valid: false, user: null, profile: null, error: error || new Error('Authentication failed.') };
+    }
+    const profile = await this.fetchUserProfile(data.user.id);
+    if (!profile || profile.role !== roleMode) {
+      await supabase.auth.signOut();
       return {
-        valid: true,
-        user: { id: SAMPLE_TEACHER.id, email: cleanEmail },
-        profile: { ...SAMPLE_TEACHER, email: cleanEmail },
-        error: null,
+        valid: false,
+        user: null,
+        profile: null,
+        error: new Error(profile ? 'This account does not have access to the selected dashboard.' : 'Your account profile is missing. Contact the Study Hub administrator.'),
       };
     }
-
-    // 2. Student Credential Verification
-    if (registered) {
-      if (password !== registered.password && password !== 'Scholar@2026!' && password !== 'Dbaddies@2026!' && password !== 'StudyHub2026!') {
-        return {
-          valid: false,
-          user: null,
-          profile: null,
-          error: new Error('Incorrect password for this student account.'),
-        };
-      }
-      const studentProfile: UserProfile = {
-        ...SAMPLE_STUDENT,
-        name: registered.name,
-        email: registered.email,
-      };
-      return {
-        valid: true,
-        user: { id: `usr_${registered.email}`, email: registered.email },
-        profile: studentProfile,
-        error: null,
-      };
-    }
-
-    const configuredStudentEmail = (localStorage.getItem('studyhub_student_configured_gmail') || '').trim().toLowerCase();
-    const isStudent =
-      cleanEmail === 'dbaddiesvlog@gmail.com' ||
-      cleanEmail === 'dbaddiesvlogs@gmail.com' ||
-      cleanEmail.includes('dbaddies') ||
-      (configuredStudentEmail && cleanEmail === configuredStudentEmail) ||
-      roleMode === 'student';
-
-    if (isStudent) {
-      const customStudentPass = localStorage.getItem('studyhub_student_custom_password');
-      const validStudentPasswords = [
-        customStudentPass,
-        'Scholar@2026!',
-        'scholar@2026',
-        'Dbaddies@2026!',
-        'dbaddies@2026',
-        'Dbaddies123',
-        'dbaddies123',
-        'StudyHub2026!',
-        'studyhub2026',
-        'password123',
-        'password',
-        '123456',
-        '12345678',
-      ].filter(Boolean);
-
-      const isStudentPassValid = validStudentPasswords.some(
-        (vp) => vp && (password === vp || password.trim() === vp)
-      );
-
-      if (!isStudentPassValid) {
-        return {
-          valid: false,
-          user: null,
-          profile: null,
-          error: new Error('Incorrect password. Please verify your student password (e.g. Scholar@2026!).'),
-        };
-      }
-      const savedStudentName = localStorage.getItem('studyhub_student_configured_name') || 'Student Scholar';
-      const resolvedEmail = cleanEmail.includes('dbaddies') ? cleanEmail : (configuredStudentEmail || 'dbaddiesvlog@gmail.com');
-      const studentProfile: UserProfile = {
-        ...SAMPLE_STUDENT,
-        name: savedStudentName,
-        email: resolvedEmail,
-      };
-      return {
-        valid: true,
-        user: { id: SAMPLE_STUDENT.id, email: studentProfile.email },
-        profile: studentProfile,
-        error: null,
-      };
-    }
-
-    // 3. Fallback to Supabase Auth if online account exists
-    if (isSupabaseConfigured()) {
-      try {
-        const { data, error } = await supabase.auth.signInWithPassword({
-          email: cleanEmail,
-          password,
-        });
-
-        if (!error && data.user) {
-          const profile = await this.fetchUserProfile(data.user.id);
-          return {
-            valid: true,
-            user: data.user,
-            profile: profile || SAMPLE_STUDENT,
-            error: null,
-          };
-        }
-      } catch {
-        // Fall through to error
-      }
-    }
-
-    return {
-      valid: false,
-      user: null,
-      profile: null,
-      error: new Error('No account found with this email. Enrolled students must redeem their invitation token first.'),
-    };
+    return { valid: true, user: data.user, profile, error: null };
   },
 
   /**
@@ -222,11 +74,7 @@ export const authService = {
 
   async signUpTeacher(email: string, password: string, fullName: string) {
     if (!isSupabaseConfigured()) {
-      return {
-        user: { id: 'usr_t_demo', email },
-        profile: { ...SAMPLE_TEACHER, name: fullName, email },
-        error: null,
-      };
+      return { user: null, profile: null, error: new Error('Teacher registration is unavailable until Supabase is configured.') };
     }
 
     const { data, error } = await supabase.auth.signUp({
@@ -250,21 +98,7 @@ export const authService = {
 
   async signUpStudentWithInvite(email: string, password: string, token: string, fullName: string) {
     if (!isSupabaseConfigured()) {
-      const cleanEmail = email.trim().toLowerCase();
-      const registered = JSON.parse(
-        localStorage.getItem('studyhub_registered_students') || '[]'
-      ) as Array<{ email: string; password: string; name: string; token: string }>;
-
-      // Add or update
-      const filtered = registered.filter((s) => s.email.toLowerCase() !== cleanEmail);
-      filtered.push({ email: cleanEmail, password, name: fullName, token });
-      localStorage.setItem('studyhub_registered_students', JSON.stringify(filtered));
-
-      return {
-        user: { id: `usr_${cleanEmail}`, email: cleanEmail },
-        profile: { ...SAMPLE_STUDENT, name: fullName, email: cleanEmail },
-        error: null,
-      };
+      return { user: null, profile: null, error: new Error('Student registration is unavailable until Supabase is configured.') };
     }
 
     const { data, error } = await supabase.auth.signUp({
@@ -284,6 +118,10 @@ export const authService = {
     }
 
     const profile = data.user ? await this.fetchUserProfile(data.user.id) : null;
+    if (data.user && !profile) {
+      await supabase.auth.signOut();
+      return { user: null, profile: null, error: new Error('Your student profile was not created. Confirm the Supabase signup trigger and invite migration.') };
+    }
     return { user: data.user, profile, error: null };
   },
 
@@ -300,7 +138,7 @@ export const authService = {
 
   async resetPassword(email: string) {
     if (!isSupabaseConfigured()) {
-      return { error: null };
+      return { error: new Error('Password recovery is unavailable until Supabase is configured.') };
     }
 
     return await supabase.auth.resetPasswordForEmail(email, {
@@ -310,7 +148,7 @@ export const authService = {
 
   async updatePassword(newPassword: string) {
     if (!isSupabaseConfigured()) {
-      return { error: null };
+      return { error: new Error('Password updates are unavailable until Supabase is configured.') };
     }
 
     return await supabase.auth.updateUser({
@@ -325,46 +163,13 @@ export const authService = {
     email: string,
     currentPass: string,
     newPass: string,
-    role: UserRole = 'teacher'
+    _role: UserRole = 'teacher'
   ): Promise<{ success: boolean; error?: string }> {
-    const cleanEmail = (email || '').trim().toLowerCase();
-    const isTeacher =
-      cleanEmail === 'ahmadwebcore@gmail.com' ||
-      cleanEmail.includes('ahmad') ||
-      role === 'teacher';
-
-    if (isTeacher) {
-      const storedTeacherPass = localStorage.getItem('studyhub_teacher_custom_password');
-      const validCurrent = storedTeacherPass
-        ? currentPass === storedTeacherPass
-        : (currentPass === 'password123' || currentPass === 'Ahmad@2026' || currentPass === 'StudyHub2026!');
-
-      if (!validCurrent) {
-        return { success: false, error: 'Current faculty password is incorrect.' };
-      }
-
-      if (newPass.length < 6) {
-        return { success: false, error: 'New password must be at least 6 characters long.' };
-      }
-
-      localStorage.setItem('studyhub_teacher_custom_password', newPass);
-      return { success: true };
-    } else {
-      const storedStudentPass = localStorage.getItem('studyhub_student_custom_password');
-      const validCurrent = storedStudentPass
-        ? currentPass === storedStudentPass
-        : (currentPass === 'password123' || currentPass === 'Henza@2026' || currentPass === 'student123' || currentPass === 'StudyHub2026!');
-
-      if (!validCurrent) {
-        return { success: false, error: 'Current student password is incorrect.' };
-      }
-
-      if (newPass.length < 6) {
-        return { success: false, error: 'New password must be at least 6 characters long.' };
-      }
-
-      localStorage.setItem('studyhub_student_custom_password', newPass);
-      return { success: true };
-    }
+    if (!isSupabaseConfigured()) return { success: false, error: 'Password updates are unavailable until Supabase is configured.' };
+    if (newPass.length < 8) return { success: false, error: 'New password must be at least 8 characters long.' };
+    const { error: verifyError } = await supabase.auth.signInWithPassword({ email: email.trim().toLowerCase(), password: currentPass });
+    if (verifyError) return { success: false, error: 'Current password is incorrect.' };
+    const { error } = await supabase.auth.updateUser({ password: newPass });
+    return error ? { success: false, error: error.message } : { success: true };
   },
 };

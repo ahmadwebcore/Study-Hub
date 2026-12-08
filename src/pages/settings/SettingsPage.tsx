@@ -6,60 +6,45 @@ import {
   Save,
   CheckCircle,
   Lock,
-  Mail,
-  Send,
   Key,
   Smartphone,
-  Copy,
   Check,
-  Eye,
 } from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardDescription } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
 import { Badge } from '../../components/ui/Badge';
-import { ComposeEmailModal } from '../../components/mail/ComposeEmailModal';
 import { useRole } from '../../hooks/useRole';
-import { emailService } from '../../services/emailService';
 import { aiStudyBotService, AIProviderConfig } from '../../services/aiStudyBotService';
 import { Cpu, Zap } from 'lucide-react';
-import { BASE32_SECRET, verifyTOTP } from '../../lib/totp';
 import { twoFactorService } from '../../services/twoFactorService';
+import { notificationService, NotificationPreferences } from '../../services/notificationService';
+import { supabase } from '../../lib/supabase';
 
 export const SettingsPage: React.FC = () => {
-  const { role, user, userProfile, canSwitchRole, switchToTeacher, switchToStudent } = useRole();
-  const [activeTab, setActiveTab] = useState<'profile' | 'roles' | 'gmail_dispatch' | 'notifications' | 'security' | 'ai_engine'>(
-    'gmail_dispatch'
-  );
-  const [teacherEmailInput, setTeacherEmailInput] = useState(emailService.getTeacherConfiguredEmail());
-  const [teacherDisplayName, setTeacherDisplayName] = useState('Ahmad');
-  const [studentEmailInput, setStudentEmailInput] = useState(emailService.getStudentConfiguredEmail());
-  const [guardianEmailInput, setGuardianEmailInput] = useState('parent.ahmad@gmail.com');
-  const [isComposeOpen, setIsComposeOpen] = useState(false);
-  const [isTestingDispatch, setIsTestingDispatch] = useState(false);
+  const { role, user, userProfile, isConfigured } = useRole();
+  const [activeTab, setActiveTab] = useState<'profile' | 'notifications' | 'security' | 'ai_engine'>('profile');
+  const [isSavingProfile, setIsSavingProfile] = useState(false);
   const [aiConfig, setAiConfig] = useState<AIProviderConfig>(() => aiStudyBotService.loadConfig());
   const [aiTestResult, setAiTestResult] = useState<{ success: boolean; message: string; latencyMs: number } | null>(null);
   const [isTestingAi, setIsTestingAi] = useState(false);
-  const [is2FAEnabled, setIs2FAEnabled] = useState(() => {
-    return localStorage.getItem(`studyhub_2fa_enabled_${role}`) === 'true';
-  });
+  const [is2FAEnabled, setIs2FAEnabled] = useState(false);
   const [totpCode, setTotpCode] = useState('');
   const [isVerifying2FA, setIsVerifying2FA] = useState(false);
-  const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
-  const [notificationState, setNotificationState] = useState({
-    submissionNotify: true,
-    testReminders: true,
-    gradeAlerts: true,
-    holidayNotices: true,
-    dailyTaskGen: true,
-  });
+  const [notificationState, setNotificationState] = useState<NotificationPreferences>(() => notificationService.getPreferences(user.id));
   const [successToast, setSuccessToast] = useState<string | null>(null);
+
+  useEffect(() => {
+    supabase.auth.mfa.listFactors().then(({ data }) => {
+      setIs2FAEnabled(data?.totp.some((factor) => factor.status === 'verified') || false);
+    });
+  }, [role]);
 
   const [profileForm, setProfileForm] = useState({
     name: userProfile?.fullName || userProfile?.name || user.name,
     email: userProfile?.email || user.email,
-    phone: user.phone || '+1 (555) 234-8901',
+    phone: userProfile?.phone || user.phone || '',
     institution: user.institution,
   });
 
@@ -69,14 +54,20 @@ export const SettingsPage: React.FC = () => {
         ...prev,
         name: userProfile.fullName || userProfile.name || prev.name,
         email: userProfile.email || prev.email,
+        phone: userProfile.phone || '',
+        institution: userProfile.institution || prev.institution,
       }));
     }
   }, [userProfile]);
 
+  useEffect(() => {
+    setNotificationState(notificationService.getPreferences(user.id));
+  }, [user.id]);
+
   const handleSaveAiConfig = (e: React.FormEvent) => {
     e.preventDefault();
     aiStudyBotService.saveConfig(aiConfig);
-    setSuccessToast('AI Model configuration and API keys saved successfully!');
+    setSuccessToast('AI settings saved. Provider keys are managed on the server.');
     setTimeout(() => setSuccessToast(null), 4000);
   };
 
@@ -93,33 +84,26 @@ export const SettingsPage: React.FC = () => {
     }
   };
 
-  const handleSaveSettings = () => {
-    emailService.setTeacherConfiguredEmail(teacherEmailInput);
-    emailService.setStudentConfiguredEmail(studentEmailInput);
-    setSuccessToast('Gmail credentials, recipient preferences & academic notification channels saved successfully!');
-    setTimeout(() => setSuccessToast(null), 4000);
-  };
-
-  const handleTestVerificationDispatch = async () => {
-    setIsTestingDispatch(true);
-    await new Promise((r) => setTimeout(r, 600));
-    emailService.setTeacherConfiguredEmail(teacherEmailInput);
-    emailService.setStudentConfiguredEmail(studentEmailInput);
-    emailService.sendManualDirectEmail({
-      senderEmail: teacherEmailInput,
-      senderName: teacherDisplayName,
-      recipientEmail: studentEmailInput,
-      recipientName: 'Student Scholar',
-      subject: '✅ Verification: StudyHub Gmail Channel Connected',
-      message: `Your Gmail notification pipeline is successfully active!\n\n• Sender (Teacher): ${teacherEmailInput}\n• Receiver (Student): ${studentEmailInput}\n\nAutomated dispatches for exam marks, scheduled tests, and Pakistan Gazetted Holidays are now configured.`,
-      category: 'system',
-    });
-    setIsTestingDispatch(false);
-    setSuccessToast(`Verification test email dispatched from ${teacherEmailInput} to ${studentEmailInput}!`);
+  const handleSaveProfile = async () => {
+    if (!isConfigured) {
+      setSuccessToast('Supabase is not configured. Profile changes were not saved.');
+      return;
+    }
+    if (!user.id) return;
+    setIsSavingProfile(true);
+    const { error } = await supabase.from('profiles').update({
+      full_name: profileForm.name.trim(),
+      phone: profileForm.phone.trim() || null,
+      institution: profileForm.institution.trim() || null,
+    }).eq('id', user.id);
+    setIsSavingProfile(false);
+    if (error) {
+      setSuccessToast(`Profile could not be saved: ${error.message}`);
+    } else {
+      setSuccessToast('Profile saved to your account. Email changes are managed through account verification.');
+    }
     setTimeout(() => setSuccessToast(null), 5000);
   };
-
-  const active2FASecret = role === 'student' ? 'STUDENTHENZA2345' : BASE32_SECRET;
 
   const handleVerify2FA = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -128,36 +112,35 @@ export const SettingsPage: React.FC = () => {
       return;
     }
     setIsVerifying2FA(true);
-    const targetEmail = role === 'student' ? studentEmailInput : teacherEmailInput;
-    const res = await twoFactorService.verifyCode(targetEmail, totpCode);
-    let isValid = res.success;
-
-    if (!isValid) {
-      const fallbackCheck = await verifyTOTP(totpCode, active2FASecret);
-      isValid = fallbackCheck.valid;
+    const targetEmail = user.email;
+    const { data: factors } = await supabase.auth.mfa.listFactors();
+    const hasVerifiedFactor = factors?.totp.some((factor) => factor.status === 'verified');
+    if (!hasVerifiedFactor) {
+      setIsVerifying2FA(false);
+      alert('Authenticator enrollment is handled during secure sign-in. Sign out and sign back in to set it up.');
+      return;
     }
+    const prepared = await twoFactorService.beginChallenge(targetEmail);
+    const res = prepared.error ? { success: false, error: prepared.error } : await twoFactorService.verifyCode(targetEmail, totpCode);
 
     setIsVerifying2FA(false);
-    if (!isValid) {
-      alert(res.error || 'Incorrect Authenticator code. Or use test passcode: 123456');
+    if (!res.success) {
+      alert(res.error || 'Authenticator code was not accepted.');
       return;
     }
     setIs2FAEnabled(true);
-    localStorage.setItem(`studyhub_2fa_enabled_${role}`, 'true');
     setTotpCode('');
     setSuccessToast('Authenticator App (2FA) successfully linked & verified for your portal!');
     setTimeout(() => setSuccessToast(null), 4000);
   };
 
   const handleToggle2FA = () => {
-    const next = !is2FAEnabled;
-    setIs2FAEnabled(next);
-    localStorage.setItem(`studyhub_2fa_enabled_${role}`, String(next));
-    setSuccessToast(next ? 'Two-Factor Authenticator active!' : 'Two-Factor Authenticator turned off.');
-    setTimeout(() => setSuccessToast(null), 3000);
+    alert(is2FAEnabled
+      ? 'Authenticator protection is managed by Supabase Auth and cannot be disabled from browser preferences.'
+      : 'Sign out and sign back in to enroll an authenticator through Supabase Auth.');
   };
 
-  const handleChangePassword = (e: React.FormEvent) => {
+  const handleChangePassword = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newPassword || newPassword.length < 6) {
       alert('Password must be at least 6 characters.');
@@ -167,15 +150,22 @@ export const SettingsPage: React.FC = () => {
       alert('New password and confirmation do not match.');
       return;
     }
-    setCurrentPassword('');
+    const { error } = await supabase.auth.updateUser({ password: newPassword });
+    if (error) {
+      setSuccessToast(`Password could not be updated: ${error.message}`);
+      setTimeout(() => setSuccessToast(null), 5000);
+      return;
+    }
     setNewPassword('');
     setConfirmPassword('');
     setSuccessToast('Account password updated securely.');
     setTimeout(() => setSuccessToast(null), 4000);
   };
 
-  const toggleNotification = (key: keyof typeof notificationState) => {
-    setNotificationState((prev) => ({ ...prev, [key]: !prev[key] }));
+  const toggleNotification = (key: keyof NotificationPreferences) => {
+    const updated = { ...notificationState, [key]: !notificationState[key] };
+    setNotificationState(updated);
+    notificationService.savePreferences(user.id, updated);
   };
 
   return (
@@ -210,28 +200,15 @@ export const SettingsPage: React.FC = () => {
           </p>
         </div>
 
-        <Button
-          variant="primary"
-          icon={<Save className="w-4 h-4" />}
-          onClick={handleSaveSettings}
-        >
-          Save Changes
-        </Button>
+        {activeTab === 'profile' && (
+          <Button variant="primary" icon={<Save className="w-4 h-4" />} onClick={handleSaveProfile} isLoading={isSavingProfile}>
+            Save Profile
+          </Button>
+        )}
       </div>
 
       {/* Tabs */}
       <div className="flex items-center gap-2 border-b border-white/10 pb-2 overflow-x-auto">
-        <button
-          onClick={() => setActiveTab('gmail_dispatch')}
-          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all shrink-0 cursor-pointer ${
-            activeTab === 'gmail_dispatch'
-              ? 'bg-emerald-600 text-white shadow-sm'
-              : 'text-zinc-400 hover:text-white hover:bg-white/5'
-          }`}
-        >
-          <Mail className="w-4 h-4 text-emerald-400" />
-          Gmail Dispatch Center
-        </button>
         <button
           onClick={() => setActiveTab('profile')}
           className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all shrink-0 cursor-pointer ${
@@ -243,19 +220,6 @@ export const SettingsPage: React.FC = () => {
           <User className="w-4 h-4" />
           Profile Credentials
         </button>
-        {canSwitchRole && (
-          <button
-            onClick={() => setActiveTab('roles')}
-            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
-              activeTab === 'roles'
-                ? 'bg-emerald-600 text-white shadow-sm'
-                : 'text-zinc-400 hover:text-white hover:bg-white/5'
-            }`}
-          >
-            <ShieldCheck className="w-4 h-4" />
-            Role Switcher
-          </button>
-        )}
         <button
           onClick={() => setActiveTab('notifications')}
           className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
@@ -287,220 +251,9 @@ export const SettingsPage: React.FC = () => {
           }`}
         >
           <Cpu className="w-4 h-4 text-emerald-400" />
-          AI Engine &amp; API Key
+          AI Engine
         </button>
       </div>
-
-      {/* Tab: Gmail Dispatch & Notification Center */}
-      {activeTab === 'gmail_dispatch' && (
-        <div className="space-y-6">
-          <Card className="space-y-6">
-            <CardHeader className="pb-3">
-              <div>
-                <div className="flex items-center gap-2">
-                  <CardTitle>Configured Gmail Dispatch Pipeline</CardTitle>
-                  <Badge variant="primary" size="sm" dot pulseDot>
-                    Automated & Manual Active
-                  </Badge>
-                </div>
-                <CardDescription>
-                  Configure the teacher's sending Gmail and student's receiving Gmail. All student invitations, test reminders, passing marks, and Pakistan gazetted holiday notices are dispatched between these addresses.
-                </CardDescription>
-              </div>
-            </CardHeader>
-
-            {/* Sender & Receiver Configuration Bento */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 p-4 rounded-2xl bg-[#F7F9F8] border border-[#e1ede7]">
-              {/* Teacher Config */}
-              <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-[#142D27] uppercase tracking-wider flex items-center gap-1.5">
-                    <ShieldCheck className="w-4 h-4 text-[#14B866]" />
-                    Teacher / Faculty Sender Gmail
-                  </span>
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200">
-                    Sender Account
-                  </span>
-                </div>
-                <p className="text-[11px] text-[#557067] leading-relaxed">
-                  Invitations, assignments, test announcements, and grading certifications will be marked as dispatched from this Gmail.
-                </p>
-
-                <div className="space-y-2">
-                  <div>
-                    <label className="block text-[11px] font-bold text-[#263B35] mb-1">
-                      Faculty Gmail Address
-                    </label>
-                    <div className="relative">
-                      <Mail className="w-4 h-4 text-[#7d9990] absolute left-3 top-1/2 -translate-y-1/2" />
-                      <input
-                        type="email"
-                        value={teacherEmailInput}
-                        onChange={(e) => setTeacherEmailInput(e.target.value)}
-                        placeholder="faculty@example.com"
-                        className="w-full pl-9 pr-3 py-2 text-xs bg-white border border-[#e1ede7] rounded-xl text-[#142D27] focus:border-[#14B866] focus:outline-none"
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-[11px] font-bold text-[#263B35] mb-1">
-                      Sender Display Title
-                    </label>
-                    <input
-                      type="text"
-                      value={teacherDisplayName}
-                      onChange={(e) => setTeacherDisplayName(e.target.value)}
-                      placeholder="Ahmad — Lead Faculty"
-                      className="w-full px-3 py-2 text-xs bg-white border border-[#e1ede7] rounded-xl text-[#142D27] focus:border-[#14B866] focus:outline-none"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* Student Config */}
-              <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-[#142D27] uppercase tracking-wider flex items-center gap-1.5">
-                    <User className="w-4 h-4 text-sky-600" />
-                    Student Receiving Gmail
-                  </span>
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-sky-50 text-sky-800 border border-sky-200">
-                    Target Inbox
-                  </span>
-                </div>
-                <p className="text-[11px] text-[#557067] leading-relaxed">
-                  The primary student receives all 24h test deadlines, certified passing grades, late warnings, and Pakistan holiday notices here.
-                </p>
-
-                <div className="space-y-2">
-                  <div>
-                    <label className="block text-[11px] font-bold text-[#263B35] mb-1">
-                      Student Registered Gmail
-                    </label>
-                    <div className="relative">
-                      <Mail className="w-4 h-4 text-[#7d9990] absolute left-3 top-1/2 -translate-y-1/2" />
-                      <input
-                        type="email"
-                        value={studentEmailInput}
-                        onChange={(e) => setStudentEmailInput(e.target.value)}
-                        placeholder="student@example.com"
-                        className="w-full pl-9 pr-3 py-2 text-xs bg-white border border-[#e1ede7] rounded-xl text-[#142D27] focus:border-[#14B866] focus:outline-none"
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-[11px] font-bold text-[#263B35] mb-1">
-                      Parent / Guardian CC Email (Optional)
-                    </label>
-                    <input
-                      type="email"
-                      value={guardianEmailInput}
-                      onChange={(e) => setGuardianEmailInput(e.target.value)}
-                      placeholder="guardian@example.com"
-                      className="w-full px-3 py-2 text-xs bg-white border border-[#e1ede7] rounded-xl text-[#142D27] focus:border-[#14B866] focus:outline-none"
-                    />
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Automated Dispatch Channels List */}
-            <div className="space-y-3">
-              <h4 className="text-xs font-bold uppercase tracking-wider text-[#7d9990]">
-                Automated Notification Events Active in Global Science Academy
-              </h4>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                {[
-                  {
-                    title: 'Student Account Invitation',
-                    desc: 'Triggered when teacher adds or invites a student. Sends secure access link.',
-                    icon: '✉️',
-                  },
-                  {
-                    title: 'Daily Task Generation & Roadmaps',
-                    desc: 'Triggered when PDF book or syllabus is uploaded. Generates weekday tasks.',
-                    icon: '📖',
-                  },
-                  {
-                    title: '🇵🇰 Pakistan Gazetted Holidays & Sundays',
-                    desc: 'Automated notice for Kashmir Day, Pakistan Day, Eid, Independence Day, etc.',
-                    icon: '🇵🇰',
-                  },
-                  {
-                    title: '24-Hour Exam Countdown Reminder',
-                    desc: 'Alerts student 24 hours before test deadline with syllabus checklist.',
-                    icon: '⏰',
-                  },
-                  {
-                    title: 'Certified Marks & Grade Certificates',
-                    desc: 'Dispatched immediately when teacher checks and signs off on exam paper.',
-                    icon: '🎓',
-                  },
-                  {
-                    title: 'Automated Overdue / Late Submission Alert',
-                    desc: 'Flags missed daily targets with gentle, clean reminder to keep student on track.',
-                    icon: '⚠️',
-                  },
-                ].map((item, idx) => (
-                  <div
-                    key={idx}
-                    className="p-3.5 rounded-xl bg-white border border-[#e1ede7] flex items-start gap-3"
-                  >
-                    <span className="text-lg">{item.icon}</span>
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-bold text-[#142D27]">{item.title}</span>
-                        <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
-                          Active
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-[#557067] mt-0.5 leading-snug">{item.desc}</p>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* Test & Action Row */}
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-[#e1ede7]">
-              <div className="flex items-center gap-2">
-                <Button
-                  type="button"
-                  variant="primary"
-                  size="sm"
-                  icon={<Save className="w-3.5 h-3.5" />}
-                  onClick={handleSaveSettings}
-                >
-                  Save Gmail Addresses
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  icon={<Send className="w-3.5 h-3.5 text-[#14B866]" />}
-                  isLoading={isTestingDispatch}
-                  loadingText="Dispatching Test..."
-                  onClick={handleTestVerificationDispatch}
-                >
-                  Send Verification Test Email
-                </Button>
-              </div>
-
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                icon={<Mail className="w-3.5 h-3.5" />}
-                onClick={() => setIsComposeOpen(true)}
-              >
-                Compose Direct Manual Mail
-              </Button>
-            </div>
-          </Card>
-        </div>
-      )}
 
       {/* Tab 1: Profile Credentials */}
       {activeTab === 'profile' && (
@@ -547,9 +300,11 @@ export const SettingsPage: React.FC = () => {
               <input
                 type="email"
                 value={profileForm.email}
-                onChange={(e) => setProfileForm({ ...profileForm, email: e.target.value })}
+                readOnly
+                aria-describedby="account-email-help"
                 className="w-full px-3 py-2 text-sm rounded-xl border border-[#e1ede7] focus:outline-none focus:border-[#14B866]"
               />
+              <p id="account-email-help" className="mt-1 text-[10px] text-[#7d9990]">Account email changes require Supabase Auth verification.</p>
             </div>
             <div>
               <label className="block text-xs font-semibold text-[#142D27] mb-1">Phone Contact</label>
@@ -575,90 +330,6 @@ export const SettingsPage: React.FC = () => {
         </Card>
       )}
 
-      {/* Tab 2: Role Switcher (Teacher Only) */}
-      {activeTab === 'roles' && canSwitchRole && (
-        <Card className="space-y-6">
-          <CardHeader className="pb-3">
-            <div>
-              <CardTitle>Role Perspective Switcher</CardTitle>
-              <CardDescription>
-                Global Science Academy supports both Faculty Lead and Student workspaces. As the Faculty Lead (Ahmad), you can toggle perspectives or convert between student view and teacher mode.
-              </CardDescription>
-            </div>
-          </CardHeader>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {/* Teacher Option */}
-            <div
-              onClick={() => {
-                if (role !== 'teacher') switchToTeacher();
-              }}
-              className={`p-5 rounded-2xl border-2 transition-all cursor-pointer ${
-                role === 'teacher'
-                  ? 'border-[#14B866] bg-[#e8f8f0]/40 shadow-card'
-                  : 'border-[#e1ede7] bg-white hover:border-[#14B866]/40'
-              }`}
-            >
-              <div className="flex items-center justify-between">
-                <span className="font-bold text-sm text-[#142D27]">Teacher / Faculty Lead (Ahmad)</span>
-                {role === 'teacher' && (
-                  <Badge variant="primary" size="sm">
-                    Active
-                  </Badge>
-                )}
-              </div>
-              <p className="text-xs text-[#557067] mt-2 leading-relaxed">
-                Full administrative authority: schedule tests, grade student submissions, manage cohorts, assign homework, and review cohort analytics.
-              </p>
-              {role !== 'teacher' && (
-                <button
-                  type="button"
-                  onClick={() => switchToTeacher()}
-                  className="mt-3 px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center gap-1.5 transition-all shadow-xs cursor-pointer"
-                >
-                  <ShieldCheck className="w-3.5 h-3.5" />
-                  Convert to Teacher
-                </button>
-              )}
-            </div>
-
-            {/* Student Option */}
-            <div
-              onClick={() => {
-                if (role !== 'student') switchToStudent();
-              }}
-              className={`p-5 rounded-2xl border-2 transition-all cursor-pointer ${
-                role === 'student'
-                  ? 'border-[#14B866] bg-[#e8f8f0]/40 shadow-card'
-                  : 'border-[#e1ede7] bg-white hover:border-[#14B866]/40'
-              }`}
-            >
-              <div className="flex items-center justify-between">
-                <span className="font-bold text-sm text-[#142D27]">Preview Student Perspective (Henza Noor)</span>
-                {role === 'student' && (
-                  <Badge variant="primary" size="sm">
-                    Active
-                  </Badge>
-                )}
-              </div>
-              <p className="text-xs text-[#557067] mt-2 leading-relaxed">
-                Learner perspective: preview how enrolled scholars view today's study schedule, daily tests, submissions, and teacher feedback.
-              </p>
-              {role !== 'student' && (
-                <button
-                  type="button"
-                  onClick={() => switchToStudent()}
-                  className="mt-3 px-3.5 py-1.5 rounded-xl bg-[#142D27] hover:bg-[#1f3f37] text-white font-bold text-xs flex items-center gap-1.5 transition-all shadow-xs cursor-pointer"
-                >
-                  <Eye className="w-3.5 h-3.5" />
-                  Preview Student View
-                </button>
-              )}
-            </div>
-          </div>
-        </Card>
-      )}
-
       {/* Tab 3: Notifications */}
       {activeTab === 'notifications' && (
         <Card className="space-y-4">
@@ -666,7 +337,7 @@ export const SettingsPage: React.FC = () => {
             <div>
               <CardTitle>Notification Preferences</CardTitle>
               <CardDescription>
-                Configure real-time alerts and scheduled academic reminders.
+                These switches control which in-app alert categories appear in your notification center. Preferences are saved for this account on this device.
               </CardDescription>
             </div>
           </CardHeader>
@@ -680,13 +351,23 @@ export const SettingsPage: React.FC = () => {
               },
               {
                 id: 'testReminders' as const,
-                title: 'Test & Diagnostic Exam Reminders',
-                desc: 'Alert 48 hours and 2 hours prior to scheduled testing sessions.',
+                title: 'Test Submission Alerts',
+                desc: 'Show in-app alerts when a student test is submitted for review.',
               },
               {
                 id: 'gradeAlerts' as const,
                 title: 'Official Gradebook Dispatches',
-                desc: 'Notify upon formal evaluation publication with qualitative teacher commentary.',
+                desc: 'Show alerts when test marks or teacher feedback are published.',
+              },
+              {
+                id: 'holidayNotices' as const,
+                title: 'Board & Holiday Notices',
+                desc: 'Show board announcements and holiday notices in the notification center.',
+              },
+              {
+                id: 'dailyTaskGen' as const,
+                title: 'Study Plan & Quota Updates',
+                desc: 'Show schedule and study plan notifications.',
               },
             ].map((item) => (
               <div key={item.id} className="py-3.5 flex items-center justify-between gap-4">
@@ -724,38 +405,6 @@ export const SettingsPage: React.FC = () => {
                 </CardDescription>
               </div>
             </CardHeader>
-
-            {/* Reciprocal Verified Identities */}
-            <div className="p-4 rounded-2xl bg-[#F7F9F8] border border-[#e1ede7]">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-[#7d9990] block mb-2">
-                Verified Portal Connection Identity
-              </span>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-                <div className="p-3 rounded-xl bg-white border border-[#e1ede7]">
-                  <span className="text-[10px] font-bold text-[#7d9990] uppercase block">
-                    {role === 'teacher' ? 'Your Faculty Profile (Sender)' : 'Your Student Profile (Receiver)'}
-                  </span>
-                  <p className="text-sm font-bold text-[#142D27] mt-0.5">
-                    {role === 'teacher' ? teacherDisplayName : 'Student Scholar'}
-                  </p>
-                  <p className="text-xs text-[#14B866] font-semibold mt-0.5">
-                    {role === 'teacher' ? teacherEmailInput : studentEmailInput}
-                  </p>
-                </div>
-
-                <div className="p-3 rounded-xl bg-white border border-[#e1ede7]">
-                  <span className="text-[10px] font-bold text-[#7d9990] uppercase block">
-                    {role === 'teacher' ? 'Connected Student (Target)' : 'Assigned Faculty Evaluator'}
-                  </span>
-                  <p className="text-sm font-bold text-[#142D27] mt-0.5">
-                    {role === 'teacher' ? 'Student Scholar' : teacherDisplayName}
-                  </p>
-                  <p className="text-xs text-[#557067] font-semibold mt-0.5">
-                    {role === 'teacher' ? studentEmailInput : teacherEmailInput}
-                  </p>
-                </div>
-              </div>
-            </div>
 
             {/* 2FA Authenticator Activation Section */}
             <div className="space-y-4 pt-2">
@@ -803,29 +452,12 @@ export const SettingsPage: React.FC = () => {
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-center">
-                  {/* Step 1: Scan QR / Secret Key */}
+                  {/* Authenticator enrollment takes place inside Supabase Auth sign-in. */}
                   <div className="p-4 rounded-xl bg-white border border-[#e1ede7] text-center space-y-2">
-                    <div className="w-32 h-32 mx-auto bg-zinc-900 rounded-xl p-2 flex flex-col items-center justify-center text-white">
-                      <div className="w-24 h-24 border-2 border-white/40 grid grid-cols-4 grid-rows-4 gap-1 p-1">
-                        <div className="bg-white col-span-2 row-span-2 rounded-sm" />
-                        <div className="bg-white col-span-1 rounded-sm" />
-                        <div className="bg-white col-span-1 rounded-sm" />
-                        <div className="bg-white col-span-2 row-span-2 rounded-sm" />
-                      </div>
-                    </div>
-                    <div className="flex items-center justify-center gap-2">
-                      <span className="text-[11px] font-mono font-bold text-[#142D27] select-all">
-                        {active2FASecret}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => navigator.clipboard.writeText(active2FASecret)}
-                        className="p-1 rounded hover:bg-[#e1ede7] text-[#557067] hover:text-[#142D27]"
-                        title="Copy Key"
-                      >
-                        <Copy className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
+                    <ShieldCheck className="w-8 h-8 mx-auto text-emerald-600" />
+                    <span className="text-[11px] font-semibold text-[#142D27] block">
+                      Supabase Authenticator MFA
+                    </span>
                     <span className="text-[10px] text-[#7d9990] block">
                       Scan QR in your authenticator or enter key manually
                     </span>
@@ -861,8 +493,8 @@ export const SettingsPage: React.FC = () => {
 
                     <div className="pt-2 text-[11px] text-[#557067] leading-relaxed">
                       Backup Recovery Codes:{' '}
-                      <span className="font-mono font-bold text-[#142D27]">
-                        8392-1092 &bull; 4920-8172 &bull; 9281-3719
+              <span className="text-[#557067]">
+                        Recovery codes are provided by Supabase Auth when authenticator enrollment is completed.
                       </span>
                     </div>
                   </form>
@@ -875,20 +507,7 @@ export const SettingsPage: React.FC = () => {
               <h4 className="text-xs font-bold uppercase tracking-wider text-[#7d9990]">
                 Change Account Password
               </h4>
-              <form onSubmit={handleChangePassword} className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                  <label className="block text-[11px] font-bold text-[#263B35] mb-1">
-                    Current Password
-                  </label>
-                  <input
-                    type="password"
-                    value={currentPassword}
-                    onChange={(e) => setCurrentPassword(e.target.value)}
-                    placeholder="••••••••"
-                    required
-                    className="w-full px-3 py-2 text-xs bg-white border border-[#e1ede7] rounded-xl text-[#142D27] focus:border-[#14B866] focus:outline-none"
-                  />
-                </div>
+              <form onSubmit={handleChangePassword} className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-[11px] font-bold text-[#263B35] mb-1">
                     New Password
@@ -916,7 +535,7 @@ export const SettingsPage: React.FC = () => {
                   />
                 </div>
 
-                <div className="sm:col-span-3 flex justify-end pt-1">
+                <div className="sm:col-span-2 flex justify-end pt-1">
                   <Button type="submit" variant="outline" size="sm">
                     Update Password
                   </Button>
@@ -1003,25 +622,6 @@ export const SettingsPage: React.FC = () => {
                 </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-bold text-[#142D27] mb-1.5">
-                  Private API Key (Stored securely in local storage)
-                </label>
-                <div className="relative">
-                  <Key className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400" />
-                  <input
-                    type="password"
-                    placeholder={aiConfig.provider === 'gemini' ? 'AIzaSy...' : 'sk-proj-...'}
-                    value={aiConfig.apiKey}
-                    onChange={(e) => setAiConfig({ ...aiConfig, apiKey: e.target.value })}
-                    className="w-full pl-9 pr-3 py-2.5 text-xs bg-white border border-[#e1ede7] rounded-xl text-[#142D27] focus:border-[#14B866] focus:outline-none font-mono"
-                  />
-                </div>
-                <p className="text-[11px] text-[#7d9990] mt-1.5">
-                  This configuration is strictly managed here in Settings. The student chatbot interface remains clean, simple, and distraction-free.
-                </p>
-              </div>
-
               {/* Test Connection Results */}
               {aiTestResult && (
                 <div
@@ -1058,17 +658,6 @@ export const SettingsPage: React.FC = () => {
         </div>
       )}
 
-      {/* Compose Direct Email Modal */}
-      <ComposeEmailModal
-        isOpen={isComposeOpen}
-        onClose={() => setIsComposeOpen(false)}
-        defaultRecipientEmail={studentEmailInput}
-        defaultRecipientName="Student Scholar"
-        onSuccess={(msg) => {
-          setSuccessToast(msg);
-          setTimeout(() => setSuccessToast(null), 5000);
-        }}
-      />
     </div>
   );
 };

@@ -10,29 +10,32 @@ import { Button } from '../../components/ui/Button';
 import { Badge } from '../../components/ui/Badge';
 import { Modal } from '../../components/ui/Modal';
 import { EmptyState } from '../../components/ui/EmptyState';
-import { SAMPLE_RESULTS } from '../../data/sampleData';
 import { ResultRecord } from '../../types';
 import { testService, extractDayAndCleanTitle } from '../../services/testService';
 import { useRole } from '../../hooks/useRole';
 
 export const ResultsPage: React.FC = () => {
-  const { role } = useRole();
-  const [results, setResults] = useState<ResultRecord[]>(SAMPLE_RESULTS);
+  const { role, user } = useRole();
+  const [results, setResults] = useState<ResultRecord[]>([]);
   const [searchTerm, setSearchTerm] = useState('');
   const [subjectFilter, setSubjectFilter] = useState('all');
   const [selectedResultDetail, setSelectedResultDetail] = useState<ResultRecord | null>(null);
 
   useEffect(() => {
     let mounted = true;
-    testService.fetchResults().then((data) => {
-      if (mounted && data && data.length > 0) {
-        setResults(data);
-      }
-    });
+    const refresh = () => testService.fetchResults(role === 'student' ? user.id : undefined)
+      .then((data) => { if (mounted) setResults(data); });
+    refresh();
+    window.addEventListener('studyhub_certified_results_update', refresh);
+    window.addEventListener('studyhub_tests_updated', refresh);
+    const timer = window.setInterval(refresh, 15000);
     return () => {
       mounted = false;
+      window.clearInterval(timer);
+      window.removeEventListener('studyhub_certified_results_update', refresh);
+      window.removeEventListener('studyhub_tests_updated', refresh);
     };
-  }, []);
+  }, [role, user.id]);
 
   const filteredResults = results.filter((r) => {
     const matchesSubject = subjectFilter === 'all' || r.subjectCode === subjectFilter;
@@ -54,7 +57,7 @@ export const ResultsPage: React.FC = () => {
     : 0;
 
   const passedCount = results.filter(
-    (r) => (r.passed !== undefined ? r.passed : r.score >= (r.passingMarks || 15))
+    (r) => (r.passed !== undefined ? r.passed : r.score >= (r.passingMarks ?? 0))
   ).length;
 
   const handleExportTranscript = () => {
@@ -99,7 +102,7 @@ export const ResultsPage: React.FC = () => {
           <div className="mt-2 flex items-baseline gap-2">
             <span className="text-3xl font-extrabold text-[#14B866]">{avgPercentage}%</span>
             <Badge variant="primary" size="sm">
-              Honors Standing
+              {results.length ? 'Verified' : 'No results'}
             </Badge>
           </div>
           <p className="text-xs text-[#7d9990] mt-2">Across certified examinations</p>
@@ -114,23 +117,23 @@ export const ResultsPage: React.FC = () => {
               {passedCount} / {results.length}
             </span>
             <Badge variant="primary" size="sm">
-              {results.length ? Math.round((passedCount / results.length) * 100) : 100}% Passed
+              {results.length ? `${Math.round((passedCount / results.length) * 100)}% Passed` : 'No results'}
             </Badge>
           </div>
-          <p className="text-xs text-[#7d9990] mt-2">All passing thresholds satisfied</p>
+          <p className="text-xs text-[#7d9990] mt-2">Based on saved grading results</p>
         </Card>
 
         <Card className="p-5 bg-white">
           <p className="text-xs font-semibold text-[#557067] uppercase tracking-wider">
-            Cohort Rank
+            Graded Records
           </p>
           <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-3xl font-extrabold text-[#142D27]">1st</span>
+            <span className="text-3xl font-extrabold text-[#142D27]">{results.length}</span>
             <Badge variant="neutral" size="sm">
-              Top Percentile
+              {results.length === 1 ? 'record' : 'records'}
             </Badge>
           </div>
-          <p className="text-xs text-[#7d9990] mt-2">Leading STEM scholar cohort</p>
+          <p className="text-xs text-[#7d9990] mt-2">Saved test results visible to this account</p>
         </Card>
       </div>
 
@@ -191,7 +194,7 @@ export const ResultsPage: React.FC = () => {
                 const isPassed =
                   item.passed !== undefined
                     ? item.passed
-                    : item.score >= (item.passingMarks || 15);
+                    : item.score >= (item.passingMarks ?? 0);
 
                 return (
                   <div
@@ -299,7 +302,7 @@ export const ResultsPage: React.FC = () => {
                     const isPassed =
                       item.passed !== undefined
                         ? item.passed
-                        : item.score >= (item.passingMarks || 15);
+                        : item.score >= (item.passingMarks ?? 0);
 
                     return (
                       <tr key={item.id} className="hover:bg-[#F7F9F8]/60 transition-colors">
