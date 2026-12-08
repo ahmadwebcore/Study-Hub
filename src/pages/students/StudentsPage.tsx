@@ -27,6 +27,7 @@ import { Student, Subject } from '../../types';
 import { useRole } from '../../hooks/useRole';
 import { studentService } from '../../services/studentService';
 import { subjectService } from '../../services/subjectService';
+import { supabase } from '../../lib/supabase';
 
 const inviteStudentSchema = z.object({
   name: z.string().min(2, 'Name must be at least 2 characters'),
@@ -75,7 +76,7 @@ export const StudentsPage: React.FC = () => {
 
   useEffect(() => {
     let mounted = true;
-    Promise.all([
+    const refresh = () => Promise.all([
       studentService.fetchStudents(user.id),
       subjectService.fetchSubjects(),
     ]).then(([studentsData, subjectsData]) => {
@@ -84,8 +85,15 @@ export const StudentsPage: React.FC = () => {
         if (subjectsData && subjectsData.length > 0) setSubjects(subjectsData);
       }
     });
+    refresh();
+    const timer = window.setInterval(refresh, 15000);
+    const channel = supabase.channel(`student-roster-${user.id}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles', filter: `teacher_id=eq.${user.id}` }, refresh)
+      .subscribe();
     return () => {
       mounted = false;
+      window.clearInterval(timer);
+      void supabase.removeChannel(channel);
     };
   }, [user.id]);
 

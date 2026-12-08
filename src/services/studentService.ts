@@ -163,7 +163,7 @@ export const studentService = {
     const { data, error } = await supabase
       .from('invitations')
       .insert({
-        email,
+        email: email.trim().toLowerCase(),
         role: 'student',
         invited_by: invitedBy,
         academic_class: academicClass,
@@ -203,12 +203,12 @@ export const studentService = {
     }
 
     const { data, error } = await supabase
-      .from('invitations')
-      .select('*')
-      .eq('token', token)
-      .is('accepted_at', null)
-      .gt('expires_at', new Date().toISOString())
-      .single();
+      .rpc('verify_student_invitation', { invitation_token: token.trim() })
+      .maybeSingle<{
+        id: string; email: string; role: 'student' | 'teacher'; token: string;
+        invited_by: string; academic_class: string; course: string; board: string;
+        academic_session: string; accepted_at: string | null; expires_at: string; created_at: string;
+      }>();
 
     if (error || !data) {
       return null;

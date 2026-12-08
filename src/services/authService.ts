@@ -102,12 +102,13 @@ export const authService = {
     }
 
     const { data, error } = await supabase.auth.signUp({
-      email,
+      email: email.trim().toLowerCase(),
       password,
       options: {
+        emailRedirectTo: `${window.location.origin}/login`,
         data: {
           full_name: fullName,
-          invite_token: token,
+          invite_token: token.trim(),
           role: 'student',
         },
       },
@@ -117,12 +118,18 @@ export const authService = {
       return { user: null, profile: null, error };
     }
 
+    // With email confirmation enabled there is no session yet, so RLS correctly
+    // hides the profile. This is pending confirmation, not a failed signup.
+    if (!data.session) {
+      return { user: data.user, profile: null, requiresEmailConfirmation: true, error: null };
+    }
     const profile = data.user ? await this.fetchUserProfile(data.user.id) : null;
     if (data.user && !profile) {
       await supabase.auth.signOut();
       return { user: null, profile: null, error: new Error('Your student profile was not created. Confirm the Supabase signup trigger and invite migration.') };
     }
-    return { user: data.user, profile, error: null };
+    await supabase.auth.signOut();
+    return { user: data.user, profile, requiresEmailConfirmation: false, error: null };
   },
 
   async signOut() {

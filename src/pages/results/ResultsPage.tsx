@@ -13,6 +13,7 @@ import { EmptyState } from '../../components/ui/EmptyState';
 import { ResultRecord } from '../../types';
 import { testService, extractDayAndCleanTitle } from '../../services/testService';
 import { useRole } from '../../hooks/useRole';
+import { supabase } from '../../lib/supabase';
 
 export const ResultsPage: React.FC = () => {
   const { role, user } = useRole();
@@ -29,9 +30,13 @@ export const ResultsPage: React.FC = () => {
     window.addEventListener('studyhub_certified_results_update', refresh);
     window.addEventListener('studyhub_tests_updated', refresh);
     const timer = window.setInterval(refresh, 15000);
+    const channel = supabase.channel(`results-${user.id}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'results' }, refresh)
+      .subscribe();
     return () => {
       mounted = false;
       window.clearInterval(timer);
+      void supabase.removeChannel(channel);
       window.removeEventListener('studyhub_certified_results_update', refresh);
       window.removeEventListener('studyhub_tests_updated', refresh);
     };

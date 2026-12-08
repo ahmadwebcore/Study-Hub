@@ -24,6 +24,7 @@ import { useRole } from '../../hooks/useRole';
 import { submissionService } from '../../services/submissionService';
 import { extractDayAndCleanTitle, testService, TeacherTestAttempt } from '../../services/testService';
 import { TestSubmissionPage } from '../tests/TestSubmissionPage';
+import { supabase } from '../../lib/supabase';
 
 export const SubmissionsPage: React.FC = () => {
   const { role, user } = useRole();
@@ -73,13 +74,18 @@ export const SubmissionsPage: React.FC = () => {
     window.addEventListener('studyhub_submissions_updated', handleSync);
     window.addEventListener('studyhub_tests_updated', handleSync);
     const refreshTimer = window.setInterval(handleSync, 15000);
+    const channel = supabase.channel(`submissions-${user.id}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'test_paper_submissions' }, handleSync)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'test_attempts' }, handleSync)
+      .subscribe();
 
     return () => {
       window.clearInterval(refreshTimer);
+      void supabase.removeChannel(channel);
       window.removeEventListener('studyhub_submissions_updated', handleSync);
       window.removeEventListener('studyhub_tests_updated', handleSync);
     };
-  }, []);
+  }, [user.id]);
 
   // Filter Submissions
   const filtered = submissions.filter((s) => {

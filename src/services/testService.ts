@@ -1450,75 +1450,15 @@ export const testService = {
     overallFeedback: string;
     teacherId?: string;
   }): Promise<{ success: boolean; error: Error | null }> {
-    const totalScore = params.gradedQuestions.reduce((acc, curr) => acc + curr.marksAwarded, 0);
-    const percentage = Math.round((totalScore / params.test.totalMarks) * 100);
-    const passed = totalScore >= (params.test.passingMarks || params.test.totalMarks * 0.4);
-    const grade =
-      percentage >= 90
-        ? 'A*'
-        : percentage >= 80
-        ? 'A'
-        : percentage >= 70
-        ? 'B'
-        : percentage >= 60
-        ? 'C'
-        : percentage >= 50
-        ? 'D'
-        : 'F';
-
     if (!isSupabaseConfigured()) return { success: false, error: new Error('Supabase is not configured. Marks were not saved.') };
-    if (!UUID_PATTERN.test(params.attemptId) || !UUID_PATTERN.test(params.studentId) || !UUID_PATTERN.test(params.test.id)) {
-      return { success: false, error: new Error('This is not a saved database attempt.') };
-    }
-    if (totalScore < 0 || totalScore > params.test.totalMarks) {
-      return { success: false, error: new Error(`Marks must be between 0 and ${params.test.totalMarks}.`) };
-    }
-
     try {
-      // 1. Update each answer marks
-      for (const item of params.gradedQuestions) {
-        const { error } = await supabase
-          .from('test_answers')
-          .update({
-            marks_awarded: item.marksAwarded,
-            feedback: item.feedback,
-            graded_by: params.teacherId,
-          })
-          .eq('attempt_id', params.attemptId)
-          .eq('question_id', item.questionId);
-        if (error) throw error;
-      }
-
-      // 2. Update test attempt
-      const { error: attemptError } = await supabase
-        .from('test_attempts')
-        .update({
-          status: 'graded',
-          total_score: totalScore,
-          percentage,
-          grade,
-          passed,
-          feedback: params.overallFeedback,
-        })
-        .eq('id', params.attemptId);
-      if (attemptError) throw attemptError;
-
-      // 3. Upsert official result record
-      const { error: resultError } = await supabase.from('results').upsert(
-        {
-          test_id: params.test.id,
-          student_id: params.studentId,
-          score: totalScore,
-          max_score: params.test.totalMarks,
-          percentage,
-          passing_marks: params.test.passingMarks || 15,
-          passed,
-          grade,
-          feedback: params.overallFeedback,
-        },
-        { onConflict: 'test_id,student_id' }
-      );
-      if (resultError) throw resultError;
+      const { data, error } = await supabase.rpc('grade_online_test', {
+        p_attempt_id: params.attemptId,
+        p_marks: params.gradedQuestions,
+        p_feedback: params.overallFeedback,
+      });
+      if (error) throw new Error(error.message);
+      if (!data) throw new Error('The database did not confirm that marks were saved.');
 
       if (typeof window !== 'undefined') {
         window.dispatchEvent(new Event('studyhub_tests_updated'));

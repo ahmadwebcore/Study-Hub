@@ -2,21 +2,54 @@
 
 ## Live verification status — December 8, 2026
 
-The CLI is linked to project `xobngxwmlmkmicpkloxd`. Migrations
-`20261207000001`, `20261207000003`, `20261207000004`, and `20261208000001`
-were applied and recorded in migration history. The test paper, notification,
-and direct message tables exist with RLS enabled.
+Production uses Supabase project `xobngxwmlmkmicpkloxd`. Vercel Production
+now has the public `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` values.
+The build also supports the integration's public `SUPABASE_*` variables via
+an explicit allowlist; privileged keys fail validation and are never exposed.
 
-An administrative query found one Auth user (teacher), zero student profiles,
-and zero invitations in this project. Actual student sign-in, submission,
-grading, and cross-account notification delivery remain unverified. Locate
-the existing students' project before connecting or migrating their accounts.
+Migrations `20261207000001`, `20261207000003`, `20261207000004`,
+`20261208000001`, and `20261208000002` are applied and recorded in remote
+migration history. Earlier schema was installed outside CLI history: do not
+blindly push all historical migrations or the optional demo seed.
 
-Earlier schema was installed outside CLI migration history. Do not blindly
-run all pending migrations: inspect existing schema first and exclude the
-optional demo seed. Direct chat requires the December 8 migration. Other
-legacy local-only flows still require further auditing. The AI Edge Function
-and its provider secret require separate deployment verification.
+### Verified fresh registration and marking flow
+
+Run `npx.cmd --yes supabase db query --remote --file supabase/tests/teacher_student_flow.sql --yes`.
+The test passed after applying migration 20261208000002. It uses authenticated
+and anonymous database roles with RLS, not privileged reads for the workflow:
+
+- The existing teacher issues an invitation; an anonymous student can verify
+  that token but cannot enumerate all invitations.
+- The signup trigger links both temporary student profiles to the issuing
+  teacher. Invalid invitations are rejected and redeemed tokens cannot be reused.
+- The linked teacher sees both students. Students cannot see each other's
+  profiles, submissions, marks or result notifications.
+- Paper and online test submissions create teacher notifications.
+- Grading a paper at 42/50 saves an 84% result and a private student alert.
+  Marks above the test total are rejected.
+- Atomic online grading updates answers, attempt, official result and alert
+  together. Changing marks refreshes the notification; read state persists.
+- Every fixture is rolled back. No real student account is deleted or modified.
+
+The frontend build and three public configuration tests pass. The roster,
+submissions and results subscribe to database updates with a polling fallback.
+These are database integration checks, not a claim that Henza and Yasir have
+already completed their fresh signups or signed in on their own devices.
+
+### Register the two students again
+
+The teacher uses **Student Access → Add / Invite Student**, enters each
+student's full email, and shares the generated link. Each student completes
+registration using their matching email and a personal password. The database
+sets `teacher_id` from the invitation automatically; no manual SQL is needed.
+If Supabase email confirmation is enabled, confirm the email before login.
+The student then signs in through Student Portal and completes MFA.
+
+Historical authentication accepted browser-local registrations without creating
+Supabase Auth users. The user chose fresh registration instead of reconstructing
+those identities. Local registration metadata is no longer cleared on startup;
+it is never accepted as authentication. Other legacy local-only features and
+the AI Edge Function deployment are outside this flow verification.
 
 This guide walks you through provisioning, configuring, and verifying the production-grade Supabase backend for **StudyHub**.
 

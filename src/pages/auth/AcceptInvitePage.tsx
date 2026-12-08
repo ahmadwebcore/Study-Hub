@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { useSearchParams, useNavigate, Link } from 'react-router-dom';
+import { useSearchParams, Link } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -34,7 +34,6 @@ type AcceptInviteFormData = z.infer<typeof acceptInviteSchema>;
 
 export const AcceptInvitePage: React.FC = () => {
   const [searchParams] = useSearchParams();
-  const navigate = useNavigate();
   const { signUpStudentWithInvite } = useAuth();
 
   const tokenParam = searchParams.get('token') || '';
@@ -43,6 +42,7 @@ export const AcceptInvitePage: React.FC = () => {
   const [verificationError, setVerificationError] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [registrationMessage, setRegistrationMessage] = useState<string | null>(null);
 
   const {
     register,
@@ -90,7 +90,7 @@ export const AcceptInvitePage: React.FC = () => {
     setIsSubmitting(true);
     setSubmitError(null);
 
-    const { error } = await signUpStudentWithInvite(
+    const { error, requiresEmailConfirmation } = await signUpStudentWithInvite(
       invitation.email,
       data.password,
       data.token,
@@ -102,7 +102,9 @@ export const AcceptInvitePage: React.FC = () => {
     if (error) {
       setSubmitError(error.message);
     } else {
-      navigate('/dashboard', { replace: true });
+      setRegistrationMessage(requiresEmailConfirmation
+        ? 'Registration received. Confirm your email using the Supabase confirmation link, then sign in to the Student Portal.'
+        : 'Your student account is linked to your teacher. Sign in to the Student Portal and complete verification.');
     }
   };
 
@@ -134,7 +136,8 @@ export const AcceptInvitePage: React.FC = () => {
       <div className="mt-8 sm:mx-auto sm:w-full sm:max-w-md px-4 sm:px-0">
         <div className="bg-white py-8 px-6 sm:px-10 shadow-card rounded-3xl border border-[#e1ede7] space-y-6">
           {/* Step 1: Token Input if not verified yet */}
-          {!invitation && (
+          {registrationMessage && <div role="status" className="space-y-4 text-sm text-emerald-900"><p>{registrationMessage}</p><Link className="font-bold underline" to="/login">Continue to sign in</Link></div>}
+          {!invitation && !registrationMessage && (
             <div className="space-y-4">
               <div>
                 <label className="block text-xs font-semibold text-[#142D27] mb-1">
@@ -181,7 +184,7 @@ export const AcceptInvitePage: React.FC = () => {
           )}
 
           {/* Step 2: Complete Profile if Token is Verified */}
-          {invitation && (
+          {invitation && !registrationMessage && (
             <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
               {/* Verified Details Card */}
               <div className="p-4 rounded-2xl bg-[#e8f8f0]/60 border border-[#14B866]/30 space-y-2">

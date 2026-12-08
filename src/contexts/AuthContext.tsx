@@ -15,7 +15,7 @@ interface AuthContextType {
   signIn: (email: string, password: string, roleMode?: UserRole) => Promise<{ error: Error | null }>;
   completeTwoFactorAuth: (email: string, targetRole?: UserRole) => Promise<boolean>;
   signUpTeacher: (email: string, password: string, fullName: string) => Promise<{ error: Error | null }>;
-  signUpStudentWithInvite: (email: string, password: string, token: string, fullName: string) => Promise<{ error: Error | null }>;
+  signUpStudentWithInvite: (email: string, password: string, token: string, fullName: string) => Promise<{ error: Error | null; requiresEmailConfirmation?: boolean }>;
   signOut: () => Promise<void>;
   resetPassword: (email: string) => Promise<{ error: Error | null }>;
   updatePassword: (password: string) => Promise<{ error: Error | null }>;
@@ -98,10 +98,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   useEffect(() => {
     let mounted = true;
 
-    // Purge any legacy localStorage keys containing bilal or clara
+    // Preserve legacy identity details for recovery; never trust them as auth.
     try {
       localStorage.removeItem('studyhub_logged_in_user');
-      localStorage.removeItem('studyhub_registered_students');
       localStorage.removeItem('studyhub_teacher_custom_password');
       localStorage.removeItem('studyhub_student_custom_password');
     } catch {}
@@ -242,19 +241,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const signUpStudentWithInvite = async (email: string, password: string, token: string, fullName: string) => {
     setLoading(true);
-    const { user: authedUser, profile: authedProfile, error } = await authService.signUpStudentWithInvite(email, password, token, fullName);
+    const { requiresEmailConfirmation, error } = await authService.signUpStudentWithInvite(email, password, token, fullName);
     setLoading(false);
     if (error) {
       return { error: new Error(error.message) };
     }
-    if (authedUser) {
-      setUser(authedUser as User);
-      setProfile(authedProfile);
-      try {
-        localStorage.removeItem('studyhub_logged_out');
-      } catch {}
-    }
-    return { error: null };
+    // Registration is not a verified MFA login. Continue through normal login.
+    setUser(null);
+    setProfile(null);
+    setSession(null);
+    return { error: null, requiresEmailConfirmation };
   };
 
   const signOut = async () => {

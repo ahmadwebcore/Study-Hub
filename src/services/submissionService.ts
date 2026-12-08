@@ -324,7 +324,9 @@ export const submissionService = {
       if (table.error && !missingPaperTable) return { success: false, error: new Error(table.error.message) };
 
       if (!table.error && table.data) {
-        const maxScore = Number(table.data.tests?.[0]?.total_marks) || 30;
+        const relatedTest = table.data.tests as unknown as { total_marks: number } | { total_marks: number }[] | null;
+        const maxScore = Number(Array.isArray(relatedTest) ? relatedTest[0]?.total_marks : relatedTest?.total_marks);
+        if (!maxScore) return { success: false, error: new Error('The test marking limit could not be loaded.') };
         if (score > maxScore) return { success: false, error: new Error(`Marks cannot exceed ${maxScore}.`) };
         const { data, error } = await supabase.from('test_paper_submissions')
           .update({ score, feedback, status: 'graded', graded_at: new Date().toISOString(), graded_by: gradedBy || null })
