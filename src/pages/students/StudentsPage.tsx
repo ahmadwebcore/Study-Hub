@@ -1,3 +1,4 @@
+import { RecoveredStudentsPanel } from '../../components/students/RecoveredStudentsPanel';
 import React, { useState, useEffect } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -272,6 +273,7 @@ export const StudentsPage: React.FC = () => {
   });
   return (
     <div className="space-y-6">
+      <RecoveredStudentsPanel />
       {/* Toast Notification */}
       {successToast && (
         <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 flex items-center justify-between text-xs font-semibold shadow-subtle animate-in slide-in-from-top duration-200">

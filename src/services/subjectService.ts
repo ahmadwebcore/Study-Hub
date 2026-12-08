@@ -6,9 +6,16 @@ export const subjectService = {
     if (!isSupabaseConfigured()) return [];
 
     try {
+      const {data:{user}}=await supabase.auth.getUser();
+      if(!user)return [];
+      const {data:profile,error:profileError}=await supabase.from('profiles').select('role,teacher_id').eq('id',user.id).single();
+      if(profileError)throw profileError;
+      const teacherId=profile.role==='teacher'?user.id:profile.teacher_id;
+      if(!teacherId)return [];
       const { data, error } = await supabase
         .from('subjects')
         .select('*, profiles:teacher_id(full_name), syllabus_units(count), student_subjects(count)')
+        .eq('teacher_id',teacherId)
         .order('name');
 
       if (error) throw error;
