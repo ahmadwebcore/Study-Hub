@@ -6,11 +6,12 @@ import { z } from 'zod';
 import { GraduationCap, Lock, CheckCircle, AlertCircle } from 'lucide-react';
 import { Button } from '../../components/ui/Button';
 import { useAuth } from '../../contexts/AuthContext';
+import { authService } from '../../services/authService';
 
 const resetSchema = z
   .object({
-    password: z.string().min(6, 'Password must be at least 6 characters'),
-    confirmPassword: z.string().min(6, 'Confirm password must be at least 6 characters'),
+    password: z.string().min(8, 'Password must be at least 8 characters'),
+    confirmPassword: z.string().min(8, 'Confirm password must be at least 8 characters'),
   })
   .refine((data) => data.password === data.confirmPassword, {
     message: 'Passwords do not match',
@@ -44,6 +45,7 @@ export const ResetPasswordPage: React.FC = () => {
     if (error) {
       setErrorMessage(error.message);
     } else {
+      await authService.signOut();
       setIsSuccess(true);
       setTimeout(() => navigate('/login'), 3000);
     }

@@ -23,7 +23,7 @@ export const authService = {
         name: data.full_name,
         email: data.email,
         role: data.role,
-        avatar: data.avatar_url || 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?q=80&w=256&auto=format&fit=crop',
+        avatar: data.avatar_url || '',
         title: data.title,
         institution: data.institution || 'StudyHub Academic Center',
         phone: data.phone,

@@ -1,12 +1,7 @@
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { TestItem, ResultRecord, TestQuestion, TestAttempt, TestAnswer } from '../types';
 
-const CUSTOM_TESTS_KEY = 'studyhub_custom_tests_v15';
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-try {
-  ['v1', 'v2', 'v3', 'v4', 'v5', 'v6', 'v7', 'v8', 'v9', 'v10', 'v11', 'v12', 'v13'].forEach(v => localStorage.removeItem('studyhub_custom_tests_' + v));
-} catch {}
 
 export function parseDateRobust(dateStr?: string): Date {
   if (!dateStr) return new Date();
@@ -23,61 +18,11 @@ export function parseDateRobust(dateStr?: string): Date {
   return new Date();
 }
 
-export function isDateToday(dateStr?: string, testTitle?: string, _testId?: string): boolean {
-  const now = new Date();
-  if (!dateStr) return false;
-  const testDate = parseDateRobust(dateStr);
-  const isExactDay =
-    testDate.getFullYear() === now.getFullYear() &&
-    testDate.getMonth() === now.getMonth() &&
-    testDate.getDate() === now.getDate();
-
-  if (isExactDay) return true;
-
-  if (testTitle) {
-    const dayNames = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
-    const todayDayName = dayNames[now.getDay()];
-    if (testTitle.toLowerCase().includes(todayDayName)) {
-      const diffTime = Math.abs(testDate.getTime() - now.getTime());
-      if (diffTime < 4 * 24 * 3600 * 1000) return true;
-    }
-  }
-
-  return false;
-}
-
-export function getCustomTests(): TestItem[] {
-  // Test records must come from Supabase. Discard legacy browser-only demo tests.
-  try { localStorage.removeItem(CUSTOM_TESTS_KEY); } catch {}
-  return [];
-}
-
-function saveCustomTests(tests: TestItem[]) {
-  try {
-    localStorage.setItem(CUSTOM_TESTS_KEY, JSON.stringify(tests));
-  } catch {}
-}
-
-
-const SUBMITTED_ATTEMPTS_KEY = 'studyhub_submitted_attempts_v4';
-const TEST_STATUSES_KEY = 'studyhub_test_statuses_v3';
-const CERTIFIED_RESULTS_KEY = 'studyhub_certified_results_v3';
-
-export function getLocalSubmittedAttempts(): Record<string, TestAttempt> {
-  try {
-    const raw = localStorage.getItem(SUBMITTED_ATTEMPTS_KEY);
-    return raw ? JSON.parse(raw) : {};
-  } catch {
-    return {};
-  }
-}
-
-export function saveLocalSubmittedAttempt(attempt: TestAttempt) {
-  try {
-    const all = getLocalSubmittedAttempts();
-    all[attempt.testId] = attempt;
-    localStorage.setItem(SUBMITTED_ATTEMPTS_KEY, JSON.stringify(all));
-  } catch {}
+export function isDateToday(dateStr?:string,_testTitle?:string,_testId?:string):boolean {
+ if(!dateStr)return false;
+ const d=new Date(dateStr);if(Number.isNaN(d.getTime()))return false;
+ const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Karachi'}).format(new Date());
+ return /^\d{4}-\d{2}-\d{2}$/.test(dateStr)?dateStr===today:new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Karachi'}).format(d)===today;
 }
 
 export interface TeacherTestAttempt extends TestAttempt {
@@ -86,40 +31,6 @@ export interface TeacherTestAttempt extends TestAttempt {
   studentName: string;
   totalMarks: number;
   passingMarks: number;
-}
-
-export function getLocalTestStatuses(): Record<string, { status: string; score?: number }> {
-  try {
-    const raw = localStorage.getItem(TEST_STATUSES_KEY);
-    return raw ? JSON.parse(raw) : {};
-  } catch {
-    return {};
-  }
-}
-
-export function saveLocalTestStatus(testId: string, status: string, score?: number) {
-  try {
-    const all = getLocalTestStatuses();
-    all[testId] = { status, score };
-    localStorage.setItem(TEST_STATUSES_KEY, JSON.stringify(all));
-  } catch {}
-}
-
-export function getLocalCertifiedResults(): ResultRecord[] {
-  try {
-    const raw = localStorage.getItem(CERTIFIED_RESULTS_KEY) || localStorage.getItem('studyhub_certified_results_v2') || localStorage.getItem('studyhub_certified_results');
-    return raw ? JSON.parse(raw) : [];
-  } catch {
-    return [];
-  }
-}
-
-export function saveLocalCertifiedResult(result: ResultRecord) {
-  try {
-    const existing = getLocalCertifiedResults().filter((r) => r.testId !== result.testId);
-    existing.unshift(result);
-    localStorage.setItem(CERTIFIED_RESULTS_KEY, JSON.stringify(existing));
-  } catch {}
 }
 
 export function extractDayAndCleanTitle(title: string, dateStr?: string): { day: string; cleanTitle: string; isUrdu: boolean } {
@@ -913,8 +824,6 @@ export const testService = {
       testTitle: row.tests?.title || '', subjectName: row.tests?.subjects?.name || '', studentName: row.profiles?.full_name || '', totalMarks: Number(row.tests?.total_marks ?? 0), passingMarks: Number(row.tests?.passing_marks ?? 0),
     }));
   },
-  getCustomTests,
-  getTests: getCustomTests,
   /**
    * Fetch all scheduled and completed tests with relation joins
    */
@@ -1159,26 +1068,6 @@ export const testService = {
       console.error('Unable to load test details from Supabase:', error);
       return null;
     }
-  },
-
-  /**
-   * Schedule automated daily test series for an entire book across the semester (through Feb 28)
-   */
-  scheduleDailyTestsForBook(params: {
-    subjectId: string;
-    subjectName: string;
-    subjectCode: string;
-    bookTitle: string;
-    assignedDay?: 'Monday' | 'Tuesday' | 'Wednesday' | 'Thursday' | 'Friday' | 'Saturday';
-    totalWeeks?: number;
-    startDate?: string;
-  }): TestItem[] {
-    // Official 15-Week Academic Schedule (90 tests across all 7 subjects according to BISE DG Khan)
-    // is permanently verified and immutable. Returning official tests without modifying or corrupting timetable.
-    const custom = getCustomTests();
-    return custom.filter(
-      (t) => t.subjectId === params.subjectId || t.subjectCode === params.subjectCode
-    );
   },
 
   /**
@@ -1540,130 +1429,4 @@ export const testService = {
     }
   },
 
-  saveLocalCertifiedResult,
-  getLocalCertifiedResults,
-
-  /**
-   * Reschedule a test to a new date and time (AI Command Driven)
-   */
-  rescheduleTest(testIdOrTitle: string, newDate: string, newTime?: string): { success: boolean; test: TestItem | null; message: string } {
-    const list = getCustomTests();
-    const query = testIdOrTitle.toLowerCase();
-    let target = list.find((t) => t.id === testIdOrTitle || t.title.toLowerCase().includes(query) || t.subjectCode.toLowerCase().includes(query));
-    if (!target) {
-      // Default to next upcoming scheduled test
-      target = list.find((t) => t.date !== 'Nov 17, 2026');
-    }
-    if (!target) {
-      return { success: false, test: null, message: 'No matching scheduled test found to reschedule.' };
-    }
-
-    const oldDate = target.date;
-    target.date = newDate;
-    if (newTime) target.time = newTime;
-    saveCustomTests(list);
-    if (typeof window !== 'undefined') {
-      window.dispatchEvent(new Event('studyhub_tests_updated'));
-    }
-    return { success: true, test: target, message: `Assessment "${target.subjectName}" successfully shifted from ${oldDate} to ${newDate}.` };
-  },
-
-  /**
-   * Immediately unlock a test so it can be taken right away
-   */
-  unlockTestImmediately(testIdOrQuery?: string): { success: boolean; test: TestItem | null; message: string } {
-    const list = getCustomTests();
-    let target: TestItem | undefined;
-    if (testIdOrQuery) {
-      const q = testIdOrQuery.toLowerCase();
-      target = list.find((t) => t.id === testIdOrQuery || t.title.toLowerCase().includes(q) || t.subjectCode.toLowerCase().includes(q));
-    }
-    if (!target) {
-      target = list.find((t) => isDateToday(t.date, t.title, t.id)) || list[0];
-    }
-    if (target) {
-      target.status = 'ongoing';
-      target.date = new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-      saveCustomTests(list);
-      saveLocalTestStatus(target.id, 'today');
-      if (typeof window !== 'undefined') {
-        window.dispatchEvent(new Event('studyhub_tests_updated'));
-      }
-      return { success: true, test: target, message: `Test "${target.subjectName}" (${target.subjectCode}) is now completely UNLOCKED and ready to attempt!` };
-    }
-    return { success: false, test: null, message: 'Could not find test to unlock.' };
-  },
-
-  /**
-   * Reset test attempt so student can retake it
-   */
-  resetTestAttempt(testIdOrQuery?: string): { success: boolean; message: string } {
-    const list = getCustomTests();
-    const target = testIdOrQuery
-      ? list.find((t) => t.id === testIdOrQuery || t.title.toLowerCase().includes(testIdOrQuery.toLowerCase()))
-      : list.find((t) => isDateToday(t.date, t.title, t.id)) || list[0];
-
-    if (target) {
-      try {
-        const attempts = getLocalSubmittedAttempts();
-        delete attempts[target.id];
-        localStorage.setItem(SUBMITTED_ATTEMPTS_KEY, JSON.stringify(attempts));
-
-        const statuses = getLocalTestStatuses();
-        delete statuses[target.id];
-        localStorage.setItem(TEST_STATUSES_KEY, JSON.stringify(statuses));
-
-        if (typeof window !== 'undefined') {
-          window.dispatchEvent(new Event('studyhub_tests_updated'));
-          window.dispatchEvent(new Event('studyhub_submissions_updated'));
-        }
-      } catch {}
-      return { success: true, message: `Test attempt for "${target.subjectName}" has been reset. Fresh submission is now permitted.` };
-    }
-    return { success: false, message: 'Target test not found to reset.' };
-  },
-
-  /**
-   * Auto-resolve any schedule conflicts or issues across the entire platform
-   */
-  resolveAllScheduleIssues(): { success: boolean; resolvedCount: number; details: string[] } {
-    const details: string[] = [];
-    const list = getCustomTests();
-
-    // 1. Ensure Week 1 Tuesday test is ongoing and unlocked
-    const tuesdayTest = list.find((t) => t.id === 'test_henza_fait_urd_11_w1');
-    if (tuesdayTest) {
-      tuesdayTest.status = 'ongoing';
-      tuesdayTest.date = 'Nov 17, 2026';
-      details.push('Tuesday Test (Urdu 11) marked as Active & Ongoing');
-    }
-
-    // 2. Ensure Saturday Physical Education (Adjusted from Mon Nov 16) is intact
-    const pedTest = list.find((t) => t.id === 'test_henza_fait_ped_11_w1');
-    if (pedTest) {
-      pedTest.date = 'Nov 21, 2026';
-      pedTest.time = '02:00 PM';
-      details.push('Physical Education adjusted to Saturday Nov 21 (02:00 PM)');
-    }
-
-    // 3. Clear legacy test status cache keys
-    try {
-      ['v1', 'v2'].forEach((v) => localStorage.removeItem('studyhub_test_statuses_' + v));
-      details.push('Purged legacy cache keys (v1, v2)');
-    } catch {}
-
-    saveCustomTests(list);
-
-    if (typeof window !== 'undefined') {
-      window.dispatchEvent(new Event('studyhub_tests_updated'));
-      window.dispatchEvent(new Event('studyhub_tasks_updated'));
-      window.dispatchEvent(new Event('studyhub_attendance_updated'));
-    }
-
-    return {
-      success: true,
-      resolvedCount: details.length,
-      details,
-    };
-  },
 };

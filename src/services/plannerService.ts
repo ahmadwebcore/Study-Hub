@@ -81,31 +81,7 @@ export const plannerService = {
     notes?: string;
     createdBy?: string;
   }): Promise<{ session: StudySession | null; error: Error | null }> {
-    if (!isSupabaseConfigured()) {
-      const newSession: StudySession = {
-        id: `sch_${Date.now()}`,
-        studentId: session.studentId,
-        subjectId: session.subjectId,
-        subjectName: session.subjectName || 'Computer Science',
-        subjectCode: session.subjectCode || 'FSC-CSC-11',
-        unitId: session.unitId,
-        unitTitle: session.unitTitle,
-        topicId: session.topicId,
-        topicTitle: session.topicTitle,
-        title: session.title,
-        sessionDate: session.sessionDate,
-        startTime: session.startTime,
-        endTime: session.endTime,
-        durationMinutes: session.durationMinutes,
-        type: session.type,
-        locationOrLink: session.locationOrLink || 'Study Desk',
-        roomOrLink: session.locationOrLink || 'Study Desk',
-        notes: session.notes,
-        status: 'upcoming',
-        createdBy: session.createdBy,
-      };
-      return { session: newSession, error: null };
-    }
+    if (!isSupabaseConfigured()) return {session:null,error:new Error('Database is not configured. Session was not saved.')};
 
     try {
       const { data, error } = await supabase
@@ -174,7 +150,7 @@ export const plannerService = {
     updates: Partial<StudySession>
   ): Promise<{ success: boolean; error: Error | null }> {
     if (!isSupabaseConfigured()) {
-      return { success: true, error: null };
+      return { success: false, error: new Error('Database is not configured. Change was not saved.') };
     }
 
     try {
@@ -202,7 +178,7 @@ export const plannerService = {
    */
   async deleteSession(id: string): Promise<{ success: boolean; error: Error | null }> {
     if (!isSupabaseConfigured()) {
-      return { success: true, error: null };
+      return { success: false, error: new Error('Database is not configured. Change was not saved.') };
     }
 
     try {
@@ -222,7 +198,7 @@ export const plannerService = {
     status: StudySessionStatus
   ): Promise<{ success: boolean; error: Error | null }> {
     if (!isSupabaseConfigured()) {
-      return { success: true, error: null };
+      return { success: false, error: new Error('Database is not configured. Change was not saved.') };
     }
 
     try {
@@ -301,23 +277,7 @@ export const plannerService = {
     teacherNotes?: string;
   }): Promise<{ plan: StudyPlan | null; error: Error | null }> {
     if (!isSupabaseConfigured()) {
-      const mockPlan: StudyPlan = {
-        id: `plan_${Date.now()}`,
-        studentId: plan.studentId,
-        studentName: plan.studentName || 'Student',
-        teacherId: plan.teacherId,
-        title: plan.title,
-        weeklyGoal: plan.weeklyGoal,
-        dailyTargetHours: plan.dailyTargetHours,
-        startDate: plan.startDate,
-        endDate: plan.endDate,
-        status: 'approved',
-        teacherNotes: plan.teacherNotes,
-        createdAt: 'Just now',
-        totalSessions: 12,
-        completedSessions: 0,
-      };
-      return { plan: mockPlan, error: null };
+      return { plan: null, error: new Error('Database is not configured. The plan was not saved.') };
     }
 
     try {
@@ -374,7 +334,7 @@ export const plannerService = {
     teacherNotes?: string
   ): Promise<{ success: boolean; error: Error | null }> {
     if (!isSupabaseConfigured()) {
-      return { success: true, error: null };
+      return { success: false, error: new Error('Database is not configured. Change was not saved.') };
     }
 
     try {

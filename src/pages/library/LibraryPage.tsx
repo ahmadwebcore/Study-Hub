@@ -26,8 +26,8 @@ import { BookItem, Subject } from '../../types';
 import { useRole } from '../../hooks/useRole';
 import { bookService } from '../../services/bookService';
 import { subjectService } from '../../services/subjectService';
-import { taskService } from '../../services/taskService';
-import { testService } from '../../services/testService';
+
+
 import { targetPlannerService } from '../../services/targetPlannerService';
 
 const uploadBookSchema = z.object({
@@ -223,81 +223,18 @@ export const LibraryPage: React.FC = () => {
       setBooks((prev) => [book, ...prev]);
     }
 
-    // Auto-generate daily tasks across weekdays with Sunday OFF
-    const selectedSubj = subjects.find((s) => s.id === data.subjectId);
-    taskService.generateDailyTasksFromSource({
-      sourceType: 'book_pdf',
-      sourceTitle: data.title,
-      subjectId: data.subjectId,
-      subjectName: selectedSubj?.name || 'Academic Subject',
-      subjectCode: selectedSubj?.code || 'FAIT-101',
-      totalPagesOrTopics: 180,
-      startPage: 1,
-    });
-
-    // Auto-schedule 12-week 30-mark diagnostic test series
-    testService.scheduleDailyTestsForBook({
-      subjectId: data.subjectId,
-      subjectName: selectedSubj?.name || 'Academic Subject',
-      subjectCode: selectedSubj?.code || 'FAIT-101',
-      bookTitle: data.title,
-      totalWeeks: 12,
-    });
-
-    // Register with February 28 Quota Sprint
-    targetPlannerService.registerBook({
-      subjectId: data.subjectId,
-      subjectName: selectedSubj?.name || 'Academic Subject',
-      code: selectedSubj?.code || 'FAIT-101',
-      bookTitle: data.title,
-      totalPages: 180,
-    });
-
-    // Live UI reactivity
-    window.dispatchEvent(new Event('studyhub_tests_updated'));
-    window.dispatchEvent(new Event('studyhub_tasks_updated'));
-    window.dispatchEvent(new Event('storage'));
-
     setIsUploadModalOpen(false);
     reset();
     setSelectedFile(null);
-    setSuccessToast(`"${data.title}" was added and its study tasks were generated.`);
+    setSuccessToast(`"${data.title}" was uploaded. Set a reading target when you know the page count.`);
     setTimeout(() => setSuccessToast(null), 5000);
   };
 
-  const handleGenerateTasksFromBook = (b: BookItem) => {
-    taskService.generateDailyTasksFromSource({
-      sourceType: 'book_pdf',
-      sourceTitle: b.title,
-      subjectId: b.subjectId,
-      subjectName: b.subjectName,
-      subjectCode: b.subjectCode,
-      totalPagesOrTopics: b.totalPages || 180,
-      startPage: b.currentPage || 1,
-    });
-
-    testService.scheduleDailyTestsForBook({
-      subjectId: b.subjectId,
-      subjectName: b.subjectName,
-      subjectCode: b.subjectCode,
-      bookTitle: b.title,
-      totalWeeks: 12,
-    });
-
-    targetPlannerService.registerBook({
-      subjectId: b.subjectId,
-      subjectName: b.subjectName,
-      code: b.subjectCode,
-      bookTitle: b.title,
-      totalPages: b.totalPages || 180,
-    });
-
-    window.dispatchEvent(new Event('studyhub_tests_updated'));
-    window.dispatchEvent(new Event('studyhub_tasks_updated'));
-    window.dispatchEvent(new Event('storage'));
-
-    setSuccessToast(`Daily study tasks & 30-mark test series generated for "${b.title}" (Sunday OFF)!`);
-    setTimeout(() => setSuccessToast(null), 4500);
+  const handleGenerateTasksFromBook = async (b: BookItem) => {
+    const pages=Number(window.prompt('Enter the actual total page count for this book:', b.totalPages?String(b.totalPages):''));
+    if(!Number.isInteger(pages)||pages<1)return;
+    try { await targetPlannerService.registerBook({subjectId:b.subjectId,subjectName:b.subjectName,code:b.subjectCode,bookTitle:b.title,totalPages:pages});setSuccessToast('Reading target saved. Create assignments in Study Tasks.'); }
+    catch(error){setSuccessToast(error instanceof Error?error.message:'Could not save target.');}
   };
 
   const handleDownload = async (book: BookItem) => {

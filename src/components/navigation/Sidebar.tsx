@@ -41,8 +41,9 @@ const navSections: NavSection[] = [
     items: [
       { name: 'Dashboard', path: '/dashboard', icon: LayoutDashboard },
       { name: 'Student Access', path: '/students', icon: Users, teacherOnly: true },
-      { name: 'Daily Test Series', path: '/tests', icon: GraduationCap, badge: '30 Marks', badgeVariant: 'primary' },
+      { name: 'Daily Test Series', path: '/tests', icon: GraduationCap, badgeVariant: 'primary' },
       { name: 'Submitted Tests', path: '/submissions', icon: ClipboardList, badge: 'Review', badgeVariant: 'warning' },
+      { name: 'Study Tasks', path: '/tasks', icon: ClipboardList },
       { name: 'Completed Work', path: '/completed-work', icon: CheckCircle2, badge: 'Verified', badgeVariant: 'primary' },
       { name: 'Grammar Hub', path: '/grammar', icon: BookMarked, badge: 'FA-IT', badgeVariant: 'warning' },
     ],
@@ -50,7 +51,7 @@ const navSections: NavSection[] = [
   {
     title: 'Academics & Schedule',
     items: [
-      { name: 'Syllabus & Targets', path: '/syllabus', icon: ListTree, badge: 'Feb 28' },
+      { name: 'Syllabus & Targets', path: '/syllabus', icon: ListTree },
       { name: 'Board Notes & Papers', path: '/notes', icon: FileText, badge: 'DG Khan', badgeVariant: 'primary' },
       { name: 'Book Library', path: '/library', icon: Library, badge: 'DG Khan' },
       { name: 'Media Center', path: '/media', icon: FolderArchive },

@@ -220,19 +220,8 @@ export const SyllabusPage: React.FC = () => {
         setSyllabusList((prev) => [...prev, chapter]);
       }
 
-      // Auto-generate daily tasks across weekdays with Sunday OFF
-      taskService.generateDailyTasksFromSource({
-        sourceType: 'syllabus',
-        sourceTitle: `${currentSubject?.name}: ${data.title}`,
-        subjectId: selectedSubjectId,
-        subjectName: currentSubject?.name || '',
-        subjectCode: currentSubject?.code || '',
-        totalPagesOrTopics: 12,
-        startPage: 1,
-      });
-
       setIsChapterModalOpen(false);
-      setSuccessToast(`"${data.title}" added to syllabus & daily study tasks automated (Sunday OFF)!`);
+      setSuccessToast(`"${data.title}" added to syllabus.`);
     }
     resetChapter();
     setTimeout(() => setSuccessToast(null), 3000);
@@ -321,11 +310,11 @@ export const SyllabusPage: React.FC = () => {
     setTimeout(() => setSuccessToast(null), 3000);
   };
 
-  const handleCreateManualTask = (e: React.FormEvent) => {
+  const handleCreateManualTask = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!manualTaskTitle.trim()) return;
 
-    taskService.createCustomTask({
+    await taskService.createCustomTask({
       title: manualTaskTitle.trim(),
       description: `Manual target for ${currentSubject?.name}`,
       subjectId: selectedSubjectId,

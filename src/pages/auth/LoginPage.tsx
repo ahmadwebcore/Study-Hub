@@ -42,7 +42,7 @@ export const LoginPage: React.FC = () => {
       const saved = localStorage.getItem('studyhub_last_active_role');
       if (saved === 'teacher' || saved === 'student') return saved;
     } catch {}
-    return 'student'; // Defaults to student portal as Henza is the primary scholar
+    return 'teacher';
   });
 
   // Step 1: Credentials Form

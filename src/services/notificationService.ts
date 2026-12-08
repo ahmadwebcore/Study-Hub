@@ -1,3 +1,4 @@
+import { workspaceStore } from './workspaceStore';
 // StudyHub Platform Notifications Service
 // Manages saved dashboard notifications and browser/mobile push alerts.
 
@@ -22,7 +23,6 @@ const DEFAULT_NOTIFICATION_PREFERENCES: NotificationPreferences = {
   dailyTaskGen: true,
 };
 
-const notificationPreferencesKey = (userId: string) => `studyhub_notification_preferences_${userId}`;
 
 try {
   ['v1', 'v2', 'v3', 'v4', 'v5', 'v6', 'v7'].forEach((v) =>
@@ -134,22 +134,13 @@ class NotificationService {
     return this.notifications.filter((n) => (!n.audience || n.audience === 'all' || n.audience === role) && (!n.recipientId || n.recipientId === userId));
   }
 
-  public getPreferences(userId: string): NotificationPreferences {
-    try {
-      const stored = localStorage.getItem(notificationPreferencesKey(userId));
-      return stored
-        ? { ...DEFAULT_NOTIFICATION_PREFERENCES, ...JSON.parse(stored) }
-        : { ...DEFAULT_NOTIFICATION_PREFERENCES };
-    } catch {
-      return { ...DEFAULT_NOTIFICATION_PREFERENCES };
-    }
+  public getPreferences(_userId: string): NotificationPreferences {
+    const config=workspaceStore.list<{preferences?:NotificationPreferences}>('ai_config')[0];
+    return {...DEFAULT_NOTIFICATION_PREFERENCES,...config?.preferences};
   }
-
-  public savePreferences(userId: string, preferences: NotificationPreferences): void {
-    try {
-      localStorage.setItem(notificationPreferencesKey(userId), JSON.stringify(preferences));
-      window.dispatchEvent(new Event('studyhub_notification_preferences_updated'));
-    } catch {}
+  public async savePreferences(_userId:string,preferences:NotificationPreferences) {
+    const config=workspaceStore.list<Record<string,unknown>>('ai_config')[0]||{};
+    await workspaceStore.put('ai_config',{...config,id:'settings',preferences});
   }
 
   public isEnabledByPreference(notification: NotificationItem, preferences: NotificationPreferences): boolean {

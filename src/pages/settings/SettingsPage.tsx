@@ -61,12 +61,14 @@ export const SettingsPage: React.FC = () => {
   }, [userProfile]);
 
   useEffect(() => {
-    setNotificationState(notificationService.getPreferences(user.id));
+    const refresh=()=>setNotificationState(notificationService.getPreferences(user.id));
+    refresh();window.addEventListener('studyhub_notification_preferences_updated',refresh);
+    return()=>window.removeEventListener('studyhub_notification_preferences_updated',refresh);
   }, [user.id]);
 
-  const handleSaveAiConfig = (e: React.FormEvent) => {
+  const handleSaveAiConfig = async (e: React.FormEvent) => {
     e.preventDefault();
-    aiStudyBotService.saveConfig(aiConfig);
+    await aiStudyBotService.saveConfig(aiConfig);
     setSuccessToast('AI settings saved. Provider keys are managed on the server.');
     setTimeout(() => setSuccessToast(null), 4000);
   };
@@ -162,10 +164,10 @@ export const SettingsPage: React.FC = () => {
     setTimeout(() => setSuccessToast(null), 4000);
   };
 
-  const toggleNotification = (key: keyof NotificationPreferences) => {
+  const toggleNotification = async (key: keyof NotificationPreferences) => {
     const updated = { ...notificationState, [key]: !notificationState[key] };
+    await notificationService.savePreferences(user.id, updated);
     setNotificationState(updated);
-    notificationService.savePreferences(user.id, updated);
   };
 
   return (

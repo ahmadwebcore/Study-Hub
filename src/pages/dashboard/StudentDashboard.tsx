@@ -95,12 +95,12 @@ export const StudentDashboard: React.FC = () => {
     setIsDailyWelcomeOpen(false);
   };
 
-  const handleMarkPresentToday = () => {
-    const res = attendanceService.markPresentToday(studentName);
+  const handleMarkPresentToday = async () => {
+    const res = await attendanceService.markPresentToday(studentName);
     if (res.success) {
       setIsTodayPresent(true);
       setTodayAttendanceRecord(res.record);
-      setSuccessToast(`Attendance recorded in this browser at ${res.record.timeMarked}.`);
+      setSuccessToast(`Attendance saved to your account at ${res.record.timeMarked}.`);
       setTimeout(() => setSuccessToast(null), 4000);
     }
   };
@@ -219,7 +219,7 @@ export const StudentDashboard: React.FC = () => {
           {isTodayPresent ? (
             <div
               className="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-bold text-emerald-300 bg-emerald-950/70 border border-emerald-500/40 rounded-xl shadow-2xs"
-              title="Attendance status stored in this browser"
+              title="Attendance status stored to your account"
             >
               <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
               <span>Present ({todayAttendanceRecord?.timeMarked || 'Marked'})</span>
@@ -293,7 +293,7 @@ export const StudentDashboard: React.FC = () => {
                 Mark Daily Presentation for {formattedToday}
               </h3>
               <p className="text-xs text-zinc-300">
-                Attendance check-in is stored in this browser.
+                Attendance check-in is stored to your account.
               </p>
             </div>
           </div>
@@ -311,7 +311,7 @@ export const StudentDashboard: React.FC = () => {
           <div className="flex items-center gap-2">
             <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
             <span>
-              <strong>Attendance Recorded:</strong> Present today ({todayAttendanceRecord?.timeMarked || 'Marked'}) in this browser.
+              <strong>Attendance Recorded:</strong> Present today ({todayAttendanceRecord?.timeMarked || 'Marked'}) to your account.
             </span>
           </div>
           <span className="text-[10px] text-emerald-200">Local attendance</span>
@@ -585,8 +585,8 @@ export const StudentDashboard: React.FC = () => {
                       </span>
                       <span className="text-[11px] text-zinc-500 block truncate">
                         {isTodayPresent
-                          ? 'Saved in this browser.'
-                          : 'Click to record attendance in this browser.'}
+                          ? 'Saved to your account.'
+                          : 'Click to record attendance to your account.'}
                       </span>
                     </div>
                   </div>

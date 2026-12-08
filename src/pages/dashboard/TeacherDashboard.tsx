@@ -167,12 +167,12 @@ export const TeacherDashboard: React.FC = () => {
     setTimeout(() => setSuccessToast(null), 4000);
   };
 
-  const handleConfirmApproval = () => {
+  const handleConfirmApproval = async () => {
     if (!approvingTask) return;
 
     const taskPercentage = taskMaxMarks > 0 ? Math.round((taskMarks / taskMaxMarks) * 100) : 0;
     const finalNote = `${approvalFeedback || 'Reviewed'} [Marks: ${taskMarks}/${taskMaxMarks} (${taskPercentage}%)]`;
-    taskService.approveTask(approvingTask.id, user?.name || 'Teacher', finalNote);
+    await taskService.approveTask(approvingTask.id, user?.name || 'Teacher', finalNote);
 
     loadTasks();
     setApprovingTask(null);

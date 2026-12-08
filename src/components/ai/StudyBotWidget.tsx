@@ -60,7 +60,10 @@ export const StudyBotWidget: React.FC = () => {
 
   useEffect(() => {
     loadAllChatData();
-  }, [role]);
+    const refresh=()=>{if(!isLoading)loadAllChatData();};
+    window.addEventListener('studyhub_workspace_updated',refresh);
+    return()=>window.removeEventListener('studyhub_workspace_updated',refresh);
+  }, [role, isLoading]);
 
   useEffect(() => {
     if (isOpen) {
@@ -82,7 +85,7 @@ export const StudyBotWidget: React.FC = () => {
 
   const handleTestAndSaveConfig = async () => {
     setTestFeedback({ status: 'testing', message: 'Checking the protected AI connection…' });
-    aiStudyBotService.saveConfig(aiConfig);
+    await aiStudyBotService.saveConfig(aiConfig);
     const res = await aiStudyBotService.testConnection(aiConfig);
     if (res.success) {
       setTestFeedback({
@@ -102,8 +105,8 @@ export const StudyBotWidget: React.FC = () => {
     }
   };
 
-  const handleClearChat = () => {
-    aiStudyBotService.clearChatHistory(role as 'teacher' | 'student');
+  const handleClearChat = async () => {
+    await aiStudyBotService.clearChatHistory(role as 'teacher' | 'student');
     setMessages(aiStudyBotService.getChatHistory(role as 'teacher' | 'student'));
     setInputQuery('');
     inputRef.current?.focus();
@@ -123,47 +126,47 @@ export const StudyBotWidget: React.FC = () => {
       id: `msg_u_${Date.now()}`,
       sender: 'user',
       text,
-      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      timestamp: new Date().toISOString(),
     };
 
     const updatedHistory = [...messages, userMsg];
     setMessages(updatedHistory);
-    aiStudyBotService.saveChatHistory(updatedHistory, role as 'teacher' | 'student');
     setInputQuery('');
     setIsLoading(true);
 
     try {
+      await aiStudyBotService.saveChatHistory(updatedHistory, role as 'teacher' | 'student');
       const response = await aiStudyBotService.askAI(text, updatedHistory);
       const newHistory = [...updatedHistory, response];
       setMessages(newHistory);
-      aiStudyBotService.saveChatHistory(newHistory, role as 'teacher' | 'student');
+      await aiStudyBotService.saveChatHistory(newHistory, role as 'teacher' | 'student');
     } catch (err: any) {
       const fallbackMsg: AIChatMessage = {
         id: `msg_err_${Date.now()}`,
         sender: 'assistant',
-        text: `⚠️ **Connection Error**: ${err?.message || 'Unable to complete request'}. Please verify your API Key via the Settings (⚙️) button above.`,
-        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        text: `⚠️ **Connection Error**: ${err?.message || 'Unable to complete request'}. Try again or check server connection status in Settings.`,
+        timestamp: new Date().toISOString(),
       };
       const failedHistory = [...updatedHistory, fallbackMsg];
       setMessages(failedHistory);
-      aiStudyBotService.saveChatHistory(failedHistory, role as 'teacher' | 'student');
+      await aiStudyBotService.saveChatHistory(failedHistory, role as 'teacher' | 'student');
     } finally {
       setIsLoading(false);
     }
   };
 
-  const handleActionClick = (action: AIChatAction) => {
+  const handleActionClick = async (action: AIChatAction) => {
     const result = aiStudyBotService.executeAction(action.actionType);
     const actionMsg: AIChatMessage = {
       id: `msg_act_${Date.now()}`,
       sender: 'assistant',
       text: result.messageText,
       actionExecuted: result.actionExecuted,
-      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      timestamp: new Date().toISOString(),
     };
     const updated = [...messages, actionMsg];
     setMessages(updated);
-    aiStudyBotService.saveChatHistory(updated, role as 'teacher' | 'student');
+    await aiStudyBotService.saveChatHistory(updated, role as 'teacher' | 'student');
   };
 
   const handleCopyText = async (id: string, text: string) => {
@@ -424,7 +427,7 @@ export const StudyBotWidget: React.FC = () => {
 
               <div className="flex items-center justify-end gap-2 pt-1">
                 <button type="button" onClick={() => setShowConfigDrawer(false)} className="px-3 py-1.5 text-xs text-zinc-300 hover:text-white transition-colors cursor-pointer">Cancel</button>
-                <button type="button" onClick={() => { aiStudyBotService.saveConfig(aiConfig); setShowConfigDrawer(false); }} className="px-3 py-1.5 rounded-xl bg-zinc-700 hover:bg-zinc-600 text-white font-medium text-xs transition-colors cursor-pointer">Save model</button>
+                <button type="button" onClick={async () => { await aiStudyBotService.saveConfig(aiConfig); setShowConfigDrawer(false); }} className="px-3 py-1.5 rounded-xl bg-zinc-700 hover:bg-zinc-600 text-white font-medium text-xs transition-colors cursor-pointer">Save model</button>
                 <button type="button" onClick={handleTestAndSaveConfig} disabled={testFeedback.status === 'testing'} className="px-3.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-[#10372d] font-bold text-xs shadow-md transition-all active:scale-95 cursor-pointer disabled:opacity-50">{testFeedback.status === 'testing' ? 'Testing…' : 'Test secure connection'}</button>
               </div>
             </div>
@@ -437,7 +440,7 @@ export const StudyBotWidget: React.FC = () => {
                   <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-700"><Sparkles className="h-5 w-5" /></span>
                   <div>
                     <p className="text-sm font-bold text-zinc-900">What would you like help with?</p>
-                    <p className="mt-1 text-[11px] leading-relaxed text-zinc-500">Ask in English, Urdu, or Roman Urdu. Your chat stays saved in this browser.</p>
+                    <p className="mt-1 text-[11px] leading-relaxed text-zinc-500">Ask in English, Urdu, or Roman Urdu. Your private chat is saved to your account.</p>
                   </div>
                 </div>
                 <div className="mt-4 grid grid-cols-2 gap-2">
@@ -470,13 +473,13 @@ export const StudyBotWidget: React.FC = () => {
                     {msg.sender === 'user' ? (
                       <div className="max-w-[88%] rounded-2xl rounded-br-md px-3.5 py-2.5 bg-[#176b53] text-white shadow-sm">
                         <div className="text-xs leading-relaxed font-normal whitespace-pre-line select-text">{msg.text}</div>
-                        <div className="text-[9px] text-emerald-100/75 text-right mt-1 font-mono">{msg.timestamp}</div>
+                        <div className="text-[9px] text-emerald-100/75 text-right mt-1 font-mono">{new Date(msg.timestamp).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})}</div>
                       </div>
                     ) : (
                       <div className="max-w-[94%] rounded-2xl rounded-bl-md p-3.5 bg-white border border-zinc-200 text-zinc-900 shadow-sm">
                         <div className="flex items-center justify-between gap-2 mb-2 pb-1.5 border-b border-zinc-100 text-[10px]">
                           <span className="text-emerald-700 font-bold flex items-center gap-1.5"><Sparkles className="w-3 h-3 text-emerald-600 shrink-0" /><span>{msg.sourceLabel || 'Study Hub AI'}</span></span>
-                          <span className="text-zinc-400 font-mono text-[9px]">{msg.timestamp}</span>
+                          <span className="text-zinc-400 font-mono text-[9px]">{new Date(msg.timestamp).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})}</span>
                         </div>
                         <div className="text-xs text-zinc-900 leading-relaxed font-normal">{renderFormattedText(msg.text)}</div>
                         {msg.urduText && <div className="mt-2.5 pt-2 border-t border-zinc-100"><p className="font-urdu text-[13px] text-zinc-900 leading-relaxed text-right dir-rtl whitespace-pre-line font-medium">{msg.urduText}</p></div>}

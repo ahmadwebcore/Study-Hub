@@ -1,3 +1,4 @@
+import { WeeklyTasksPage } from '../pages/tasks/WeeklyTasksPage';
 import React from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { AppLayout } from '../layouts/AppLayout';
@@ -34,9 +35,7 @@ import { useAuth } from '../contexts/AuthContext';
 
 export const AppRoutes: React.FC = () => {
   const { user, profile } = useAuth();
-  const isExplicitLoggedOut = localStorage.getItem('studyhub_logged_out') === 'true';
-  const hasSavedUser = !!localStorage.getItem('studyhub_logged_in_user');
-  const isAuthenticated = !isExplicitLoggedOut && hasSavedUser && (!!user || !!profile);
+  const isAuthenticated = Boolean(user && profile);
 
   return (
     <Routes>
@@ -83,7 +82,7 @@ export const AppRoutes: React.FC = () => {
         <Route path="/syllabus" element={<SyllabusPage />} />
         <Route path="/planner" element={<StudyPlannerPage />} />
         <Route path="/weekly-tasks" element={<Navigate to="/tests" replace />} />
-        <Route path="/tasks" element={<Navigate to="/tests" replace />} />
+        <Route path="/tasks" element={<WeeklyTasksPage />} />
         <Route path="/completed-work" element={<CompletedWorkPage />} />
         <Route path="/assignments" element={<AssignmentsPage />} />
         <Route path="/tests" element={<TestsPage />} />

@@ -45,18 +45,18 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenMobileMenu, isSidebarColla
     navigate('/');
   };
 
-  const handleSaveAvatar = (e: React.FormEvent) => {
+  const handleSaveAvatar = async (e: React.FormEvent) => {
     e.preventDefault();
     if (avatarUrlInput.trim()) {
-      updateAvatar(avatarUrlInput.trim());
+      try {await updateAvatar(avatarUrlInput.trim());}catch(error){alert(error instanceof Error?error.message:'Avatar could not be saved.');return;}
       setImgLoadFailed(false);
     }
     setIsAvatarModalOpen(false);
     setShowProfileMenu(false);
   };
 
-  const handleResetToInitials = () => {
-    updateAvatar('');
+  const handleResetToInitials = async () => {
+    try {await updateAvatar('');}catch(error){alert(error instanceof Error?error.message:'Avatar could not be saved.');return;}
     setAvatarUrlInput('');
     setImgLoadFailed(true);
     setIsAvatarModalOpen(false);

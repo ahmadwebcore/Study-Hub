@@ -6,9 +6,17 @@ import { StudyBotWidget } from '../components/ai/StudyBotWidget';
 import { MobileNativePushBanner } from '../components/notifications/MobileNativePushBanner';
 import { useRole } from '../hooks/useRole';
 import { CalendarDays, Clock3 } from 'lucide-react';
+import { workspaceStore } from '../services/workspaceStore';
 
 export const AppLayout: React.FC = () => {
   const { role, user } = useRole();
+  const [syncError, setSyncError] = useState('');
+  useEffect(() => workspaceStore.connect({ id: user.id, name: user.name, role }), [user.id, role]);
+  useEffect(() => {
+    const report = (event: Event) => setSyncError((event as CustomEvent<string>).detail);
+    window.addEventListener('studyhub_sync_error', report);
+    return () => window.removeEventListener('studyhub_sync_error', report);
+  }, []);
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
     const timer = window.setInterval(() => setNow(new Date()), 1000);
@@ -82,6 +90,7 @@ export const AppLayout: React.FC = () => {
                 <span><Clock3 size={14} /><time dateTime={now.toISOString()}>{new Intl.DateTimeFormat(undefined, { timeStyle: 'medium' }).format(now)}</time></span>
               </div>
             </div>
+            {syncError && <div role="alert" className="mb-4 rounded-xl bg-rose-950 p-4 text-rose-100">{syncError}<button className="ml-4 underline" onClick={() => setSyncError('')}>Dismiss</button></div>}
             <Outlet />
           </main>
 

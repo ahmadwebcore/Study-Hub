@@ -240,3 +240,20 @@ Remove any existing `VITE_GEMINI_API_KEY` from Vercel and rotate that key, since
 - **"Network error / Failed to fetch"**: Check that `VITE_SUPABASE_URL` begins with `https://` and does not include trailing slashes.
 - **Vite not reloading `.env`**: Stop the dev server (`Ctrl+C`), and re-run `npm.cmd run dev`.
 - **Operating in Demo Mode**: The app does not fabricate teacher/student sessions, credentials, roster entries, tests, or results when Supabase is unavailable.
+
+
+## Durable workspace and assistant (8 December 2026)
+
+Migration `20261208000003_durable_workspace.sql` is applied to `xobngxwmlmkmicpkloxd` and recorded in migration history. It adds account-scoped tasks, reading progress, attendance, private chat/settings, media metadata and activity records. Writes use validated RPCs; linked teachers can review student work. Task changes generate private notifications atomically. The private `workspace-media` bucket allows actual uploads and authorized signed downloads. Realtime subscriptions and a 15-second refresh keep screens updated.
+
+The teacher sidebar now has **Study Tasks** at `/tasks`. Book uploads no longer invent page counts or generate dummy examinations. Choose a real page count for reading targets; create actual assessments in Tests. Attendance uses the server's Asia/Karachi date and never invents absent days or historical scores.
+
+`study-hub-ai` and `study-hub-sheets` are deployed. Both validate the bearer token with `auth.getUser`; gateway JWT verification is disabled only because validation is performed in each function. Provider keys live in Supabase secrets, never frontend configuration. Requests are limited per authenticated account. Conversations are private to their owner.
+
+**External requirements:** the configured Gemini project returns HTTP 403 requiring billing/API access. The assistant therefore labels responses as limited live-dashboard mode; cloud connection testing correctly reports failure. Enable the project's Gemini access in Google AI Studio to restore academic AI explanations. Sheets export requires a user-supplied Apps Script `/macros/s/.../exec` endpoint that accepts `{rows:[...]}`, deduplicates stable row IDs, and returns `{success:true}` after saving. A sheet URL alone is not a connection. CSV export works without that endpoint; automatic background Sheets sync is not enabled.
+
+**Teacher login:** the existing teacher Auth account was confirmed but had no password set. Its account and relationships were preserved. Use `/forgot-password`, then the emailed recovery link to `/reset-password` to choose a password. The live Auth site URL and recovery/login allowlist now include the current production domain (the previous configuration redirected to an older deployment root). The reset page now preserves the recovery session; dashboard routing no longer requires legacy browser identity flags. Login requires the server-verified MFA session, with enrollment offered when no authenticator exists. No password is stored in app browser settings.
+
+Validation performed: TypeScript/build; transactional `supabase/tests/durable_workspace.sql` and existing `teacher_student_flow.sql`; authenticated deployed-function calls; actual private upload/signed download; disposable-account password login, recovery and password update. Fixtures were removed or rolled back. Browser end-to-end login with the real teacher's chosen password remains a user step. Provider success and a real external Google Sheet delivery cannot be claimed until the external requirements are configured.
+
+To rerun deliberate live API checks: `node scripts/verify-dynamic-flows.mjs --live` (requires linked Supabase CLI and management access; reads keys in memory and never prints them). SQL tests run with `npx.cmd --yes supabase db query --remote --file supabase/tests/durable_workspace.sql --yes`.

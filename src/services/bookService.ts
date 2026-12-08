@@ -1,49 +1,9 @@
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { BookItem } from '../types';
 
-const BOOKS_STORAGE_KEY = 'studyhub_custom_books_v5';
-
-export function getLocalBooks(): BookItem[] {
-  try {
-    const raw = localStorage.getItem(BOOKS_STORAGE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-    }
-    return [];
-  } catch {
-    return [];
-  }
-}
-
-export function saveLocalBooks(books: BookItem[]) {
-  try {
-    localStorage.setItem(BOOKS_STORAGE_KEY, JSON.stringify(books));
-  } catch {}
-}
-
-
 export const bookService = {
   async fetchBooks(filters?: { subjectId?: string; category?: string; search?: string }): Promise<BookItem[]> {
-    if (!isSupabaseConfigured()) {
-      let result = getLocalBooks();
-      if (filters?.subjectId && filters.subjectId !== 'all') {
-        result = result.filter((b) => b.subjectId === filters.subjectId);
-      }
-      if (filters?.category && filters.category !== 'all') {
-        result = result.filter((b) => b.category === filters.category);
-      }
-      if (filters?.search) {
-        const query = filters.search.toLowerCase();
-        result = result.filter(
-          (b) =>
-            b.title.toLowerCase().includes(query) ||
-            b.subjectName.toLowerCase().includes(query) ||
-            b.description.toLowerCase().includes(query)
-        );
-      }
-      return result;
-    }
+    if (!isSupabaseConfigured()) return [];
 
     try {
       let query = supabase
@@ -126,25 +86,7 @@ export const bookService = {
     const fileSizeStr = `${(params.file.size / (1024 * 1024)).toFixed(1)} MB`;
 
     if (!isSupabaseConfigured()) {
-      const mockBook: BookItem = {
-        id: `book_${Date.now()}`,
-        title: params.title,
-        description: params.description,
-        subjectId: params.subjectId,
-        subjectName: '1st Year FA-IT',
-        subjectCode: 'FAIT-101',
-        category: params.category,
-        fileName: params.file.name,
-        fileUrl: `books/${params.file.name}`,
-        fileSize: fileSizeStr,
-        fileType: ext,
-        version: 1,
-        uploadedAt: new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
-        uploadedBy: 'Ahmad',
-      };
-      const existing = getLocalBooks();
-      saveLocalBooks([mockBook, ...existing]);
-      return { book: mockBook, error: null };
+      return { book: null, error: new Error('Database storage is not configured. The book was not uploaded.') };
     }
 
     try {
@@ -275,12 +217,7 @@ export const bookService = {
   },
 
   async deleteBook(bookId: string): Promise<{ success: boolean; error: Error | null }> {
-    if (!isSupabaseConfigured()) {
-      const existing = getLocalBooks();
-      const updated = existing.filter((b) => b.id !== bookId);
-      saveLocalBooks(updated);
-      return { success: true, error: null };
-    }
+    if (!isSupabaseConfigured()) return {success:false,error:new Error('Database is not configured. Book was not deleted.')};
 
     const { error } = await supabase.from('books').delete().eq('id', bookId);
     if (error) {

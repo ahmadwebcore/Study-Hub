@@ -11,7 +11,7 @@ export const storageService = {
     file: File
   ): Promise<{ path: string | null; error: Error | null }> {
     if (!isSupabaseConfigured()) {
-      return { path: `mock-submissions/${studentId}/${file.name}`, error: null };
+      return { path: null, error: new Error('Storage is not configured. No file was uploaded.') };
     }
 
     const cleanFileName = file.name.replace(/[^a-zA-Z0-9.-]/g, '_');
@@ -39,7 +39,7 @@ export const storageService = {
     file: File
   ): Promise<{ path: string | null; error: Error | null }> {
     if (!isSupabaseConfigured()) {
-      return { path: `mock-syllabus/${subjectCode}/${file.name}`, error: null };
+      return { path: null, error: new Error('Storage is not configured. No file was uploaded.') };
     }
 
     const cleanFileName = file.name.replace(/[^a-zA-Z0-9.-]/g, '_');
@@ -69,7 +69,7 @@ export const storageService = {
     expiresInSeconds: number = 3600
   ): Promise<{ signedUrl: string | null; error: Error | null }> {
     if (!isSupabaseConfigured()) {
-      return { signedUrl: '#preview-download', error: null };
+      return { signedUrl: null, error: new Error('Storage is not configured.') };
     }
 
     const { data, error } = await supabase.storage

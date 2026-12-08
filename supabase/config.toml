@@ -1,2 +1,9 @@
+# Functions verify the bearer token with auth.getUser before accessing data.
 [functions.study-hub-ai]
-verify_jwt = true
+verify_jwt = false
+[functions.study-hub-sheets]
+verify_jwt = false
+
+[auth]
+site_url = "https://study-hub-lms-gray.vercel.app/"
+additional_redirect_urls = ["https://study-hub-lms-portfolio-s-projects-ahmad.vercel.app/", "https://study-hub-lms-portfolio-s-projects-ahmad.vercel.app/**", "https://study-*-hub-lms-portfolio-s-projects-ahmad.vercel.app", "https://study-*-hub-lms-portfolio-s-projects-ahmad.vercel.app/**", "https://study-hub-lms-gray.vercel.app/reset-password", "https://study-hub-lms-gray.vercel.app/login", "http://localhost:5173/reset-password", "http://localhost:5173/login"]
