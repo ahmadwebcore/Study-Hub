@@ -1,3 +1,4 @@
+import { prepareAuthenticator } from './prepareAuthenticator';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 
 export interface TwoFactorConfig {
@@ -11,6 +12,7 @@ export interface TwoFactorConfig {
 type PendingFactor = { factorId: string; provisioningUri?: string };
 const pendingFactors = new Map<string, PendingFactor>();
 const configs = new Map<string, TwoFactorConfig>();
+const preparing = new Map<string, Promise<{ config: TwoFactorConfig | null; error: string | null }>>();
 
 export const twoFactorService = {
   initTimeSync() {},
@@ -31,33 +33,21 @@ export const twoFactorService = {
   async beginChallenge(email: string): Promise<{ config: TwoFactorConfig | null; error: string | null }> {
     if (!isSupabaseConfigured()) return { config: null, error: 'Secure two-factor sign-in requires Supabase Auth.' };
     const cleanEmail = email.trim().toLowerCase();
-    const { data: factorsData, error: listError } = await supabase.auth.mfa.listFactors();
-    if (listError) return { config: null, error: listError.message };
-
-    const verifiedFactor = factorsData.totp.find((factor) => factor.status === 'verified');
-    if (verifiedFactor) {
-      pendingFactors.set(cleanEmail, { factorId: verifiedFactor.id });
-      const config = { email: cleanEmail, isEnrolled: true, secret: '', recoveryCodes: [] };
-      configs.set(cleanEmail, config);
-      return { config, error: null };
-    }
-
-    const pendingFactor = factorsData.totp.find((factor) => factor.status !== 'verified');
-    if (pendingFactor) {
-      const { error } = await supabase.auth.mfa.unenroll({ factorId: pendingFactor.id });
-      if (error) return { config: null, error: 'A previous authenticator setup is pending. Retry the sign-in to create a fresh QR code.' };
-    }
-
-    const { data: enrolled, error: enrollError } = await supabase.auth.mfa.enroll({
-      factorType: 'totp',
-      friendlyName: 'Study Hub Authenticator',
-    });
-    if (enrollError || !enrolled?.totp) return { config: null, error: enrollError?.message || 'Could not start authenticator setup.' };
-
-    pendingFactors.set(cleanEmail, { factorId: enrolled.id, provisioningUri: enrolled.totp.uri });
-    const config = { email: cleanEmail, isEnrolled: false, secret: enrolled.totp.secret, recoveryCodes: [] };
-    configs.set(cleanEmail, config);
-    return { config, error: null };
+    const existing = preparing.get(cleanEmail);
+    if (existing) return existing;
+    const request = (async () => {
+      try {
+        const factor = await prepareAuthenticator(supabase.auth.mfa);
+        pendingFactors.set(cleanEmail, { factorId: factor.factorId, provisioningUri: factor.provisioningUri });
+        const config = { email: cleanEmail, isEnrolled: factor.isEnrolled, secret: factor.secret, recoveryCodes: [] };
+        configs.set(cleanEmail, config);
+        return { config, error: null };
+      } catch (error) {
+        return { config: null, error: error instanceof Error ? error.message : 'Could not prepare authenticator.' };
+      }
+    })();
+    preparing.set(cleanEmail, request);
+    try { return await request; } finally { preparing.delete(cleanEmail); }
   },
 
   async verifyCode(email: string, enteredCode: string): Promise<{ success: boolean; error?: string }> {
