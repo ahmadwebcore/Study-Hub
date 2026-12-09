@@ -272,7 +272,7 @@ export const StudentsPage: React.FC = () => {
     return matchesSearch && matchesClass && matchesCourse && matchesBoard && matchesStatus;
   });
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 rounded-2xl bg-[#F7F9F8] p-4 text-[#142D27] sm:p-6">
       <RecoveredStudentsPanel />
       {/* Toast Notification */}
       {successToast && (

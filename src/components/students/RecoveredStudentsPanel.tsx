@@ -27,7 +27,7 @@ export function RecoveredStudentsPanel() {
           setMessage(
             n
               ? `${n} browser-saved entries backed up. Original browser data is unchanged.`
-              : "No saved student list found on this browser origin. Source records below are preserved separately from registered accounts.",
+              : "Saved students are listed below. They will appear as connected after completing invitation signup.",
           );
         return load();
       })
@@ -42,36 +42,35 @@ export function RecoveredStudentsPanel() {
     };
   }, []);
   return (
-    <section className="bg-white border border-emerald-200 rounded-2xl p-5 space-y-4">
+    <section className="bg-white text-slate-900 border border-emerald-200 rounded-2xl p-5 space-y-4">
       <div>
-        <h2 className="text-xl font-bold">Recovered student roster</h2>
+        <h2 className="text-xl font-bold text-slate-900">Saved student invitations</h2>
         <p className="text-sm text-zinc-500">
-          {rows.length} preserved entries ·{" "}
-          {rows.filter((r) => r.student_id).length} linked login accounts. Saved
-          records do not create passwords or verified accounts.
+          {rows.length} saved students ·{" "}
+          {rows.filter((r) => r.student_id).length} connected accounts
         </p>
       </div>
       {message && (
-        <p role="status" className="text-sm bg-amber-50 p-3 rounded-xl">
+        <p role="status" className="text-sm bg-amber-50 text-amber-900 p-3 rounded-xl">
           {message}
         </p>
       )}
       {rows.map((r) => (
         <article key={r.id} className="border rounded-xl p-4 space-y-3">
-          <div className="flex justify-between gap-3">
+          <div className="flex flex-wrap justify-between gap-3 text-slate-900">
             <strong>{r.name}</strong>
-            <span className="text-sm">
+            <span className="text-sm text-slate-600">
               {r.student_id
                 ? "Connected account"
-                : "Signup / saved details pending"}
+                : "Signup pending"}
             </span>
           </div>
           <p className="text-sm text-zinc-500">
-            {r.source === "browser_saved_list"
-              ? "Recovered from this browser’s saved student list."
-              : r.source === "legacy_source_code"
-                ? "Found in the old project source; email must be checked before sharing an invitation."
-                : "Name preserved from your recovery request; the old saved email has not been found."}
+            {r.student_id
+              ? "This student is connected to your teacher account."
+              : r.email
+                ? "Share a signup invitation for this saved email to connect the student."
+                : "Enter the student's email to create a signup invitation."}
           </p>
           {!r.student_id && (
             <form
@@ -109,7 +108,7 @@ export function RecoveredStudentsPanel() {
                 onChange={(e) =>
                   setEmails({ ...emails, [r.id]: e.target.value })
                 }
-                className="border rounded-lg p-2 flex-1"
+                className="border border-slate-300 bg-white text-slate-900 placeholder:text-slate-500 rounded-lg p-2 flex-1 min-w-0"
               />
               <button
                 disabled={busy}
@@ -125,7 +124,7 @@ export function RecoveredStudentsPanel() {
                 readOnly
                 aria-label={`${r.name} invitation link`}
                 value={links[r.id]}
-                className="border p-2 rounded-lg w-full"
+                className="border border-slate-300 bg-white text-slate-900 p-2 rounded-lg w-full"
               />
               <button
                 className="text-emerald-700"
