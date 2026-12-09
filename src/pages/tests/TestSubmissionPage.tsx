@@ -31,7 +31,7 @@ import {
 } from '../../services/testService';
 import { submissionService } from '../../services/submissionService';
 import { TestItem, ResultRecord } from '../../types';
-import { ACADEMIC_WEEKS } from '../../components/tests/DailyTestSeriesGrid';
+import { scheduleWeek, scheduleWeeks } from '../../services/scheduleFilters';
 import { useRole } from '../../hooks/useRole';
 import { PDFViewerModal } from '../../components/books/PDFViewerModal';
 
@@ -246,19 +246,7 @@ export const TestSubmissionPage: React.FC = () => {
   // Filtered list for the series cards timeline
   const filteredTests = sortedTests.filter((test) => {
     // Week filter (w1 ... w15)
-    if (selectedWeek !== 'all') {
-      const matchId = test.id.includes(`_${selectedWeek}`) || test.id.endsWith(`_${selectedWeek}`);
-      if (!matchId) {
-        const base = new Date(2026, 10, 16);
-        const testDate = new Date(test.date);
-        if (!isNaN(testDate.getTime())) {
-          const diffWeeks = Math.floor((testDate.getTime() - base.getTime()) / (7 * 24 * 3600 * 1000)) + 1;
-          if (`w${diffWeeks}` !== selectedWeek) return false;
-        } else {
-          return false;
-        }
-      }
-    }
+    if (selectedWeek !== 'all' && scheduleWeek(test.date) !== selectedWeek) return false;
 
     // Subject filter
     if (selectedSubjectId !== 'all' && test.subjectId !== selectedSubjectId) return false;
@@ -856,7 +844,7 @@ export const TestSubmissionPage: React.FC = () => {
                   style={{ WebkitAppearance: 'none', MozAppearance: 'none', appearance: 'none', backgroundImage: 'none' }}
                   className="w-full h-9 px-3 pr-8 rounded-xl border border-zinc-200 bg-white text-xs font-semibold text-zinc-800 hover:border-zinc-300 focus:border-emerald-500 focus:outline-none transition-colors appearance-none cursor-pointer"
                 >
-                  {ACADEMIC_WEEKS.map((w) => (
+                  {scheduleWeeks(tests).map((w) => (
                     <option key={w.id} value={w.id}>
                       {w.label}
                     </option>

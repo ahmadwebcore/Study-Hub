@@ -18,7 +18,7 @@ import {
   Printer,
 } from 'lucide-react';
 import { TestItem } from '../../types';
-import { SAMPLE_SUBJECTS } from '../../data/sampleData';
+import { scheduleWeek, scheduleWeeks } from '../../services/scheduleFilters';
 import {
   extractDayAndCleanTitle,
   parseDateRobust,
@@ -36,26 +36,6 @@ interface DailyTestSeriesGridProps {
 
 export type TestDisplayStatus = 'locked' | 'today' | 'passed' | 'failed_retest' | 'submitted' | 'pending';
 
-export const ACADEMIC_WEEKS = [
-  { id: 'w1', label: 'Week 1 (Nov 20 - Nov 21) • Starting Tomorrow' },
-  { id: 'all', label: 'All Weeks (Full Timetable • 90 Tests)' },
-  { id: 'w2', label: 'Week 2 (Nov 23 - Nov 28)' },
-  { id: 'w3', label: 'Week 3 (Nov 30 - Dec 05)' },
-  { id: 'w4', label: 'Week 4 (Dec 07 - Dec 12)' },
-  { id: 'w5', label: 'Week 5 (Dec 14 - Dec 19)' },
-  { id: 'w6', label: 'Week 6 (Dec 21 - Dec 26)' },
-  { id: 'w7', label: 'Week 7 (Dec 28 - Jan 02)' },
-  { id: 'w8', label: 'Week 8 (Jan 05 - Jan 09)' },
-  { id: 'w9', label: 'Week 9 (Jan 12 - Jan 16)' },
-  { id: 'w10', label: 'Week 10 (Jan 19 - Jan 23)' },
-  { id: 'w11', label: 'Week 11 (Jan 26 - Jan 30)' },
-  { id: 'w12', label: 'Week 12 (Feb 02 - Feb 06)' },
-  { id: 'w13', label: 'Week 13 (Feb 09 - Feb 13)' },
-  { id: 'w14', label: 'Week 14 (Feb 16 - Feb 20)' },
-  { id: 'w15', label: 'Week 15 (Feb 22 - Feb 27)' },
-  { id: 'w16', label: 'Week 16 (Mar 01 - Mar 04 • Final Mocks)' },
-];
-
 export const DailyTestSeriesGrid: React.FC<DailyTestSeriesGridProps> = ({
   tests,
   onTakeTest,
@@ -63,23 +43,9 @@ export const DailyTestSeriesGrid: React.FC<DailyTestSeriesGridProps> = ({
   onRefreshTests: _onRefreshTests,
 }) => {
   const { role } = useRole();
-  const [selectedWeek, setSelectedWeek] = useState<string>(() => {
-    try {
-      const today = new Date();
-      const todayTest = tests.find((t) => isDateToday(t.date, t.title, t.id));
-      if (todayTest) {
-        const match = todayTest.id.match(/_(w\d+)$/);
-        if (match) return match[1];
-      }
-      const base = new Date(2026, 10, 17); // Nov 17, 2026 (Week 1)
-      const diffDays = Math.floor((today.getTime() - base.getTime()) / (24 * 3600 * 1000));
-      if (diffDays >= 0) {
-        const weekNum = Math.min(15, Math.floor(diffDays / 7) + 1);
-        return `w${weekNum}`;
-      }
-    } catch {}
-    return 'w1';
-  });
+  const [selectedWeek, setSelectedWeek] = useState<string>('all');
+  const academicWeeks = React.useMemo(() => scheduleWeeks(tests), [tests]);
+  const subjects = React.useMemo(() => [...new Map(tests.map(t => [t.subjectId, { id: t.subjectId, name: t.subjectName }])).values()], [tests]);
   const [selectedSubjectId, setSelectedSubjectId] = useState<string>('all');
   const [selectedStatusFilter, setSelectedStatusFilter] = useState<string>('all');
   const [hideCompleted, setHideCompleted] = useState<boolean>(false);
@@ -248,16 +214,16 @@ export const DailyTestSeriesGrid: React.FC<DailyTestSeriesGridProps> = ({
   // Dynamic test counts for dropdowns
   const weekCounts = React.useMemo(() => {
     const counts: Record<string, number> = { all: tests.length };
-    ACADEMIC_WEEKS.forEach((w) => {
+    academicWeeks.forEach((w) => {
       if (w.id === 'all') return;
-      counts[w.id] = tests.filter((t) => new RegExp(`_${w.id}(?:_t\\d+)?$`).test(t.id)).length;
+      counts[w.id] = tests.filter((t) => scheduleWeek(t.date) === w.id).length;
     });
     return counts;
   }, [tests]);
 
   const subjectCounts = React.useMemo(() => {
     const counts: Record<string, number> = { all: tests.length };
-    SAMPLE_SUBJECTS.forEach((s) => {
+    subjects.forEach((s) => {
       counts[s.id] = tests.filter((t) => t.subjectId === s.id).length;
     });
     return counts;
@@ -293,7 +259,7 @@ export const DailyTestSeriesGrid: React.FC<DailyTestSeriesGridProps> = ({
   const filteredTests = tests.filter((t) => {
     // Week filter (Week 1, Week 2, ..., Week 16)
     if (selectedWeek !== 'all') {
-      const isExactIdMatch = new RegExp(`_${selectedWeek}(?:_t\\d+)?$`).test(t.id);
+      const isExactIdMatch = scheduleWeek(t.date) === selectedWeek;
       if (!isExactIdMatch) return false;
     }
 
@@ -361,7 +327,7 @@ export const DailyTestSeriesGrid: React.FC<DailyTestSeriesGridProps> = ({
               </span>
             </div>
             <p className="text-xs text-zinc-500 mt-0.5">
-              Official 15-week timetable (Sundays OFF). Click any card to view questions and instructions in popup.
+              Timetable from saved assessment dates. Click any card to view questions and instructions in popup.
             </p>
           </div>
 
@@ -396,7 +362,7 @@ export const DailyTestSeriesGrid: React.FC<DailyTestSeriesGridProps> = ({
                 style={{ WebkitAppearance: 'none', MozAppearance: 'none', appearance: 'none', backgroundImage: 'none' }}
                 className="w-full h-9 px-3 pr-8 rounded-xl border border-zinc-200 bg-zinc-50/80 text-xs font-semibold text-zinc-800 hover:border-zinc-300 focus:bg-white focus:border-emerald-500 focus:outline-none transition-colors appearance-none cursor-pointer"
               >
-                {ACADEMIC_WEEKS.map((w) => {
+                {academicWeeks.map((w) => {
                   const count = weekCounts[w.id] ?? 0;
                   return (
                     <option key={w.id} value={w.id}>
@@ -412,7 +378,7 @@ export const DailyTestSeriesGrid: React.FC<DailyTestSeriesGridProps> = ({
           {/* 2. Subject Dropdown */}
           <div className="flex flex-col gap-1.5 min-w-0">
             <label className="text-[11px] font-bold text-zinc-600 uppercase tracking-wider block px-0.5">
-              Subject ({SAMPLE_SUBJECTS.length})
+              Subject ({subjects.length})
             </label>
             <div className="relative">
               <select
@@ -421,8 +387,8 @@ export const DailyTestSeriesGrid: React.FC<DailyTestSeriesGridProps> = ({
                 style={{ WebkitAppearance: 'none', MozAppearance: 'none', appearance: 'none', backgroundImage: 'none' }}
                 className="w-full h-9 px-3 pr-8 rounded-xl border border-zinc-200 bg-zinc-50/80 text-xs font-semibold text-zinc-800 hover:border-zinc-300 focus:bg-white focus:border-emerald-500 focus:outline-none transition-colors appearance-none cursor-pointer"
               >
-                <option value="all">All {SAMPLE_SUBJECTS.length} Subjects ({subjectCounts['all'] ?? tests.length} Tests)</option>
-                {SAMPLE_SUBJECTS.map((s) => (
+                <option value="all">All {subjects.length} Subjects ({subjectCounts['all'] ?? tests.length} Tests)</option>
+                {subjects.map((s) => (
                   <option key={s.id} value={s.id}>
                     {s.name} ({subjectCounts[s.id] ?? 0} Tests)
                   </option>
