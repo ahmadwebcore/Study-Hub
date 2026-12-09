@@ -192,12 +192,12 @@ export const SettingsPage: React.FC = () => {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-white/10">
         <div>
           <div className="flex items-center gap-2">
-            <h1 className="text-2xl font-bold text-white font-serif">Platform Settings &amp; Preferences</h1>
+            <h1 className="text-2xl font-bold text-[#142D27] font-serif">Platform Settings &amp; Preferences</h1>
             <Badge variant="primary" size="sm" dot>
               System v1.0
             </Badge>
           </div>
-          <p className="text-sm text-zinc-400 mt-1">
+          <p className="text-sm text-zinc-600 mt-1">
             Manage your personal academic profile, role permissions, notification dispatches, and backend connections.
           </p>
         </div>
@@ -216,7 +216,7 @@ export const SettingsPage: React.FC = () => {
           className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all shrink-0 cursor-pointer ${
             activeTab === 'profile'
               ? 'bg-emerald-600 text-white shadow-sm'
-              : 'text-zinc-400 hover:text-white hover:bg-white/5'
+              : 'text-zinc-600 hover:text-zinc-900 hover:bg-zinc-100'
           }`}
         >
           <User className="w-4 h-4" />
@@ -227,7 +227,7 @@ export const SettingsPage: React.FC = () => {
           className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
             activeTab === 'notifications'
               ? 'bg-emerald-600 text-white shadow-sm'
-              : 'text-zinc-400 hover:text-white hover:bg-white/5'
+              : 'text-zinc-600 hover:text-zinc-900 hover:bg-zinc-100'
           }`}
         >
           <Bell className="w-4 h-4" />
@@ -238,7 +238,7 @@ export const SettingsPage: React.FC = () => {
           className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
             activeTab === 'security'
               ? 'bg-emerald-600 text-white shadow-sm'
-              : 'text-zinc-400 hover:text-white hover:bg-white/5'
+              : 'text-zinc-600 hover:text-zinc-900 hover:bg-zinc-100'
           }`}
         >
           <Lock className="w-4 h-4 text-emerald-400" />
@@ -249,7 +249,7 @@ export const SettingsPage: React.FC = () => {
           className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all shrink-0 cursor-pointer ${
             activeTab === 'ai_engine'
               ? 'bg-emerald-600 text-white shadow-sm'
-              : 'text-zinc-400 hover:text-white hover:bg-white/5'
+              : 'text-zinc-600 hover:text-zinc-900 hover:bg-zinc-100'
           }`}
         >
           <Cpu className="w-4 h-4 text-emerald-400" />

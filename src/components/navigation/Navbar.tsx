@@ -67,7 +67,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenMobileMenu, isSidebarColla
   const userInitials = userName.trim()[0]?.toUpperCase() || (role === 'teacher' ? 'T' : 'S');
 
   return (
-    <header className="h-16 bg-[#262c2a]/95 backdrop-blur-md border-b border-white/10 sticky top-0 z-20 px-3 sm:px-6 lg:px-8 flex items-center justify-between gap-3 text-white">
+    <header className="workspace-navbar h-16 bg-[#262c2a]/95 backdrop-blur-md border-b border-white/10 sticky top-0 z-20 px-3 sm:px-6 lg:px-8 flex items-center justify-between gap-3 text-white">
       {/* Left: Mobile hamburger & Logo & Global Search */}
       <div className="flex items-center gap-2.5 sm:gap-3 flex-1 max-w-lg min-w-0">
         <button

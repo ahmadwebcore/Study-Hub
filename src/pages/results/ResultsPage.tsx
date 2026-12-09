@@ -77,12 +77,12 @@ export const ResultsPage: React.FC = () => {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-white/10">
         <div>
           <div className="flex items-center gap-2.5">
-            <h1 className="text-2xl font-bold text-white font-serif">Official Results &amp; Gradebook</h1>
+            <h1 className="text-2xl font-bold text-[#142D27] font-serif">Official Results &amp; Gradebook</h1>
             <Badge variant="primary" size="sm" dot>
               {role === 'teacher' ? 'Faculty Certified' : 'Student Grade Record'}
             </Badge>
           </div>
-          <p className="text-sm text-zinc-400 mt-1">
+          <p className="text-sm text-zinc-600 mt-1">
             Certified examination mark sheets, pass/fail status, grade distributions, and instructor evaluations.
           </p>
         </div>

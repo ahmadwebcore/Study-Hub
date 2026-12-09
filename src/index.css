@@ -7,8 +7,8 @@
     border-color: #e1ede7;
   }
   body {
-    background-color: #1f2422;
-    color: #e4e7e6;
+    background-color: #f7f9f8;
+    color: #142d27;
     font-family: 'Open Sans', 'Noto Nastaliq Urdu', 'Jameel Noori Nastaliq', system-ui, -apple-system, sans-serif;
   }
   h1, h2, h3, h4, .font-serif, .font-display {
@@ -98,15 +98,15 @@
 /* Workspace design foundation: restrained ink, emerald accents and spacious surfaces. */
 .studyhub-shell { background: #111b22; }
 .studyhub-shell > div > div:last-child { background: #111b22; }
-.studyhub-shell main { background: radial-gradient(ellipse at 90% 0%, #17332f 0%, transparent 45%), #111b22; margin-inline: auto; }
+.studyhub-shell main { background: #f7f9f8; color: #142d27; margin-inline: auto; }
 .studyhub-shell h1, .studyhub-shell h2, .studyhub-shell h3, .studyhub-shell .font-serif { font-family: 'Open Sans', system-ui, sans-serif; letter-spacing: -.035em; }
 .studyhub-shell aside { background: #142229; border-color: #ffffff0d; }
-.studyhub-shell header { background: #142229f2; border-color: #ffffff0d; }
+.studyhub-shell .workspace-navbar { background: #142229f2; border-color: #ffffff0d; }
 .studyhub-shell footer { background: #142229; }
-.workspace-context { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding-bottom: 24px; margin-bottom: 24px; border-bottom: 1px solid #ffffff12; }
-.workspace-eyebrow { color: #6ed5b2; font-size: 10px; font-weight: 700; letter-spacing: .17em; }
-.workspace-identity { color: #e8f0ef; font-size: 16px; font-weight: 600; margin-top: 5px; }
-.workspace-clock { display: flex; flex-wrap: wrap; gap: 16px; color: #a9bcbe; font-size: 12px; font-variant-numeric: tabular-nums; }
+.workspace-context { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding-bottom: 24px; margin-bottom: 24px; border-bottom: 1px solid #d8e3df; }
+.workspace-eyebrow { color: #047857; font-size: 10px; font-weight: 700; letter-spacing: .17em; }
+.workspace-identity { color: #142d27; font-size: 16px; font-weight: 600; margin-top: 5px; }
+.workspace-clock { display: flex; flex-wrap: wrap; gap: 16px; color: #52645d; font-size: 12px; font-variant-numeric: tabular-nums; }
 .workspace-clock span { display: inline-flex; gap: 7px; align-items: center; }
 .studyhub-shell :is(button,a,input,select,textarea):focus-visible { outline: 2px solid #34d399 !important; outline-offset: 3px; }
 @media(max-width: 640px) { .workspace-context { align-items: flex-start; margin-bottom: 18px; padding-bottom: 18px; } .workspace-clock { flex-direction: column; gap: 5px; font-size: 10px; } }
