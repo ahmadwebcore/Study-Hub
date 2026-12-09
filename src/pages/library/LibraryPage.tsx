@@ -21,7 +21,7 @@ import { Modal } from '../../components/ui/Modal';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { CircularProgress } from '../../components/ui/CircularProgress';
 import { BISEDGKhanModal } from '../../components/board/BISEDGKhanModal';
-import { PDFViewerModal } from '../../components/books/PDFViewerModal';
+import { LibraryDocumentPreview } from '../../components/books/LibraryDocumentPreview';
 import { BookItem, Subject } from '../../types';
 import { useRole } from '../../hooks/useRole';
 import { bookService } from '../../services/bookService';
@@ -756,16 +756,9 @@ export const LibraryPage: React.FC = () => {
 
       {/* Full Interactive PDF Reader Modal for 7 Books */}
       {previewBook && (
-        <PDFViewerModal
-          isOpen={!!previewBook}
+        <LibraryDocumentPreview
+          book={previewBook}
           onClose={() => setPreviewBook(null)}
-          bookId={previewBook.id}
-          bookTitle={previewBook.title}
-          bookCoverUrl={previewBook.coverUrl || previewBook.fileUrl}
-          pdfFileName={previewBook.fileName}
-          totalPages={previewBook.totalPages}
-          subjectCode={previewBook.subjectCode}
-          subjectName={previewBook.subjectName}
         />
       )}
 

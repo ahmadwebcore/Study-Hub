@@ -18,6 +18,8 @@ begin
  perform set_config('request.jwt.claims',json_build_object('sub',student,'role','authenticated')::text,true);
  execute 'set local role authenticated';
  perform pg_temp.check_recovery((select count(*)=0 from public.recovered_students),'student cannot read private recovery records');
+ perform pg_temp.check_recovery((select count(*)>=8 from public.books where uploaded_by=teacher),'linked student can read recovered library documents');
+ perform pg_temp.check_recovery((select count(*)>=90 from public.tests where created_by=teacher and subject_id in(select subject_id from public.student_subjects where student_id=student)),'linked student can read restored timetable');
  begin
   perform public.recover_student_entries('[]','browser_saved_list');raise exception 'FAIL: student import allowed';
  exception when others then if sqlerrm not like '%Teacher access required%' then raise;end if;end;

@@ -1,5 +1,6 @@
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { BookItem } from '../types';
+import recoveredCurriculum from '../data/recoveredCurriculum.json';
 
 export const bookService = {
   async fetchBooks(filters?: { subjectId?: string; category?: string; search?: string }): Promise<BookItem[]> {
@@ -33,6 +34,8 @@ export const bookService = {
         category: item.category as BookItem['category'],
         fileName: item.file_name,
         fileUrl: item.file_url,
+        coverUrl: recoveredCurriculum.books.find(b => b.fileUrl === item.file_url)?.coverUrl,
+        totalPages: recoveredCurriculum.books.find(b => b.fileUrl === item.file_url)?.totalPages,
         fileSize: item.file_size || 'Size unavailable',
         fileType: item.file_type || 'pdf',
         version: item.version || 1,
@@ -227,6 +230,10 @@ export const bookService = {
   },
 
   async getSignedDownloadUrl(filePath: string): Promise<{ signedUrl: string | null; error: Error | null }> {
+    // Only known, bundled textbooks use public paths; uploads remain signed/private.
+    if (recoveredCurriculum.books.some(book => book.fileUrl === filePath)) {
+      return { signedUrl: filePath, error: null };
+    }
     if (!isSupabaseConfigured()) {
       if (filePath && (filePath.startsWith('/') || filePath.startsWith('http') || filePath.startsWith('books/'))) {
         const cleanPath = filePath.startsWith('/') ? filePath : `/${filePath}`;

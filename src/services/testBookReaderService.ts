@@ -1,4 +1,5 @@
 import testBookPageMapData from '../data/testBookPageMap.json';
+import recoveredCurriculum from '../data/recoveredCurriculum.json';
 
 export interface BookSliceInfo {
   testId: string;
@@ -97,7 +98,8 @@ export function getBookSliceForTest(options: {
   } = options;
 
   // 1. Direct match by testId from precomputed map
-  const mapped = testId ? (testBookPageMapData as Record<string, any>)[testId] : null;
+  const sourceId = recoveredCurriculum.tests.find(test => test.id === testId)?.legacyId || testId;
+  const mapped = sourceId ? (testBookPageMapData as Record<string, any>)[sourceId] : null;
 
   let bookKey = mapped?.bookKey || 'tarjuma';
   let startPage = mapped?.startPage || 1;
@@ -165,7 +167,7 @@ export function getBookSliceForTest(options: {
     endPage,
     totalPages,
     pageImages,
-    slicedPdfUrl: testId ? `/books/slices/${testId}.pdf` : `/books/${meta.file}`,
+    slicedPdfUrl: mapped ? `/books/slices/${sourceId}.pdf` : `/books/${meta.file}`,
     fullPdfUrl: `/books/${meta.file}`,
   };
 
