@@ -148,7 +148,7 @@ export const authService = {
       return { error: new Error('Password recovery is unavailable until Supabase is configured.') };
     }
 
-    return await supabase.auth.resetPasswordForEmail(email, {
+    return await supabase.auth.resetPasswordForEmail(email.trim().toLowerCase(), {
       redirectTo: `${window.location.origin}/reset-password`,
     });
   },

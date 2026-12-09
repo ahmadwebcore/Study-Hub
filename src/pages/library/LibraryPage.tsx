@@ -103,26 +103,16 @@ export const LibraryPage: React.FC = () => {
   const handleSavePageLog = async () => {
     if (!loggingBook) return;
     setIsLoggingPages(true);
-    await new Promise((r) => setTimeout(r, 450));
-    const added = Number(pagesReadInput) || 1;
-    setBooks((prev) =>
-      prev.map((b) => {
-        if (b.id !== loggingBook.id) return b;
-        const newCurrent = Math.min(b.totalPages || 500, (b.currentPage || 0) + added);
-        const newWeekly = (b.weeklyPagesRead || 0) + added;
-        const newMonthly = (b.monthlyPagesRead || 0) + added;
-        return {
-          ...b,
-          currentPage: newCurrent,
-          weeklyPagesRead: newWeekly,
-          monthlyPagesRead: newMonthly,
-        };
-      })
-    );
-    setIsLoggingPages(false);
-    setLoggingBook(null);
-    setSuccessToast(`Recorded +${added} pages for "${loggingBook.title}"! Progress updated.`);
-    setTimeout(() => setSuccessToast(null), 4000);
+    try {
+      await bookService.logReading(loggingBook.id, Number(pagesReadInput));
+      setBooks(await bookService.fetchBooks());
+      setSuccessToast(`Saved reading progress for "${loggingBook.title}".`);
+      setLoggingBook(null);
+    } catch (error) {
+      setSuccessToast(error instanceof Error ? error.message : 'Reading progress was not saved.');
+    } finally {
+      setIsLoggingPages(false);
+    }
   };
 
   useEffect(() => {

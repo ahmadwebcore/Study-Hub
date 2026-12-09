@@ -276,3 +276,11 @@ Generate the additive recovery SQL with `node scripts/build-curriculum-recovery.
 Known bundled PDF paths are served directly. Uploaded documents continue to use signed storage URLs. Library preview opens the selected real PDF rather than inferring another textbook from the subject. Restored test UUIDs map back to their original sliced PDFs.
 
 Verification: PDF readability for eight books and 90 slices; TypeScript/Vite build; live rollback SQL checks for invite signup, subject assignment, library/timetable visibility, submissions, notifications and private marks. The original Chrome profile's Student Access page reported no saved student list on this origin. Henza/Yasir remain pending roster records, not connected login accounts; exact identity/account enrollment is still required. Private reading progress and custom browser-only edits have not been recovered.
+
+## Recovery email and reading logs (2026-12-09)
+
+Forgot-password requests normalize email input, handle network/provider errors, and no longer claim confirmed delivery. Successful Auth `/recover` responses do not prove inbox delivery or account existence. Live checks found the two student enrollments still pending and custom SMTP disabled. An authenticated email provider with a verified sender is required before external student email delivery can be confirmed; no SMTP credentials were available in local configuration or Supabase function secrets.
+
+Library page logs now save individual reading events to the authenticated user's `workspace_records` targets. Totals are loaded from database events, with week/month boundaries in Asia/Karachi; linked teachers have read access through the existing RLS policy. Legacy library logs only changed React state and were never persisted, so closed-tab memory is not claimed recovered. The historical 90-test timetable remains restored, while browser-specific edits on the old domain still require its logged-in session.
+
+A saved local preview roster supplied the second student's email; the preserved roster and a teacher-linked invitation were updated without creating a password or claiming an accepted signup. Contact addresses and invitation tokens are not committed here. The live rollback recovery test also verifies student reading-log persistence and linked-teacher visibility.

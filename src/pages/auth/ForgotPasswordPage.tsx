@@ -8,7 +8,7 @@ import { Button } from '../../components/ui/Button';
 import { useAuth } from '../../contexts/AuthContext';
 
 const forgotPasswordSchema = z.object({
-  email: z.string().email('Please enter a valid academic email address'),
+  email: z.string().trim().email('Please enter a valid academic email address'),
 });
 
 type ForgotPasswordFormData = z.infer<typeof forgotPasswordSchema>;
@@ -32,13 +32,21 @@ export const ForgotPasswordPage: React.FC = () => {
     setIsSubmitting(true);
     setErrorMessage(null);
 
-    const { error } = await resetPassword(data.email);
-    setIsSubmitting(false);
-
-    if (error) {
-      setErrorMessage(error.message);
-    } else {
-      setIsSuccess(true);
+    try {
+      const { error } = await resetPassword(data.email);
+      if (error) {
+        setErrorMessage(/rate.limit|too many|after.*seconds/i.test(error.message)
+          ? 'Please wait before requesting another link. Check your inbox and spam folder for the previous request.'
+          : /email.*not.*authorized|sending.*email|smtp/i.test(error.message)
+            ? 'Email delivery is unavailable. Ask your teacher to check the email delivery setup; your password has not changed.'
+            : error.message);
+      } else {
+        setIsSuccess(true);
+      }
+    } catch {
+      setErrorMessage('Could not reach the account service. Check your connection and try again.');
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -74,9 +82,9 @@ export const ForgotPasswordPage: React.FC = () => {
               <div className="w-12 h-12 rounded-full bg-emerald-100 text-[#14B866] flex items-center justify-center mx-auto">
                 <CheckCircle className="w-6 h-6" />
               </div>
-              <h3 className="text-base font-bold text-[#142D27]">Recovery Email Dispatched</h3>
+              <h3 className="text-base font-bold text-[#142D27]">Recovery Request Received</h3>
               <p className="text-xs text-[#557067] leading-relaxed">
-                If an account exists for that email, a password recovery link has been sent. Check your inbox and spam folder.
+                If you have a registered account and email delivery is available, you will receive a recovery link. Check your inbox and spam folder. An invitation alone does not create a login—complete your invitation signup first.
               </p>
               <div className="pt-2">
                 <Link to="/login">
@@ -104,7 +112,7 @@ export const ForgotPasswordPage: React.FC = () => {
                   <input
                     type="email"
                     {...register('email')}
-                    placeholder="e.g. dbaddiesvlog@gmail.com"
+                    placeholder="Your registered email address"
                     className="w-full h-11 pl-10 pr-4 rounded-xl border border-[#e1ede7] bg-white text-xs sm:text-sm text-[#263B35] focus:outline-none focus:border-[#14B866]"
                   />
                 </div>

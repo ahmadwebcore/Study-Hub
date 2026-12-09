@@ -3,6 +3,14 @@ import { BookItem } from '../types';
 import recoveredCurriculum from '../data/recoveredCurriculum.json';
 
 export const bookService = {
+  async logReading(bookId: string, pages: number): Promise<void> {
+    if (!Number.isSafeInteger(pages) || pages < 1 || pages > 10000) throw new Error('Enter a whole number of pages between 1 and 10000.');
+    const { error } = await supabase.rpc('save_workspace_record', {
+      p_kind: 'target', p_id: `reading:${crypto.randomUUID()}`,
+      p_data: { recordType: 'reading_log', bookId, pages }, p_student: null,
+    });
+    if (error) throw new Error(error.message);
+  },
   async fetchBooks(filters?: { subjectId?: string; category?: string; search?: string }): Promise<BookItem[]> {
     if (!isSupabaseConfigured()) return [];
 
@@ -24,6 +32,18 @@ export const bookService = {
         return [];
       }
 
+      const { data: { user } } = await supabase.auth.getUser();
+      const { data: logs, error: logError } = user ? await supabase.from('workspace_records')
+        .select('data,created_at').eq('kind','target').eq('owner_id',user.id).eq('data->>recordType','reading_log') : {data: [], error: null};
+      if (logError) throw logError;
+      const today = new Date();
+      const dayInKarachi = (date: Date) => date.toLocaleDateString('en-CA', { timeZone: 'Asia/Karachi' });
+      const day = dayInKarachi(today);
+      const monday = new Date(day + 'T00:00:00Z');
+      monday.setUTCDate(monday.getUTCDate() - (monday.getUTCDay()+6)%7);
+      const weekStart = monday.toISOString().slice(0,10);
+      const progress = (id: string, from = '') => (logs || []).filter(log => log.data.bookId === id && dayInKarachi(new Date(log.created_at)) >= from)
+        .reduce((sum,log) => sum + (Number(log.data.pages) || 0),0);
       const mapped = data.map((item) => ({
         id: item.id,
         title: item.title,
@@ -36,6 +56,9 @@ export const bookService = {
         fileUrl: item.file_url,
         coverUrl: recoveredCurriculum.books.find(b => b.fileUrl === item.file_url)?.coverUrl,
         totalPages: recoveredCurriculum.books.find(b => b.fileUrl === item.file_url)?.totalPages,
+        currentPage: progress(item.id),
+        weeklyPagesRead: progress(item.id,weekStart),
+        monthlyPagesRead: progress(item.id,day.slice(0,7)+'-01'),
         fileSize: item.file_size || 'Size unavailable',
         fileType: item.file_type || 'pdf',
         version: item.version || 1,
