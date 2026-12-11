@@ -1,3 +1,4 @@
+import { BISEDGKhanBoardWidget } from '../../components/board/BISEDGKhanBoardWidget';
 import React, { useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -354,59 +355,6 @@ const OFFICIAL_BOARD_RESOURCES: BoardResourceItem[] = [
         marks: 8,
       },
     ],
-  },
-
-  // 3. OFFICIAL 2026-2027 PAIRING SCHEME (BISE DG KHAN)
-  {
-    id: 'bise_pairing_scheme_2026_27',
-    title: 'Official BISE D.G. Khan 2026–2027 Pairing Scheme (All 6 Subjects)',
-    urduTitle: 'آفیشل بورڈ پیئرنگ سکیم و مارکس ویٹیج 2026ء تا 2027ء — گیارہویں جماعت (FA-IT گروپ)',
-    subjectId: 'sub_all',
-    subjectName: 'All 6 FA-IT Subjects',
-    subjectCode: 'FAIT-ALL-11',
-    category: 'pairing_scheme',
-    categoryLabel: 'Official Board Pairing Scheme',
-    year: '2026–2027',
-    examSession: 'Annual Examination 2027',
-    group: 'Both Groups',
-    paperCode: 'BISE-DGK-PAIRING-2026-27',
-    timeAllowed: 'Official Board Assessment Blueprint',
-    maxMarks: 500,
-    authorizedKeyBook: 'BISE D.G. Khan Examination & Academic Regulations Authority',
-    authorOrBoard: 'Controller of Examinations, BISE Dera Ghazi Khan',
-    status: 'official_verified',
-    summary: 'پنجاب بورڈز کا نوٹیفائیڈ امتحانی ماڈل: اردو (100 نمبر)، کمپیوٹر سائنس (75 نمبر)، انگلش (100 نمبر)، ترجمۃ القرآن و اسلامیات (50+50 نمبر)، فزیکل ایجوکیشن (75 نمبر) اور معاشیات (100 نمبر) کے باب وار نمبرات کی مکمل تقسیم۔',
-    pairingSpecs: {
-      mcqsDistribution: [
-        { chapter: 'Urdu 11: اسباق (نثر)', mcqsCount: 5, marks: 5 },
-        { chapter: 'Urdu 11: منظومات و غزلیات', mcqsCount: 5, marks: 5 },
-        { chapter: 'Urdu 11: قواعد، علم بیان، تشبیہ و استعارہ', mcqsCount: 5, marks: 5 },
-        { chapter: 'Urdu 11: شعری اصطلاحات (مطلع، مقطع، قافیہ، ردیف)', mcqsCount: 5, marks: 5 },
-        { chapter: 'Computer Science: Unit 1 (Hardware & Bus Architecture)', mcqsCount: 2, marks: 2 },
-        { chapter: 'Computer Science: Unit 2 (Networks & Topologies)', mcqsCount: 3, marks: 3 },
-        { chapter: 'Computer Science: Unit 3 (Data Communications)', mcqsCount: 2, marks: 2 },
-        { chapter: 'Computer Science: Unit 5 (CPU & Architecture)', mcqsCount: 3, marks: 3 },
-        { chapter: 'Computer Science: Unit 6 & 7 (OS & Security)', mcqsCount: 2, marks: 2 },
-        { chapter: 'Computer Science: Unit 8, 9, 10 (MS Office & Python)', mcqsCount: 3, marks: 3 },
-      ],
-      shortQuestionsDistribution: [
-        { section: 'Question 2 (Urdu)', instruction: 'اشعار تشریح نظم (3 میں سے 2) + غزل (3 میں سے 2)', chapters: 'حصہ نظم و حصہ غزل', totalQ: 6, attemptQ: 4 },
-        { section: 'Question 2 (Computer Science)', instruction: 'Attempt any 6 out of 9 questions', chapters: 'Unit 1, Unit 2, Unit 3 (3 questions from each)', totalQ: 9, attemptQ: 6 },
-        { section: 'Question 3 (Computer Science)', instruction: 'Attempt any 6 out of 9 questions', chapters: 'Unit 4, Unit 5, Unit 6', totalQ: 9, attemptQ: 6 },
-        { section: 'Question 4 (Computer Science)', instruction: 'Attempt any 6 out of 9 questions', chapters: 'Unit 7, Unit 8, Unit 9, Unit 10', totalQ: 9, attemptQ: 6 },
-      ],
-      longQuestionsDistribution: [
-        { qNo: 'Q5 (CSC)', chapterA: 'Unit 1 (Bus Architecture)', chapterB: 'Unit 2 (Star / Bus Topology)', marks: 8 },
-        { qNo: 'Q6 (CSC)', chapterA: 'Unit 3 (Transmission Media)', chapterB: 'Unit 5 (CPU Architecture)', marks: 8 },
-        { qNo: 'Q7 (CSC)', chapterA: 'Unit 6 (Viruses & Security)', chapterB: 'Unit 7 (Operating System Tasks)', marks: 8 },
-      ],
-      importantAssessmentTips: [
-        'Urdu Lazmi: خلاصہ نویسی میں صرف درسی کتاب کا ایک تہائی (1/3) حجم برقرار رکھیں؛ اضافی لمبی کہانیاں نمبر کٹواتی ہیں۔',
-        'Computer Science: ٹوپولوجی اور OSI ماڈل والے سوالات میں صاف شفاف سرکٹ ڈایاگرام ضرور بنائیں (3 نمبر ڈایاگرام کے مخصوص ہوتے ہیں)۔',
-        'English: Tenses اور Pairs of Words کے جملوں میں املا کی غلطی پر صفر نمبر ملتا ہے، اس لیے سن شائن گائیڈ کے ماڈل جملے ترجیح دیں۔',
-        'Economics: تقلیلِ افادہِ مختتم اور قانونِ طلب میں عددی گوشوارہ (Table) اور گراف بنانا لازمی ہے۔',
-      ],
-    },
   },
 
   // 4. BISE DG KHAN ENGLISH 11 2024
@@ -779,7 +727,7 @@ export const BoardNotesPage: React.FC = () => {
             <div className="flex flex-wrap items-center gap-2">
               <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 text-[10px] font-bold uppercase tracking-wider flex items-center gap-1.5">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                Official BISE D.G. Khan Academic Desk
+                FA-IT Study Resource Library
               </span>
               <span className="px-2.5 py-0.5 rounded-full bg-white/10 text-zinc-300 text-[10px] font-semibold border border-white/10">
                 1st Year FA-IT &bull; 6 Subjects
@@ -793,7 +741,7 @@ export const BoardNotesPage: React.FC = () => {
               Board Past Papers &amp; Pairing Schemes
             </h1>
             <p className="text-xs sm:text-sm text-zinc-400 max-w-2xl leading-relaxed">
-              Official 5-year solved past papers (2020–2025), Punjab Boards 2026–2027 pairing schemes, and authorized key book examination solutions (شرح سرمایہ اردو، آئی ٹی سیریز، سن شائن، پروفیسر گیلانی). Zero fake AI summaries.
+              Study practice material and your uploaded papers. Use the live board desk below for official notices, schemes and source documents; practice content is not a verified board publication.
             </p>
           </div>
 
@@ -817,6 +765,8 @@ export const BoardNotesPage: React.FC = () => {
           <span>{uploadSuccessToast}</span>
         </div>
       )}
+
+      <BISEDGKhanBoardWidget />
 
       {/* 2. Interactive Filter & Search Controls */}
       <div className="p-4 sm:p-5 rounded-3xl bg-zinc-900/60 border border-white/10 space-y-3 backdrop-blur-md">
@@ -859,7 +809,7 @@ export const BoardNotesPage: React.FC = () => {
             >
               <option value="all">All Resource Types</option>
               <option value="past_paper">BISE DG Khan Solved Past Papers</option>
-              <option value="pairing_scheme">Official Pairing Schemes 2026–2027</option>
+              <option value="pairing_scheme">Saved pairing resources</option>
               <option value="user_upload">Teacher Uploaded Scanned Papers</option>
             </select>
           </div>
@@ -905,7 +855,7 @@ export const BoardNotesPage: React.FC = () => {
             onClick={() => { setSelectedCategory('pairing_scheme'); }}
             className="px-2.5 py-1 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 text-[11px] font-bold transition-colors"
           >
-            Pairing Schemes 2026–2027
+            Saved pairing resources
           </button>
           <button
             type="button"
@@ -994,7 +944,7 @@ export const BoardNotesPage: React.FC = () => {
                     href={getRealBookPdfInfo(item.subjectCode, item.title).fileUrl}
                     download={getRealBookPdfInfo(item.subjectCode, item.title).fileName}
                     className="p-2 rounded-xl bg-white/5 hover:bg-white/10 text-zinc-400 hover:text-white transition-colors border border-white/10 cursor-pointer"
-                    title={`Download Official PDF: ${getRealBookPdfInfo(item.subjectCode, item.title).fileName}`}
+                    title={`Open Textbook PDF: ${getRealBookPdfInfo(item.subjectCode, item.title).fileName}`}
                   >
                     <Download className="w-3.5 h-3.5" />
                   </a>
@@ -1021,7 +971,7 @@ export const BoardNotesPage: React.FC = () => {
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs transition-all shadow-md cursor-pointer active:scale-95"
                   >
                     <BookOpen className="w-3.5 h-3.5" />
-                    <span>View Official Paper</span>
+                    <span>View Study Paper</span>
                   </button>
                 </div>
               </div>
@@ -1046,7 +996,7 @@ export const BoardNotesPage: React.FC = () => {
                 <div className="space-y-1 min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900 text-[10px] font-bold uppercase tracking-wider border border-emerald-300">
-                      Official BISE D.G. Khan Format
+                      Study Practice Format
                     </span>
                     <span className="px-2 py-0.5 rounded-full bg-zinc-200 text-zinc-800 text-[10px] font-semibold">
                       Paper Code: {activeResource.paperCode}
@@ -1116,7 +1066,7 @@ export const BoardNotesPage: React.FC = () => {
                           : 'bg-white text-zinc-700 hover:bg-zinc-200 border border-zinc-200'
                       }`}
                     >
-                      3. Official Pairing Blueprint
+                      3. Saved Pairing Resource
                     </button>
                   )}
 
@@ -1299,7 +1249,7 @@ export const BoardNotesPage: React.FC = () => {
                     <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-950 space-y-1">
                       <p className="font-bold flex items-center gap-1.5">
                         <CheckCircle2 className="w-4 h-4 text-emerald-700" />
-                        <span>Official Solutions Authenticated from Prescribed Key Books</span>
+                        <span>Study Solutions — Verify Against Your Textbook</span>
                       </p>
                       <p className="text-[11px] text-emerald-800">
                         Citations derived directly from: <strong>{activeResource.authorizedKeyBook}</strong>. Follow these marking points for maximum board scores.
@@ -1392,10 +1342,10 @@ export const BoardNotesPage: React.FC = () => {
                     <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-950 space-y-1.5">
                       <h4 className="font-bold text-sm text-emerald-950 flex items-center gap-2">
                         <Layers className="w-4 h-4 text-emerald-700" />
-                        <span>Official 2026–2027 Chapter-Wise Assessment Breakdown</span>
+                        <span>Saved Assessment Breakdown</span>
                       </h4>
                       <p className="text-[11px] text-emerald-800 leading-relaxed">
-                        This pairing scheme is approved by the Punjab Boards Committee of Chairmen (PBCC) and BISE Dera Ghazi Khan. Use this blueprint to prepare high-yield chapters.
+                        This saved study resource is not verified as an official board scheme. Check the live board desk for source documents.
                       </p>
                     </div>
 

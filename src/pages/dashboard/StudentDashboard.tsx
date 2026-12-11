@@ -5,7 +5,6 @@ import {
   MessageSquare,
   GraduationCap,
   Compass,
-  Layers,
   ArrowRight,
   Award,
   ChevronRight,
@@ -22,7 +21,7 @@ import { taskService, DailyTask } from '../../services/taskService';
 import { testService, isDateToday } from '../../services/testService';
 import { TestItem, ResultRecord } from '../../types';
 import { DailyTestSeriesGrid } from '../../components/tests/DailyTestSeriesGrid';
-import { BISEDGKhanModal } from '../../components/board/BISEDGKhanModal';
+import { BISEDGKhanBoardWidget } from '../../components/board/BISEDGKhanBoardWidget';
 import { ChangePasswordModal } from '../../components/auth/ChangePasswordModal';
 import { PDFViewerModal } from '../../components/books/PDFViewerModal';
 import { attendanceService, AttendanceRecord } from '../../services/attendanceService';
@@ -38,7 +37,6 @@ export const StudentDashboard: React.FC = () => {
   const [results, setResults] = useState<ResultRecord[]>([]);
   const [successToast, setSuccessToast] = useState<string | null>(null);
   const [isChangePasswordOpen, setIsChangePasswordOpen] = useState(false);
-  const [isBoardModalOpen, setIsBoardModalOpen] = useState(false);
   const [isDailyWelcomeOpen, setIsDailyWelcomeOpen] = useState(false);
   const [pdfModalData, setPdfModalData] = useState<{ isOpen: boolean; test?: TestItem; task?: DailyTask } | null>(null);
   const [isTodayPresent, setIsTodayPresent] = useState<boolean>(() => attendanceService.isTodayMarked());
@@ -444,28 +442,7 @@ export const StudentDashboard: React.FC = () => {
           </Link>
         </div>
 
-        {/* BISE DG Khan Pairing Scheme Card */}
-        <div className="p-5 rounded-3xl bg-white border border-[#e1ede7] shadow-sm hover:shadow-md transition-all flex flex-col justify-between space-y-3 text-[#142D27]">
-          <div className="space-y-1.5">
-            <div className="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center font-bold text-xs border border-emerald-200/80">
-              🇵🇰
-            </div>
-            <h3 className="text-sm font-bold text-[#142D27] font-serif">
-              BISE DG Khan Board Updates &amp; Pairing
-            </h3>
-            <p className="text-xs text-[#557067] leading-relaxed">
-              Review question distributions and exam updates for {userProfile?.course || 'your course'} {userProfile?.academicSession || ''}.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => setIsBoardModalOpen(true)}
-            className="inline-flex items-center justify-between p-2.5 rounded-xl bg-[#F7F9F8] hover:bg-[#e8f8f0] border border-[#e1ede7] text-xs font-semibold text-[#263B35] transition-colors cursor-pointer"
-          >
-            <span>View {userProfile?.course || 'Pairing Scheme'}</span>
-            <Layers className="w-4 h-4 text-emerald-600" />
-          </button>
-        </div>
+        <BISEDGKhanBoardWidget />
       </div>
 
       {/* 5. Recent Verified Marks & Certified History (Crisp White Card) */}
@@ -671,10 +648,7 @@ export const StudentDashboard: React.FC = () => {
       />
 
       {/* BISE DG Khan Modal */}
-      <BISEDGKhanModal
-        isOpen={isBoardModalOpen}
-        onClose={() => setIsBoardModalOpen(false)}
-      />
+
 
       {/* PDF Textbook Reader Modal with Attached Pages */}
       {pdfModalData?.isOpen && (
