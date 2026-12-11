@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import QRCode from 'qrcode';
 import {
@@ -51,6 +51,7 @@ export const LoginPage: React.FC = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const verificationInFlight = useRef(false);
 
   // Step 2: Verification State (Google Authenticator)
   const [verifiedEmail, setVerifiedEmail] = useState('');
@@ -129,6 +130,10 @@ export const LoginPage: React.FC = () => {
       // Use Supabase Auth MFA for the second factor; no seed or passcode is stored in this app.
       setVerifiedEmail(cleanEmail);
       setTfaConfig(prepared.config);
+      setShowQrModal(!prepared.config.isEnrolled);
+      setTotpCode('');
+      setQrCodeUrl('');
+      setPassword('');
       sessionStorage.setItem(
         'studyhub_pending_2fa',
         JSON.stringify({ email: cleanEmail, roleMode: activeRole })
@@ -147,6 +152,7 @@ export const LoginPage: React.FC = () => {
   // STEP 2A: GOOGLE AUTHENTICATOR (VERIFY)
   // ==========================================
   const executeVerification = async (codeToVerify: string) => {
+    if (verificationInFlight.current) return;
     setAuthError(null);
 
     const clean = (codeToVerify || '').trim().replace(/\D/g, '');
@@ -155,6 +161,7 @@ export const LoginPage: React.FC = () => {
       return;
     }
 
+    verificationInFlight.current = true;
     setIsSubmitting(true);
 
     try {
@@ -179,6 +186,9 @@ export const LoginPage: React.FC = () => {
     } catch {
       setIsSubmitting(false);
       setAuthError('Failed to verify Authenticator code. Please try again.');
+    } finally {
+      verificationInFlight.current = false;
+      setIsSubmitting(false);
     }
   };
 
@@ -191,9 +201,6 @@ export const LoginPage: React.FC = () => {
     const val = raw.replace(/\D/g, '').slice(0, 6);
     setTotpCode(val);
     setAuthError(null);
-    if (val.length === 6) {
-      executeVerification(val);
-    }
   };
 
   // Reset back to Credentials Step
@@ -202,6 +209,8 @@ export const LoginPage: React.FC = () => {
     setStep('credentials');
     setAuthError(null);
     setTotpCode('');
+    setTfaConfig(null);
+    setQrCodeUrl('');
     setShowQrModal(false);
   };
 
@@ -242,7 +251,7 @@ export const LoginPage: React.FC = () => {
           <p className="text-xs text-[#557067]">
             {step === 'credentials'
               ? 'Official portal login for faculty and enrolled scholars'
-              : 'Secure verification required to access the faculty environment'}
+              : 'Secure verification required to access your dashboard'}
           </p>
         </div>
 
@@ -250,7 +259,7 @@ export const LoginPage: React.FC = () => {
         <div className="bg-white/95 backdrop-blur-xl p-6 sm:p-7 rounded-3xl border border-zinc-200/90 shadow-xl shadow-zinc-900/5 space-y-5">
           {/* Error Message Alert */}
           {authError && (
-            <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 flex items-start gap-2.5 animate-in fade-in duration-150">
+            <div role="alert" className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 flex items-start gap-2.5 animate-in fade-in duration-150">
               <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
               <div className="flex-1 font-medium">{authError}</div>
             </div>
@@ -265,6 +274,7 @@ export const LoginPage: React.FC = () => {
               <div className="grid grid-cols-2 p-1 rounded-xl bg-[#F7F9F8] border border-zinc-200">
                 <button
                   type="button"
+                  disabled={isSubmitting}
                   onClick={() => {
                     setRoleMode('teacher');
                     setAuthError(null);
@@ -281,6 +291,7 @@ export const LoginPage: React.FC = () => {
                 </button>
                 <button
                   type="button"
+                  disabled={isSubmitting}
                   onClick={() => {
                     setRoleMode('student');
                     setAuthError(null);
@@ -308,16 +319,7 @@ export const LoginPage: React.FC = () => {
                     <input
                       type="email"
                       value={email}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        setEmail(val);
-                        const clean = val.trim().toLowerCase();
-                        if (clean === 'ahmadwebcore@gmail.com' || clean.includes('ahmad') || clean.includes('teacher')) {
-                          setRoleMode('teacher');
-                        } else if (clean === 'dbaddiesvlog@gmail.com' || clean.includes('dbaddies') || clean.includes('student')) {
-                          setRoleMode('student');
-                        }
-                      }}
+                      onChange={(e) => setEmail(e.target.value)}
                       placeholder="name@example.com"
                       className="w-full h-10 pl-10 pr-4 rounded-xl border border-zinc-200 bg-white text-xs text-zinc-900 focus:outline-none focus:border-[#14B866] transition-colors"
                       required
@@ -426,10 +428,12 @@ export const LoginPage: React.FC = () => {
                     <KeyRound className="w-6 h-6" />
                   </div>
                   <h3 className="text-sm font-bold text-zinc-900">
-                    Google Authenticator Code
+                    {tfaConfig?.isEnrolled ? 'Enter your authenticator code' : 'Set up your authenticator first'}
                   </h3>
                   <p className="text-xs text-zinc-500 max-w-xs mx-auto leading-relaxed">
-                    Open <strong>Google Authenticator</strong> on your phone and enter your current 6-digit verification code.
+                    {tfaConfig?.isEnrolled
+                      ? 'Use the existing authenticator entry for this account. Enter its current 6-digit code, then press Verify.'
+                      : 'Add the QR code or setup key below to Google Authenticator, Microsoft Authenticator, or another TOTP app. Then enter its 6-digit code and press Verify.'}
                   </p>
                 </div>
 
@@ -440,6 +444,8 @@ export const LoginPage: React.FC = () => {
                       type="text"
                       inputMode="numeric"
                       autoComplete="one-time-code"
+                      aria-label="Six-digit authenticator code"
+                      disabled={isSubmitting}
                       maxLength={6}
                       value={totpCode}
                       onChange={(e) => handleTotpCodeChange(e.target.value)}
@@ -461,15 +467,15 @@ export const LoginPage: React.FC = () => {
                   Verify Authenticator Code & Enter
                 </Button>
 
-                {/* Collapsed Pair New Device Option (Hidden by default because Authenticator is already set up) */}
-                <div className="pt-1 text-center">
+                {/* Enrollment is visible for new accounts; existing factors cannot expose their secret. */}
+                {!tfaConfig?.isEnrolled && <div className="pt-1 text-center">
                   <button
                     type="button"
                     onClick={() => setShowQrModal(!showQrModal)}
                     className="text-[11px] text-zinc-400 hover:text-zinc-600 transition-colors cursor-pointer inline-flex items-center gap-1"
                   >
                     <QrCode className="w-3 h-3" />
-                    <span>{showQrModal ? 'Hide Device Setup Key' : 'Pair a new phone or view setup key?'}</span>
+                    <span>{showQrModal ? 'Hide QR code and setup key' : 'Show QR code and setup key'}</span>
                   </button>
 
                   {showQrModal && (
@@ -509,13 +515,18 @@ export const LoginPage: React.FC = () => {
                       )}
                     </div>
                   )}
-                </div>
+                </div>}
+                <p className="text-xs text-zinc-600 text-center">
+                  Code not working? Enable automatic date and time on your phone and try the next code.
+                  {tfaConfig?.isEnrolled && ' If you lost access to your authenticator, contact your administrator for account recovery.'}
+                </p>
               </form>
 
               {/* Navigation: Back to Login */}
               <div className="pt-2 border-t border-zinc-200 text-center">
                 <button
                   type="button"
+                  disabled={isSubmitting}
                   onClick={handleBackToLogin}
                   className="text-xs text-zinc-500 hover:text-zinc-800 font-medium transition-colors cursor-pointer"
                 >
