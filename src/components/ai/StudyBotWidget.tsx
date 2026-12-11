@@ -71,7 +71,7 @@ export const StudyBotWidget: React.FC = () => {
   }, [role]);
 
   useEffect(() => {
-    loadAllChatData();
+    if (!isLoading) loadAllChatData();
     const refresh=()=>{if(!isLoading)loadAllChatData();};
     window.addEventListener('studyhub_workspace_updated',refresh);
     return()=>window.removeEventListener('studyhub_workspace_updated',refresh);
