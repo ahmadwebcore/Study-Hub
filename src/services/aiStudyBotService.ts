@@ -1,5 +1,6 @@
 import { supabase } from "../lib/supabase";
 import { workspaceStore } from "./workspaceStore";
+import { buildChatContext } from "./chatMemory";
 export interface AIChatAction {
   id: string;
   label: string;
@@ -62,6 +63,15 @@ export class AIStudyBotService {
       name: workspaceStore.user?.name || "",
     };
   }
+  getMemoryNotes(): string {
+    return workspaceStore.list<{ memoryNotes?: string }>('ai_config')[0]?.memoryNotes || '';
+  }
+  async saveMemoryNotes(memoryNotes: string) {
+    await workspaceStore.put('ai_config', {
+      ...workspaceStore.list<Record<string, unknown>>('ai_config')[0],
+      id: 'settings', memoryNotes: memoryNotes.trim().slice(0, 1200),
+    });
+  }
   getChatHistory(_role?: "teacher" | "student"): AIChatMessage[] {
     return workspaceStore
       .list<AIChatMessage>("chat")
@@ -71,14 +81,18 @@ export class AIStudyBotService {
     history: AIChatMessage[],
     _role?: "teacher" | "student",
   ) {
+    const account = workspaceStore.user?.id;
+    if (!account) throw new Error('Sign in before saving your conversation.');
     const current = this.getChatHistory();
-    for (const message of history)
+    for (const message of history) {
+      if (workspaceStore.user?.id !== account) throw new Error('Account changed. Please reopen chat.');
       if (
         !current.some(
           (m) => m.id === message.id || m.id.endsWith(":" + message.id),
         )
       )
         await workspaceStore.put("chat", message);
+    }
   }
   async clearChatHistory(_role?: "teacher" | "student") {
     for (const m of this.getChatHistory())
@@ -110,9 +124,7 @@ export class AIStudyBotService {
       body: {
         query,
         mode: this.loadConfig().provider,
-        history: history
-          .slice(-10)
-          .map((m) => ({ role: m.sender, text: m.text })),
+        history: buildChatContext(query, history, this.getMemoryNotes()),
       },
     });
     if (error || !data?.success)

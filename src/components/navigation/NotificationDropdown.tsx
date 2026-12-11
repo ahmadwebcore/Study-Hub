@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -42,14 +42,24 @@ export const NotificationDropdown: React.FC = () => {
   const visibleNotifications = notifications.filter((n) => notificationService.isEnabledByPreference(n, preferences));
   const unreadCount = visibleNotifications.filter((n) => !n.read).length;
 
-  const refresh = () => {
-    void notificationService.fetchNotifications(role, user.id).then(setNotifications);
+  const refreshVersion = useRef(0);
+  const [refreshing, setRefreshing] = useState(false);
+  const refresh = useCallback(() => {
+    const version = ++refreshVersion.current;
+    setRefreshing(true);
+    void notificationService.fetchNotifications(role, user.id).then(items => {
+      if (version === refreshVersion.current) setNotifications(items);
+    }).catch(() => setPushToast('Could not refresh alerts. Please retry.')).finally(() => {
+      if (version === refreshVersion.current) setRefreshing(false);
+    });
     setPushStatus(notificationService.getPushPermissionStatus());
-  };
+  }, [role, user.id]);
 
   useEffect(() => {
+    setNotifications(notificationService.getNotifications(role, user.id));
     refresh();
-  }, [role, user.id]);
+    return () => { refreshVersion.current++; };
+  }, [refresh, role, user.id]);
 
   useEffect(() => {
     const refreshPreferences = () => setPreferences(notificationService.getPreferences(user.id));
@@ -67,7 +77,7 @@ export const NotificationDropdown: React.FC = () => {
     const timer = window.setInterval(refresh, 15000);
     const channel = isSupabaseConfigured() && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(user.id)
       ? supabase.channel(`notifications-${user.id}`).on('postgres_changes', {
-          event: 'INSERT', schema: 'public', table: 'notifications', filter: `recipient_id=eq.${user.id}`,
+          event: '*', schema: 'public', table: 'notifications', filter: `recipient_id=eq.${user.id}`,
         }, refresh).subscribe()
       : null;
     return () => {
@@ -75,14 +85,27 @@ export const NotificationDropdown: React.FC = () => {
       window.clearInterval(timer);
       if (channel) void supabase.removeChannel(channel);
     };
-  }, [role, user.id]);
+  }, [role, user.id, refresh]);
+
+  useEffect(() => {
+    const close = () => setIsOpen(false);
+    window.addEventListener('studyhub_open_chat', close);
+    return () => window.removeEventListener('studyhub_open_chat', close);
+  }, []);
 
   // Close on Escape or click outside
   useEffect(() => {
     if (!isOpen) return;
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setIsOpen(false);
+      if (e.key === 'Escape') { e.preventDefault(); setIsOpen(false); }
+      if (e.key === 'Tab') {
+        const buttons = modalRef.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)');
+        if (!buttons?.length) return;
+        const first = buttons[0], last = buttons[buttons.length - 1];
+        if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+        else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+      }
     };
 
     const handleClickOutside = (event: MouseEvent) => {
@@ -97,9 +120,12 @@ export const NotificationDropdown: React.FC = () => {
       }
     };
 
+    const trigger = buttonRef.current;
+    modalRef.current?.querySelector<HTMLButtonElement>('button')?.focus();
     window.addEventListener('keydown', handleKeyDown);
     document.addEventListener('mousedown', handleClickOutside);
     return () => {
+      trigger?.focus();
       window.removeEventListener('keydown', handleKeyDown);
       document.removeEventListener('mousedown', handleClickOutside);
     };
@@ -116,15 +142,17 @@ export const NotificationDropdown: React.FC = () => {
     }
   }, [isOpen]);
 
-  const markAllAsRead = (e: React.MouseEvent) => {
+  const markAllAsRead = async (e: React.MouseEvent) => {
     e.stopPropagation();
-    notificationService.markAllAsRead(role, user.id);
+    const saved = await notificationService.markAllAsRead(role, user.id).catch(() => false);
+    if (!saved) { setPushToast('Could not save read status. Please retry.'); return; }
     setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
   };
 
-  const handleMarkItemRead = (e: React.MouseEvent, id: string) => {
+  const handleMarkItemRead = async (e: React.MouseEvent, id: string) => {
     e.stopPropagation();
-    notificationService.markAsRead(id, user.id);
+    const saved = await notificationService.markAsRead(id, user.id).catch(() => false);
+    if (!saved) { setPushToast('Could not save read status. Please retry.'); return; }
     setNotifications((prev) =>
       prev.map((n) => (n.id === id ? { ...n, read: true } : n))
     );
@@ -132,7 +160,7 @@ export const NotificationDropdown: React.FC = () => {
 
   const handleNotificationClick = (notif: NotificationItem) => {
     if (!notif.read) {
-      notificationService.markAsRead(notif.id, user.id);
+      void notificationService.markAsRead(notif.id, user.id).catch(() => false);
     }
     setIsOpen(false);
 
@@ -172,7 +200,7 @@ export const NotificationDropdown: React.FC = () => {
     const granted = await notificationService.requestPushPermission();
     setPushStatus(granted ? 'granted' : 'denied');
     if (granted) {
-      setPushToast('Mobile push notifications active!');
+      setPushToast('Browser notifications enabled while this app is running.');
       setTimeout(() => setPushToast(null), 3000);
     } else {
       setPushToast('Notifications permission not enabled in browser.');
@@ -228,13 +256,16 @@ export const NotificationDropdown: React.FC = () => {
       <button
         ref={buttonRef}
         type="button"
-        onClick={() => setIsOpen(!isOpen)}
+        onClick={() => { if (!isOpen) { window.dispatchEvent(new Event('studyhub_open_notifications')); refresh(); } setIsOpen(open => !open); }}
         className={`relative flex h-9 w-9 items-center justify-center rounded-xl border transition-all duration-200 focus:outline-none cursor-pointer ${
           isOpen
             ? 'bg-emerald-600 text-white border-emerald-500 shadow-sm'
             : 'border-white/10 bg-[#2e3533] text-zinc-200 hover:text-white hover:bg-white/10 shadow-2xs'
         }`}
         aria-label="View notifications"
+        aria-haspopup="dialog"
+        aria-expanded={isOpen}
+        aria-controls="notification-panel"
         title="Academic Alerts & Feed"
       >
         <Bell className="w-4 h-4" />
@@ -258,6 +289,10 @@ export const NotificationDropdown: React.FC = () => {
             {/* Notification Container: Bottom sheet on mobile (<640px) | Smart Anchored Popover on Desktop (>=640px) */}
             <div
               ref={modalRef}
+              id="notification-panel"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Notifications"
               className={`
                 relative z-[101] flex flex-col bg-white text-zinc-900 overflow-hidden shadow-2xl border border-zinc-200
                 /* Mobile: Bottom Sheet */
@@ -325,6 +360,10 @@ export const NotificationDropdown: React.FC = () => {
                 </div>
               </div>
 
+              <div className="flex justify-between items-center px-4 py-2 text-xs text-zinc-600 bg-white border-b border-zinc-100">
+                <span aria-live="polite">{refreshing ? 'Refreshing alerts…' : `${visibleNotifications.length} saved alerts`}</span>
+                <button type="button" onClick={refresh} disabled={refreshing} className="font-semibold text-emerald-800 disabled:opacity-50">Refresh notifications</button>
+              </div>
               {/* Filter Chips Bar (Smooth Horizontal Scroll, Zero Cut-offs) */}
               <div className="flex items-center gap-1.5 px-3 py-2 bg-white border-b border-zinc-100 overflow-x-auto text-xs no-scrollbar shrink-0">
                 {categories.map((tab) => (
@@ -355,7 +394,7 @@ export const NotificationDropdown: React.FC = () => {
                     </div>
                     <p className="text-xs font-bold text-zinc-800 font-serif">All caught up!</p>
                     <p className="text-[11px] text-zinc-500 max-w-xs mx-auto">
-                      Zero pending alerts in this category. You are fully on track with your syllabus and tests.
+                      No saved notifications in this category yet.
                     </p>
                   </div>
                 ) : (
@@ -470,7 +509,7 @@ export const NotificationDropdown: React.FC = () => {
                   title={pushStatus === 'granted' ? 'Native push active' : 'Enable push notifications'}
                 >
                   <Smartphone className="w-3.5 h-3.5 text-emerald-600" />
-                  <span>{pushStatus === 'granted' ? 'Mobile Push Active' : 'Enable Mobile Push'}</span>
+                  <span>{pushStatus === 'granted' ? 'Browser alerts enabled' : 'Enable Mobile Push'}</span>
                   {pushStatus === 'granted' && (
                     <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse ml-0.5" />
                   )}

@@ -8,7 +8,9 @@ import {
   CheckCheck,
   Zap,
   Settings,
-  RotateCcw,
+  Brain,
+  Maximize2,
+  Minimize2,
   AlertCircle,
   Check,
   MessageSquare,
@@ -28,12 +30,22 @@ import {
 } from '../../services/aiStudyBotService';
 
 export const StudyBotWidget: React.FC = () => {
-  const { role } = useAuth();
+  const { role, user } = useAuth();
   const navigate = useNavigate();
 
   const [isOpen, setIsOpen] = useState(false);
   const [messages, setMessages] = useState<AIChatMessage[]>([]);
   const [inputQuery, setInputQuery] = useState('');
+  const [expanded, setExpanded] = useState(false);
+  const [showMemory, setShowMemory] = useState(false);
+  const [memoryNotes, setMemoryNotes] = useState('');
+  const [memorySaving, setMemorySaving] = useState(false);
+  const [chatError, setChatError] = useState('');
+  const sendingRef = useRef(false);
+  const accountRef = useRef(user?.id);
+  useEffect(() => { accountRef.current = user?.id; }, [user?.id]);
+  const dialogRef = useRef<HTMLElement>(null);
+
   const [isLoading, setIsLoading] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
@@ -52,24 +64,24 @@ export const StudyBotWidget: React.FC = () => {
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const isTeacher = role === 'teacher';
 
-  const loadAllChatData = () => {
+  const loadAllChatData = React.useCallback(() => {
     setMessages(aiStudyBotService.getChatHistory(role as 'teacher' | 'student'));
     const freshConfig = aiStudyBotService.loadConfig();
     setAiConfig(freshConfig);
-  };
+  }, [role]);
 
   useEffect(() => {
     loadAllChatData();
     const refresh=()=>{if(!isLoading)loadAllChatData();};
     window.addEventListener('studyhub_workspace_updated',refresh);
     return()=>window.removeEventListener('studyhub_workspace_updated',refresh);
-  }, [role, isLoading]);
+  }, [loadAllChatData, user?.id, isLoading]);
 
   useEffect(() => {
     if (isOpen) {
       setTimeout(() => {
         messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-        inputRef.current?.focus();
+        if (!sendingRef.current) inputRef.current?.focus();
       }, 50);
     }
   }, [messages, isOpen]);
@@ -85,7 +97,6 @@ export const StudyBotWidget: React.FC = () => {
 
   const handleTestAndSaveConfig = async () => {
     setTestFeedback({ status: 'testing', message: 'Checking the protected AI connection…' });
-    await aiStudyBotService.saveConfig(aiConfig);
     const res = await aiStudyBotService.testConnection(aiConfig);
     if (res.success) {
       setTestFeedback({
@@ -105,12 +116,23 @@ export const StudyBotWidget: React.FC = () => {
     }
   };
 
-  const handleClearChat = async () => {
-    await aiStudyBotService.clearChatHistory(role as 'teacher' | 'student');
-    setMessages(aiStudyBotService.getChatHistory(role as 'teacher' | 'student'));
-    setInputQuery('');
-    inputRef.current?.focus();
+  const handleSaveMemory = async () => {
+    setMemorySaving(true);
+    setChatError('');
+    try { await aiStudyBotService.saveMemoryNotes(memoryNotes); setShowMemory(false); }
+    catch (error) { setChatError(error instanceof Error ? error.message : 'Could not save memory.'); }
+    finally { setMemorySaving(false); }
   };
+
+  useEffect(() => {
+    setInputQuery(''); setChatError(''); setShowMemory(false);
+  }, [user?.id]);
+
+  useEffect(() => {
+    const close = () => setIsOpen(false);
+    window.addEventListener('studyhub_open_notifications', close);
+    return () => window.removeEventListener('studyhub_open_notifications', close);
+  }, []);
 
   const handleOpenFeature = (path: string) => {
     setIsOpen(false);
@@ -119,7 +141,10 @@ export const StudyBotWidget: React.FC = () => {
 
   const handleSendMessage = async (textToSend?: string) => {
     const text = (textToSend || inputQuery).trim();
-    if (!text || isLoading) return;
+    if (!text || sendingRef.current || text.length > 4000) return;
+    const account = user?.id;
+    sendingRef.current = true;
+    setChatError('');
 
     // AI Academic Copilot Mode
     const userMsg: AIChatMessage = {
@@ -137,20 +162,17 @@ export const StudyBotWidget: React.FC = () => {
     try {
       await aiStudyBotService.saveChatHistory(updatedHistory, role as 'teacher' | 'student');
       const response = await aiStudyBotService.askAI(text, updatedHistory);
+      if (accountRef.current !== account) return;
       const newHistory = [...updatedHistory, response];
       setMessages(newHistory);
       await aiStudyBotService.saveChatHistory(newHistory, role as 'teacher' | 'student');
-    } catch (err: any) {
-      const fallbackMsg: AIChatMessage = {
-        id: `msg_err_${Date.now()}`,
-        sender: 'assistant',
-        text: `⚠️ **Connection Error**: ${err?.message || 'Unable to complete request'}. Try again or check server connection status in Settings.`,
-        timestamp: new Date().toISOString(),
-      };
-      const failedHistory = [...updatedHistory, fallbackMsg];
-      setMessages(failedHistory);
-      await aiStudyBotService.saveChatHistory(failedHistory, role as 'teacher' | 'student');
+    } catch (err: unknown) {
+      if (accountRef.current === account) {
+        setChatError(err instanceof Error ? err.message : 'Unable to complete request.');
+        setInputQuery(text);
+      }
     } finally {
+      sendingRef.current = false;
       setIsLoading(false);
     }
   };
@@ -314,7 +336,7 @@ export const StudyBotWidget: React.FC = () => {
       {!isOpen && (
         <button
           type="button"
-          onClick={() => setIsOpen(true)}
+          onClick={() => { window.dispatchEvent(new Event('studyhub_open_chat')); setIsOpen(true); }}
           className="group relative flex items-center gap-2.5 rounded-full bg-[#123b31] hover:bg-[#174b3d] text-white pl-2.5 pr-4 py-2.5 shadow-xl shadow-emerald-950/25 ring-1 ring-white/20 transition-all duration-200 hover:-translate-y-0.5 active:scale-95 cursor-pointer"
           aria-label="Open Academic Chat"
           title="Open Academic Chat & AI Copilot"
@@ -332,10 +354,11 @@ export const StudyBotWidget: React.FC = () => {
 
       {isOpen && (
         <section
+          ref={dialogRef}
           role="dialog"
-          aria-modal="true"
+          aria-modal="false"
           aria-label="Study Hub AI chat"
-          className="fixed inset-0 sm:inset-auto sm:bottom-5 sm:right-5 sm:w-[420px] sm:h-[min(680px,calc(100vh-2.5rem))] bg-[#f7faf8] sm:rounded-[28px] border border-zinc-200 shadow-2xl flex flex-col overflow-hidden animate-in slide-in-from-bottom-5 duration-200 z-50 text-zinc-900 font-sans"
+          className={`fixed inset-0 sm:inset-auto sm:bottom-5 sm:right-5 ${expanded ? "sm:w-[min(760px,calc(100vw-2.5rem))] sm:h-[calc(100dvh-2.5rem)]" : "sm:w-[460px] sm:max-w-[calc(100vw-2.5rem)] sm:h-[min(720px,calc(100dvh-2.5rem))]"} bg-[#f7faf8] sm:rounded-[28px] border border-zinc-200 shadow-2xl flex flex-col overflow-hidden animate-in slide-in-from-bottom-5 duration-200 z-50 text-zinc-900 font-sans`}
         >
           <div className="px-4 py-3.5 bg-[#123b31] text-white border-b border-white/10 flex items-center justify-between shrink-0">
             <div className="flex items-center gap-2.5 min-w-0">
@@ -350,15 +373,16 @@ export const StudyBotWidget: React.FC = () => {
                 <p className="text-[10px] text-emerald-100/75 truncate">
                   {aiConfig.provider === 'offline'
                     ? 'Built-in syllabus assistant'
-                    : 'Protected Gemini endpoint · syllabus backup ready'}
+                    : 'Your study companion · private saved conversations'}
                 </p>
               </div>
             </div>
 
             <div className="flex items-center gap-1 shrink-0">
+              <button type="button" onClick={() => setExpanded(!expanded)} aria-label={expanded ? 'Compact chat' : 'Expand chat'} className="hidden sm:block p-2 rounded-xl hover:bg-white/10">{expanded ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}</button>
               <button
                 type="button"
-                onClick={() => setShowConfigDrawer(!showConfigDrawer)}
+                onClick={() => { setShowMemory(false); setShowConfigDrawer(!showConfigDrawer); }}
                 className="p-2 rounded-xl text-emerald-50 hover:bg-white/10 transition-colors cursor-pointer"
                 title="AI settings"
                 aria-label="Open AI settings"
@@ -367,12 +391,12 @@ export const StudyBotWidget: React.FC = () => {
               </button>
               <button
                 type="button"
-                onClick={handleClearChat}
+                onClick={() => { setShowConfigDrawer(false); setMemoryNotes(aiStudyBotService.getMemoryNotes()); setShowMemory(!showMemory); }}
                 className="p-2 rounded-xl text-emerald-50 hover:bg-white/10 transition-colors cursor-pointer"
-                title="Start a new chat"
-                aria-label="Start a new chat"
+                title="Manage study memory"
+                aria-label="Manage study memory"
               >
-                <RotateCcw className="w-4 h-4" />
+                <Brain className="w-4 h-4" />
               </button>
               <button
                 type="button"
@@ -385,6 +409,13 @@ export const StudyBotWidget: React.FC = () => {
             </div>
           </div>
 
+          {showMemory && <div className="p-4 bg-white border-b border-zinc-200 space-y-2">
+            <label htmlFor="study-memory" className="text-sm font-semibold text-zinc-900">Your study memory</label>
+            <p className="text-xs text-zinc-600">Save your preferred language, subjects and learning goals. Relevant earlier messages are also recalled automatically. Avoid passwords or private credentials.</p>
+            <textarea id="study-memory" value={memoryNotes} onChange={e => setMemoryNotes(e.target.value)} maxLength={1200} rows={3} className="w-full rounded-xl border border-zinc-300 p-3 text-sm text-zinc-900 bg-zinc-50" placeholder="For example: Explain in Roman Urdu, with short Computer Science examples." />
+            <div className="flex items-center justify-between text-xs text-zinc-500"><span>{memoryNotes.length}/1200 · Saved to your account</span><button type="button" disabled={memorySaving} onClick={handleSaveMemory} className="rounded-lg bg-emerald-700 px-3 py-2 text-white disabled:opacity-50">{memorySaving ? 'Saving…' : 'Save memory'}</button></div>
+          </div>}
+          {chatError && <div role="alert" className="px-4 py-3 bg-rose-50 text-rose-800 text-xs border-b border-rose-200">{chatError} Your message is in the composer; you can retry.</div>}
           {showConfigDrawer && (
             <div className="p-3.5 bg-[#183e34] text-white border-b border-white/10 text-xs space-y-3 animate-in slide-in-from-top duration-150 shrink-0">
               <div className="flex items-center justify-between">
@@ -405,18 +436,7 @@ export const StudyBotWidget: React.FC = () => {
               <p className="text-[11px] text-emerald-50/80 leading-relaxed">
                 Gemini credentials are kept in Supabase server secrets. This browser does not store or send provider API keys.
               </p>
-              <label className="block text-[10px] font-bold text-zinc-300">
-                Model
-                <select
-                  value={aiConfig.model || 'gemini-2.5-flash'}
-                  onChange={(event) => setAiConfig({ ...aiConfig, model: event.target.value })}
-                  className="mt-1 w-full bg-zinc-800 border border-white/10 rounded-xl px-2.5 py-2 text-xs text-white focus:outline-none focus:border-emerald-400 font-mono"
-                >
-                  <option value="gemini-2.5-flash">gemini-2.5-flash</option>
-                  <option value="gemini-2.0-flash">gemini-2.0-flash</option>
-                  <option value="gemini-2.5-pro">gemini-2.5-pro</option>
-                </select>
-              </label>
+              <p className="rounded-xl border border-white/10 bg-white/5 p-3 text-emerald-50">Model: gemini-2.5-flash · managed securely on the server</p>
 
               {testFeedback.message && (
                 <div className={`p-2 rounded-xl text-[11px] font-medium flex items-center gap-1.5 ${testFeedback.status === 'success' ? 'bg-emerald-500/20 text-emerald-200 border border-emerald-500/30' : testFeedback.status === 'error' ? 'bg-rose-500/20 text-rose-200 border border-rose-500/30' : 'bg-zinc-800 text-zinc-300 border border-white/10'}`}>
@@ -427,14 +447,13 @@ export const StudyBotWidget: React.FC = () => {
 
               <div className="flex items-center justify-end gap-2 pt-1">
                 <button type="button" onClick={() => setShowConfigDrawer(false)} className="px-3 py-1.5 text-xs text-zinc-300 hover:text-white transition-colors cursor-pointer">Cancel</button>
-                <button type="button" onClick={async () => { await aiStudyBotService.saveConfig(aiConfig); setShowConfigDrawer(false); }} className="px-3 py-1.5 rounded-xl bg-zinc-700 hover:bg-zinc-600 text-white font-medium text-xs transition-colors cursor-pointer">Save model</button>
                 <button type="button" onClick={handleTestAndSaveConfig} disabled={testFeedback.status === 'testing'} className="px-3.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-[#10372d] font-bold text-xs shadow-md transition-all active:scale-95 cursor-pointer disabled:opacity-50">{testFeedback.status === 'testing' ? 'Testing…' : 'Test secure connection'}</button>
               </div>
             </div>
           )}
 
           <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4 bg-gradient-to-b from-[#f5faf7] to-[#f8faf9]" aria-live="polite">
-            {messages.length <= 1 && messages[0]?.id.startsWith('msg_welcome_') && (
+            {(messages.length === 0 || (messages.length === 1 && messages[0]?.id.startsWith('msg_welcome_'))) && (
               <div className="rounded-3xl bg-white border border-emerald-100 p-4 shadow-sm">
                 <div className="flex items-start gap-3">
                   <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-700"><Sparkles className="h-5 w-5" /></span>
@@ -473,13 +492,13 @@ export const StudyBotWidget: React.FC = () => {
                     {msg.sender === 'user' ? (
                       <div className="max-w-[88%] rounded-2xl rounded-br-md px-3.5 py-2.5 bg-[#176b53] text-white shadow-sm">
                         <div className="text-xs leading-relaxed font-normal whitespace-pre-line select-text">{msg.text}</div>
-                        <div className="text-[9px] text-emerald-100/75 text-right mt-1 font-mono">{new Date(msg.timestamp).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})}</div>
+                        <div className="text-[9px] text-emerald-100/75 text-right mt-1 font-mono">{new Date(msg.timestamp).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit",timeZone:"Asia/Karachi"})}</div>
                       </div>
                     ) : (
                       <div className="max-w-[94%] rounded-2xl rounded-bl-md p-3.5 bg-white border border-zinc-200 text-zinc-900 shadow-sm">
                         <div className="flex items-center justify-between gap-2 mb-2 pb-1.5 border-b border-zinc-100 text-[10px]">
                           <span className="text-emerald-700 font-bold flex items-center gap-1.5"><Sparkles className="w-3 h-3 text-emerald-600 shrink-0" /><span>{msg.sourceLabel || 'Study Hub AI'}</span></span>
-                          <span className="text-zinc-400 font-mono text-[9px]">{new Date(msg.timestamp).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})}</span>
+                          <span className="text-zinc-400 font-mono text-[9px]">{new Date(msg.timestamp).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit",timeZone:"Asia/Karachi"})}</span>
                         </div>
                         <div className="text-xs text-zinc-900 leading-relaxed font-normal">{renderFormattedText(msg.text)}</div>
                         {msg.urduText && <div className="mt-2.5 pt-2 border-t border-zinc-100"><p className="font-urdu text-[13px] text-zinc-900 leading-relaxed text-right dir-rtl whitespace-pre-line font-medium">{msg.urduText}</p></div>}
@@ -518,10 +537,11 @@ export const StudyBotWidget: React.FC = () => {
             <div className="flex items-end gap-2 rounded-[20px] border border-zinc-200 bg-[#f7f9f8] p-1.5 pl-3 focus-within:border-emerald-500 focus-within:ring-4 focus-within:ring-emerald-500/10 transition">
               <textarea
                 ref={inputRef}
-                rows={1}
+                rows={2}
+                maxLength={4000}
                 value={inputQuery}
                 onChange={(e) => setInputQuery(e.target.value)}
-                onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleSendMessage(); } }}
+                onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); handleSendMessage(); } }}
                 placeholder="Message in English or Roman Urdu…"
                 aria-label="Message Study Hub AI"
                 className="max-h-28 min-h-10 flex-1 resize-y bg-transparent py-2.5 text-xs text-zinc-900 placeholder:text-zinc-400 focus:outline-none"
@@ -530,7 +550,7 @@ export const StudyBotWidget: React.FC = () => {
                 <Send className="w-4 h-4" />
               </button>
             </div>
-            <p className="mt-1.5 px-2 text-[9px] text-zinc-400">Enter to send · Shift + Enter for a new line</p>
+            <p className="mt-1.5 px-2 text-[9px] text-zinc-400">{messages.length} saved messages · Enter to send · Shift + Enter for a new line</p>
           </form>
         </section>
       )}

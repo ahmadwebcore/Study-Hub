@@ -310,36 +310,32 @@ class NotificationService {
     });
   }
 
-  public markAsRead(id: string, userId?: string): void {
-    this.load();
-    this.notifications = this.notifications.map((n) =>
-      n.id === id ? { ...n, read: true } : n
-    );
-    const persistent = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id) && Boolean(userId);
+  public async markAsRead(id: string, userId?: string): Promise<boolean> {
+    const persistent = /^[0-9a-f-]{36}$/i.test(id) && Boolean(userId);
     if (persistent) {
-      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(this.notifications)); } catch {}
-      void supabase.from('notifications').update({ read_at: new Date().toISOString() })
-        .eq('id', id).eq('recipient_id', userId!)
-        .then(() => window.dispatchEvent(new Event('studyhub_notification_update')));
-    } else {
-      this.save();
+      const { error } = await supabase.from('notifications').update({ read_at: new Date().toISOString() })
+        .eq('id', id).eq('recipient_id', userId!);
+      if (error) return false;
     }
+    this.load();
+    this.notifications = this.notifications.map(n => n.id === id ? { ...n, read: true } : n);
+    this.save();
+    return true;
   }
 
-  public markAllAsRead(role?: 'teacher' | 'student', userId?: string): void {
-    this.load();
-    const visibleIds = new Set(this.getNotifications(role, userId).map((n) => n.id));
-    this.notifications = this.notifications.map((n) => visibleIds.has(n.id) ? { ...n, read: true } : n);
-    const persistentUser = userId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(userId);
-    if (persistentUser) {
-      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(this.notifications)); } catch {}
-      void supabase.from('notifications').update({ read_at: new Date().toISOString() })
-        .eq('recipient_id', userId).is('read_at', null)
-        .then(() => window.dispatchEvent(new Event('studyhub_notification_update')));
-    } else {
-      this.save();
+  public async markAllAsRead(role?: 'teacher' | 'student', userId?: string): Promise<boolean> {
+    if (userId && /^[0-9a-f-]{36}$/i.test(userId)) {
+      const { error } = await supabase.from('notifications').update({ read_at: new Date().toISOString() })
+        .eq('recipient_id', userId).is('read_at', null);
+      if (error) return false;
     }
+    this.load();
+    const visibleIds = new Set(this.getNotifications(role, userId).map(n => n.id));
+    this.notifications = this.notifications.map(n => visibleIds.has(n.id) ? { ...n, read: true } : n);
+    this.save();
+    return true;
   }
+
 }
 
 export const notificationService = new NotificationService();
