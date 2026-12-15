@@ -39,6 +39,7 @@ export interface StudentInvitation {
 }
 
 export interface Student {
+  removed?: boolean;
   id: string;
   name: string;
   email: string;
@@ -385,6 +386,8 @@ export interface ActivityItem {
 }
 
 export interface NotificationItem {
+  entityId?: string;
+  entityType?: string;
   id: string;
   title: string;
   message: string;

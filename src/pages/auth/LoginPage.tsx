@@ -61,6 +61,8 @@ export const LoginPage: React.FC = () => {
 
   // Step 2: Verification State (Google Authenticator)
   const [verifiedEmail, setVerifiedEmail] = useState('');
+  const [chosenFactor, setChosenFactor] = useState('');
+  const [requestedChange, setRequestedChange] = useState(false);
   const [tfaConfig, setTfaConfig] = useState<TwoFactorConfig | null>(null);
 
   // Google Authenticator State
@@ -135,6 +137,14 @@ export const LoginPage: React.FC = () => {
       }
 
       // Use Supabase Auth MFA for the second factor; no seed or passcode is stored in this app.
+      setChosenFactor(prepared.config.choices?.[0]?.id || '');
+      setRequestedChange(false);
+      if (activeRole === 'student') {
+        const {data} = await login.from('notifications').select('id')
+          .eq('recipient_id',result.user.id).eq('entity_type','authenticator_change')
+          .is('read_at',null).limit(1);
+        setRequestedChange(Boolean(data?.length));
+      }
       setVerifiedEmail(cleanEmail);
       setTfaConfig(prepared.config);
       setShowQrModal(Boolean(prepared.config.secret));
@@ -174,7 +184,7 @@ export const LoginPage: React.FC = () => {
     setIsSubmitting(true);
 
     try {
-      const res = await twoFactorService.verifyCode(verifiedEmail, clean);
+      const res = await twoFactorService.verifyCode(verifiedEmail, clean, chosenFactor || undefined);
 
       if (!res.success) {
         if (res.restart) handleBackToLogin();
@@ -452,6 +462,18 @@ export const LoginPage: React.FC = () => {
                 </div>
               </div>
 
+              {requestedChange && <p className="rounded-xl bg-emerald-50 p-3 text-sm text-emerald-900">
+                Your teacher requested an authenticator change. {tfaConfig?.isEnrolled
+                  ? 'Sign in with your current code, then open Security to pair a new phone. You can also use a device where you are already signed in.'
+                  : resumeScannedSetup ? 'Use your scanned code or choose a new QR below if the setup was lost.' : 'Scan the QR below on your phone.'}
+              </p>}
+              {tfaConfig?.choices && tfaConfig.choices.length > 1 && <label className="block text-sm text-zinc-900">
+                Choose your authenticator
+                <select className="block w-full rounded-lg border bg-white p-2" value={chosenFactor} disabled={isSubmitting}
+                  onChange={e=>{setChosenFactor(e.target.value);setTotpCode('');}}>
+                  {tfaConfig.choices.map(f=><option key={f.id} value={f.id}>{f.label}</option>)}
+                </select>
+              </label>}
               {/* Google Authenticator TOTP Form */}
               <form onSubmit={handleVerifyAuthenticatorCode} className="space-y-4">
                 <div className="text-center space-y-1.5 py-1">
@@ -503,7 +525,7 @@ export const LoginPage: React.FC = () => {
                 {/* Enrollment is visible for new accounts; existing factors cannot expose their secret. */}
                 {resumeScannedSetup && <button type="button" disabled={isSubmitting} onClick={requestNewSetup}
                   className="w-full text-xs font-semibold text-emerald-800">
-                  Never scanned it? Replace the unfinished setup with a new QR code
+                  Replace unfinished setup with a new QR code
                 </button>}
                 {tfaConfig?.secret && <div className="pt-1 text-center">
                   <button

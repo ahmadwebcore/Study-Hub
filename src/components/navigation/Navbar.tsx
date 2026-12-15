@@ -67,7 +67,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenMobileMenu, isSidebarColla
   const userInitials = userName.trim()[0]?.toUpperCase() || (role === 'teacher' ? 'T' : 'S');
 
   return (
-    <header className="workspace-navbar h-16 bg-[#262c2a]/95 backdrop-blur-md border-b border-white/10 sticky top-0 z-20 px-3 sm:px-6 lg:px-8 flex items-center justify-between gap-3 text-white">
+    <header className="workspace-navbar h-16 bg-[#262c2a]/95 backdrop-blur-md border-b border-white/10 sticky top-0 z-30 px-3 sm:px-6 lg:px-8 flex items-center justify-between gap-3 text-white">
       {/* Left: Mobile hamburger & Logo & Global Search */}
       <div className="flex items-center gap-2.5 sm:gap-3 flex-1 max-w-lg min-w-0">
         <button
@@ -79,7 +79,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenMobileMenu, isSidebarColla
         </button>
 
         {/* Global Science Academy Brand Logo in Header (Mobile Only - Desktop has Sidebar) */}
-        <Link to="/dashboard" className="flex lg:hidden items-center gap-2 shrink-0 group py-1">
+        <Link to="/dashboard" className="flex lg:hidden items-center gap-2 min-w-0 overflow-hidden group py-1">
           <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-br from-[#142D27] to-[#14B866] text-white shadow-2xs ring-1 ring-white/20 group-hover:scale-105 transition-transform duration-200">
             <GraduationCap className="h-4.5 w-4.5" />
           </div>
@@ -126,7 +126,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenMobileMenu, isSidebarColla
       </div>
 
       {/* Right: Actions, Notifications, Profile */}
-      <div className="flex items-center gap-2 sm:gap-3">
+      <div className="flex shrink-0 items-center gap-2 sm:gap-3">
         {/* BISE DG Khan Quick Pill */}
         <button
           type="button"

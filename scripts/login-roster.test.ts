@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createLoginClient, publishVerifiedLogin } from '../src/services/loginSession.ts';
+import { verifyReplacement, retireAuthenticator } from '../src/services/rotateAuthenticator.ts';
 import { setRosterStatus } from '../src/services/rosterStatus.ts';
 
 test('independent password sessions only publish the expected verified account', async t => {
@@ -31,24 +32,39 @@ test('independent password sessions only publish the expected verified account',
   assert.equal((await second.auth.getSession()).data.session?.user.id,'teacher');
 });
 
-test('roster change requires a confirmed linked profile, including after reload', async t => {
+test('removal and restore require matching database confirmation', async t => {
   const client = createLoginClient('https://example.invalid','public-test-key');
-  let status = 'active';
-  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
-    const path = new URL(url);
-    assert.equal(path.pathname,'/rest/v1/profiles');
-    assert.equal(path.searchParams.get('role'),'eq.student');
-    assert.equal(path.searchParams.get('id'),'eq.student-id');
-    if (path.searchParams.get('teacher_id') !== 'eq.owner') return Response.json(null);
-    if (init.method === 'PATCH') status = JSON.parse(String(init.body)).status;
-    else assert.equal(init.method,'GET');
-    return Response.json({id:'student-id',status});
+  t.mock.method(globalThis,'fetch',async (url:string, init:RequestInit) => {
+    assert.equal(new URL(url).pathname,'/rest/v1/rpc/manage_student_access');
+    const {student,operation}=JSON.parse(String(init.body));
+    return Response.json({id:student,status:operation==='restore'?'active':'inactive',removed:operation==='remove' && student==='linked'});
   });
-  await assert.rejects(setRosterStatus(client,'other','student-id','inactive'));
-  assert.equal(status,'active');
-  await setRosterStatus(client,'owner','student-id','inactive');
-  const {data} = await client.from('profiles').select('status').eq('teacher_id','owner').eq('role','student').eq('id','student-id').single();
-  assert.equal(data?.status,'inactive');
-  await setRosterStatus(client,'owner','student-id','active');
-  assert.equal(status,'active');
+  await assert.rejects(setRosterStatus(client,'wrong','remove'));
+  assert.deepEqual(await setRosterStatus(client,'linked','remove'),{status:'inactive',removed:true});
+  assert.deepEqual(await setRosterStatus(client,'linked','restore'),{status:'active',removed:false});
+});
+
+test('replacement protects the old phone until the new code is confirmed', async () => {
+  const removed:string[]=[];
+  const all=[{id:'old',factor_type:'totp',status:'verified'},{id:'new',factor_type:'totp',status:'unverified'}];
+  const auth:any={
+    getSession:async()=>({data:{session:{user:{id:'student'}}}}),
+    refreshSession:async()=>({}),
+    mfa:{
+      getAuthenticatorAssuranceLevel:async()=>({data:{currentLevel:'aal2'}}),
+      listFactors:async()=>({data:{all}}),
+      challengeAndVerify:async({code}:any)=>{
+        if(code!=='123456') return {error:new Error('bad code')};
+        all[1].status='verified';return {};
+      },
+      unenroll:async({factorId}:any)=>{removed.push(factorId);return {}}
+    }
+  };
+  await assert.rejects(verifyReplacement(auth,'student','new','000000'));
+  await assert.rejects(retireAuthenticator(auth,'student','old','new'));
+  await assert.rejects(verifyReplacement(auth,'other','new','123456'));
+  await verifyReplacement(auth,'student','new','123456');
+  assert.deepEqual(removed,[]);
+  await retireAuthenticator(auth,'student','old','new');
+  assert.deepEqual(removed,['old']);
 });

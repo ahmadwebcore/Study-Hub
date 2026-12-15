@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import {
   Bell,
   Check,
@@ -23,9 +23,19 @@ import { supabase, isSupabaseConfigured } from '../../lib/supabase';
 type FilterCategory = 'all' | 'test' | 'quota' | 'board' | 'faculty';
 
 export const NotificationDropdown: React.FC = () => {
-  const navigate = useNavigate();
-  const { role, user } = useRole();
   const [isOpen, setIsOpen] = useState(false);
+  const navigate = useNavigate();
+  const location = useLocation();
+  const [detail, setDetail] = useState<NotificationItem | null>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
+  React.useLayoutEffect(() => {
+    const panel = dialog.current;
+    if (!isOpen || !panel) return;
+    if (panel.showModal) panel.showModal();
+    else panel.open = true;
+    return () => panel.close?.();
+  }, [isOpen]);
+  const { role, user } = useRole();
   const [activeCategory, setActiveCategory] = useState<FilterCategory>('all');
   const [isBoardModalOpen, setIsBoardModalOpen] = useState(false);
   const [notifications, setNotifications] = useState<NotificationItem[]>(() =>
@@ -108,26 +118,14 @@ export const NotificationDropdown: React.FC = () => {
       }
     };
 
-    const handleClickOutside = (event: MouseEvent) => {
-      const target = event.target as Node;
-      if (
-        modalRef.current &&
-        !modalRef.current.contains(target) &&
-        buttonRef.current &&
-        !buttonRef.current.contains(target)
-      ) {
-        setIsOpen(false);
-      }
-    };
-
     const trigger = buttonRef.current;
-    modalRef.current?.querySelector<HTMLButtonElement>('button')?.focus();
+    modalRef.current?.querySelector<HTMLButtonElement>('[aria-label="Close notification panel"]')?.focus();
     window.addEventListener('keydown', handleKeyDown);
-    document.addEventListener('mousedown', handleClickOutside);
+
     return () => {
       trigger?.focus();
       window.removeEventListener('keydown', handleKeyDown);
-      document.removeEventListener('mousedown', handleClickOutside);
+
     };
   }, [isOpen]);
 
@@ -158,12 +156,19 @@ export const NotificationDropdown: React.FC = () => {
     );
   };
 
-  const handleNotificationClick = (notif: NotificationItem) => {
+  const handleNotificationClick = (notif: NotificationItem, follow = false) => {
     if (!notif.read) {
       void notificationService.markAsRead(notif.id, user.id).catch(() => false);
     }
+    if (!follow || (notif.actionUrl === location.pathname && notif.entityType !== 'student_profile')) {
+      setDetail(notif);
+      return;
+    }
     setIsOpen(false);
-
+    if (notif.actionUrl === '/students' && notif.entityType === 'student_profile' && notif.entityId) {
+      navigate('/students', { state: { studentId: notif.entityId } });
+      return;
+    }
     if (notif.category === 'board' || notif.actionUrl === '/board') {
       setIsBoardModalOpen(true);
       return;
@@ -256,8 +261,8 @@ export const NotificationDropdown: React.FC = () => {
       <button
         ref={buttonRef}
         type="button"
-        onClick={() => { if (!isOpen) { window.dispatchEvent(new Event('studyhub_open_notifications')); refresh(); } setIsOpen(open => !open); }}
-        className={`relative flex h-9 w-9 items-center justify-center rounded-xl border transition-all duration-200 focus:outline-none cursor-pointer ${
+        onClick={() => { if (!isOpen) { setActiveCategory('all'); setDetail(null); setPushToast(null); window.dispatchEvent(new Event('studyhub_open_notifications')); refresh(); } setIsOpen(open => !open); }}
+        className={`relative flex shrink-0 h-10 w-10 items-center justify-center rounded-xl border transition-all duration-200 focus:outline-none cursor-pointer ${
           isOpen
             ? 'bg-emerald-600 text-white border-emerald-500 shadow-sm'
             : 'border-white/10 bg-[#2e3533] text-zinc-200 hover:text-white hover:bg-white/10 shadow-2xs'
@@ -279,7 +284,8 @@ export const NotificationDropdown: React.FC = () => {
       {/* Render Portal directly to body for 100% viewport safety across mobile & desktop */}
       {isOpen &&
         createPortal(
-          <div className="fixed inset-0 z-[100] flex flex-col justify-end sm:justify-start pointer-events-auto">
+          <dialog ref={dialog} aria-label="Notifications" onCancel={() => setIsOpen(false)}
+            className="fixed inset-0 z-[200] m-0 h-[100dvh] max-h-none w-full max-w-none border-0 bg-transparent p-0 flex flex-col justify-end sm:justify-start pointer-events-auto">
             {/* Backdrop: frosted on mobile, clear dismiss listener on desktop */}
             <div
               className="fixed inset-0 bg-zinc-950/60 backdrop-blur-xs transition-opacity animate-in fade-in duration-150"
@@ -290,9 +296,7 @@ export const NotificationDropdown: React.FC = () => {
             <div
               ref={modalRef}
               id="notification-panel"
-              role="dialog"
-              aria-modal="true"
-              aria-label="Notifications"
+
               className={`
                 relative z-[101] flex flex-col bg-white text-zinc-900 overflow-hidden shadow-2xl border border-zinc-200
                 /* Mobile: Bottom Sheet */
@@ -364,6 +368,15 @@ export const NotificationDropdown: React.FC = () => {
                 <span aria-live="polite">{refreshing ? 'Refreshing alerts…' : `${visibleNotifications.length} saved alerts`}</span>
                 <button type="button" onClick={refresh} disabled={refreshing} className="font-semibold text-emerald-800 disabled:opacity-50">Refresh notifications</button>
               </div>
+              {detail ? <div className="overflow-y-auto p-5 space-y-3 text-sm text-zinc-900">
+                <button type="button" className="font-bold text-emerald-800" onClick={()=>setDetail(null)}>← All notifications</button>
+                <h3 className="font-bold text-base">{detail.title}</h3>
+                <p className="text-xs text-zinc-600">{detail.timestamp}</p>
+                <p className="whitespace-pre-wrap break-words">{detail.message}</p>
+                {detail.actionUrl === location.pathname && detail.entityType !== 'student_profile'
+                  ? <button type="button" className="font-semibold text-emerald-800" onClick={()=>setIsOpen(false)}>Return to this page</button>
+                  : <button type="button" className="rounded-lg bg-emerald-700 px-4 py-2 text-white" onClick={()=>handleNotificationClick({...detail,read:true},true)}>{detail.actionLabel || 'Open page'}</button>}
+              </div> : <>
               {/* Filter Chips Bar (Smooth Horizontal Scroll, Zero Cut-offs) */}
               <div className="flex items-center gap-1.5 px-3 py-2 bg-white border-b border-zinc-100 overflow-x-auto text-xs no-scrollbar shrink-0">
                 {categories.map((tab) => (
@@ -465,10 +478,10 @@ export const NotificationDropdown: React.FC = () => {
                           <div className="mt-2.5 flex items-center justify-between pt-1.5 border-t border-zinc-100">
                             <button
                               type="button"
-                              onClick={(event) => { event.stopPropagation(); handleNotificationClick(notif); }}
+                              onClick={(event) => { event.stopPropagation(); handleNotificationClick(notif, true); }}
                               className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 group-hover:text-emerald-800"
                             >
-                              <span>{notif.actionLabel || 'View Details'}</span>
+                              <span>{notif.actionUrl === location.pathname && notif.entityType !== 'student_profile' ? 'View details' : notif.actionLabel || 'View Details'}</span>
                               <ChevronRight className="w-3 h-3 group-hover:translate-x-0.5 transition-transform" />
                             </button>
 
@@ -496,6 +509,7 @@ export const NotificationDropdown: React.FC = () => {
                 )}
               </div>
 
+              </>}
               {/* Minimalist 2026 Single-Row Footer (Zero Wrapping, Zero Overlap, Strictly Pinned) */}
               <div className="px-4 py-2.5 border-t border-zinc-100 bg-zinc-50 flex items-center justify-between text-xs shrink-0">
                 <button
@@ -524,7 +538,7 @@ export const NotificationDropdown: React.FC = () => {
                 </button>
               </div>
             </div>
-          </div>,
+          </dialog>,
           document.body
         )}
 

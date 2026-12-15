@@ -68,6 +68,7 @@ export const studentService = {
           pendingAssignmentsCount: 0,
           upcomingTestsCount: 0,
           lastActive: 'Not available',
+          removed: Boolean(item.removed_at),
           status: (item.status as 'active' | 'inactive') || 'active',
           rollNumber: item.roll_number || '',
           enrolledAt: item.enrolled_at ? new Date(item.enrolled_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '',
@@ -90,7 +91,6 @@ export const studentService = {
     board?: string;
     rollNumber?: string;
     academicSession?: string;
-    status?: 'active' | 'inactive';
   }): Promise<{ success: boolean; error: Error | null }> {
     if (!isSupabaseConfigured()) return { success: false, error: new Error('Supabase is not configured.') };
 
@@ -101,7 +101,6 @@ export const studentService = {
     if (updates.board !== undefined) payload.board = updates.board;
     if (updates.rollNumber !== undefined) payload.roll_number = updates.rollNumber;
     if (updates.academicSession !== undefined) payload.academic_session = updates.academicSession;
-    if (updates.status !== undefined) payload.status = updates.status;
     payload.updated_at = new Date().toISOString();
 
     const { error } = await supabase.from('profiles').update(payload).eq('id', studentId).eq('role', 'student').select('id').single();

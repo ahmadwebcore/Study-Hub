@@ -1,4 +1,5 @@
-import { setRosterStatus } from '../../services/rosterStatus';
+import { useLocation } from 'react-router-dom';
+import { requestAuthenticator, setRosterStatus } from '../../services/rosterStatus';
 import { RecoveredStudentsPanel } from '../../components/students/RecoveredStudentsPanel';
 import React, { useState, useEffect } from 'react';
 import { useForm } from 'react-hook-form';
@@ -49,7 +50,6 @@ const editStudentSchema = z.object({
   course: z.string().min(2, 'Course is required'),
   board: z.string().min(2, 'Board is required'),
   academicSession: z.string().min(4, 'Session is required'),
-  status: z.enum(['active', 'inactive']),
 });
 
 type EditStudentFormData = z.infer<typeof editStudentSchema>;
@@ -62,17 +62,29 @@ export const StudentsPage: React.FC = () => {
   const [filterClass, setFilterClass] = useState('all');
   const [filterCourse, setFilterCourse] = useState('all');
   const [filterBoard, setFilterBoard] = useState('all');
-  const [filterStatus, setFilterStatus] = useState<'all' | 'active' | 'inactive'>('active');
+  const [filterStatus, setFilterStatus] = useState<'all' | 'active' | 'inactive' | 'removed'>('active');
 
   // Modals state
   const [isEnrollModalOpen, setIsEnrollModalOpen] = useState(false);
   const [isInviting, setIsInviting] = useState(false);
   const [selectedStudentPreview, setSelectedStudentPreview] = useState<Student | null>(null);
+  const location = useLocation();
+  const openedLocation = React.useRef('');
+  useEffect(() => {
+    if (!location.state?.studentId || openedLocation.current === location.key) return;
+    const selected = students.find(s => s.id === location.state.studentId);
+    if (selected) {
+      openedLocation.current = location.key;
+      setSelectedStudentPreview(selected);
+    }
+  }, [students, location]);
   const [editingStudent, setEditingStudent] = useState<Student | null>(null);
   const [assigningSubjectStudent, setAssigningSubjectStudent] = useState<Student | null>(null);
   const [selectedSubjectIds, setSelectedSubjectIds] = useState<string[]>([]);
   const [successToast, setSuccessToast] = useState<string | null>(null);
   const [generatedInviteLink, setGeneratedInviteLink] = useState<string | null>(null);
+  const [requestFor, setRequestFor] = useState<Student | null>(null);
+  const [requesting, setRequesting] = useState(false);
   const [studentToDelete, setStudentToDelete] = useState<Student | null>(null);
   const rosterVersion = React.useRef(0);
   const [statusError, setStatusError] = useState('');
@@ -146,8 +158,7 @@ export const StudentsPage: React.FC = () => {
       return;
     }
 
-    const connectedStudents = await studentService.fetchStudents(user.id, true);
-    setStudents(connectedStudents);
+
 
     const token = invitation.token;
     const inviteUrl = `${window.location.origin}/accept-invite?token=${token}`;
@@ -165,7 +176,6 @@ export const StudentsPage: React.FC = () => {
     setEditValue('course', student.course || '1st Year FA-IT (Intermediate Part 1)');
     setEditValue('board', student.board || 'BISE D.G. Khan (Dera Ghazi Khan Board)');
     setEditValue('academicSession', student.academicSession || '2026-2027');
-    setEditValue('status', student.status || 'active');
   };
 
   const onEditSubmit = async (data: EditStudentFormData) => {
@@ -177,7 +187,6 @@ export const StudentsPage: React.FC = () => {
       course: data.course,
       board: data.board,
       academicSession: data.academicSession,
-      status: data.status,
     });
     if (error) { setStatusError(error.message); return; }
     rosterVersion.current++;
@@ -194,7 +203,6 @@ export const StudentsPage: React.FC = () => {
               course: data.course,
               board: data.board,
               academicSession: data.academicSession,
-              status: data.status,
             }
           : s
       )
@@ -206,21 +214,21 @@ export const StudentsPage: React.FC = () => {
     setTimeout(() => setSuccessToast(null), 4000);
   };
 
-  const handleToggleStatus = async (student: Student) => {
+  const handleToggleStatus = async (student: Student, remove = false) => {
     if (isDeleting) return;
     setIsDeleting(true);
     setStatusError('');
     try {
-      const status = await setRosterStatus(supabase, user.id, student.id, student.status === 'active' ? 'inactive' : 'active');
+      const { status, removed } = await setRosterStatus(supabase, student.id, remove ? 'remove' : student.status === 'active' ? 'pause' : 'restore');
       rosterVersion.current++;
-      setStudents(prev => prev.map(s => s.id === student.id ? { ...s, status } : s));
+      setStudents(prev => prev.map(s => s.id === student.id ? { ...s, status, removed } : s));
       setFilterStatus('active');
-      setSuccessToast(status === 'active' ? student.name + ' is active again.' : student.name + ' moved to Inactive. You can restore them there.');
+      setStudentToDelete(null);
+      setSuccessToast(removed ? student.name + ' moved to Removed.' : status === 'active' ? student.name + ' is active again.' : student.name + ' moved to Inactive. You can restore them there.');
       setTimeout(() => setSuccessToast(null), 4000);
     } catch (error) {
       setStatusError(error instanceof Error ? error.message : 'Could not update this student.');
     } finally {
-      setStudentToDelete(null);
       setIsDeleting(false);
     }
   };
@@ -272,7 +280,7 @@ export const StudentsPage: React.FC = () => {
     const matchesClass = filterClass === 'all' || s.grade === filterClass || s.academicClass === filterClass;
     const matchesCourse = filterCourse === 'all' || s.course === filterCourse;
     const matchesBoard = filterBoard === 'all' || s.board === filterBoard;
-    const matchesStatus = filterStatus === 'all' || s.status === filterStatus;
+    const matchesStatus = s.removed ? filterStatus === 'removed' : filterStatus === 'all' || s.status === filterStatus;
 
     return matchesSearch && matchesClass && matchesCourse && matchesBoard && matchesStatus;
   });
@@ -352,7 +360,7 @@ export const StudentsPage: React.FC = () => {
 
           {/* Quick Status Tabs */}
           <div className="flex items-center gap-1.5 overflow-x-auto">
-            {(['all', 'active', 'inactive'] as const).map((st) => (
+            {(['all', 'active', 'inactive', 'removed'] as const).map((st) => (
               <button
                 key={st}
                 onClick={() => setFilterStatus(st)}
@@ -362,7 +370,7 @@ export const StudentsPage: React.FC = () => {
                     : 'bg-white border border-[#e1ede7] text-[#557067] hover:bg-[#F7F9F8]'
                 }`}
               >
-                {st === 'all' ? 'All Status' : st}
+                {st === 'all' ? 'All enrolled' : st}
               </button>
             ))}
           </div>
@@ -441,11 +449,11 @@ export const StudentsPage: React.FC = () => {
 
                   <div className="flex flex-col items-end gap-1.5">
                     <Badge variant={student.status === 'active' ? 'primary' : 'neutral'} size="sm" dot>
-                      {student.status}
+                      {student.removed ? 'Removed' : student.status}
                     </Badge>
                     {role === 'teacher' && (
                       <button
-                        onClick={() => handleToggleStatus(student)}
+                        disabled={isDeleting} onClick={() => handleToggleStatus(student)}
                         title={student.status === 'active' ? 'Deactivate access' : 'Activate access'}
                         className="text-[11px] font-semibold text-[#557067] hover:text-[#142D27] flex items-center gap-1"
                       >
@@ -530,11 +538,12 @@ export const StudentsPage: React.FC = () => {
                       >
                         Edit
                       </Button>
-                      {student.status === 'active' && <Button
+                      {student.status === 'active' && <Button size="sm" variant="outline" onClick={() => { setStatusError(''); setRequestFor(student); }}>Change authenticator</Button>}
+                      {!student.removed && <Button
                         variant="danger"
                         size="sm"
                         icon={<Trash2 className="w-3.5 h-3.5" />}
-                        onClick={() => setStudentToDelete(student)}
+                        onClick={() => { setStatusError(''); setStudentToDelete(student); }}
                         title="Remove student from cohort"
                       >
                         Remove
@@ -652,17 +661,6 @@ export const StudentsPage: React.FC = () => {
                 className="w-full px-3 py-2 text-sm rounded-xl border border-[#e1ede7]"
               />
             </div>
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-[#142D27] mb-1">Portal Status</label>
-            <select
-              {...registerEdit('status')}
-              className="w-full px-3 py-2 text-sm rounded-xl border border-[#e1ede7] bg-white"
-            >
-              <option value="active">Active Access</option>
-              <option value="inactive">Deactivated Access</option>
-            </select>
           </div>
 
           <div className="flex justify-end gap-2 pt-2">
@@ -955,11 +953,26 @@ export const StudentsPage: React.FC = () => {
         )}
       </Modal>
 
-      {/* Delete / Remove Student Confirmation Modal */}
+      {requestFor && <Modal isOpen onClose={() => setRequestFor(null)} title="Request authenticator change">
+        <p className="text-sm">Ask <strong>{requestFor.name}</strong> to change their authenticator at next sign-in. A verified phone stays linked until the student verifies a replacement. Only the student sees the QR code.</p>
+        <p className="text-xs text-slate-600">If the student lost a verified phone and has no signed-in device, contact the account administrator for identity recovery.</p>
+        {statusError && <p role="alert" className="text-rose-800">{statusError}</p>}
+        <Button isLoading={requesting} onClick={async () => {
+          setRequesting(true);
+          try {
+            const message = await requestAuthenticator(supabase, requestFor.id);
+            setRequestFor(null);
+            setSuccessToast(message);
+            setTimeout(() => setSuccessToast(null), 8000);
+          } catch (error) { setStatusError(error instanceof Error ? error.message : 'Could not send request.'); }
+          finally { setRequesting(false); }
+        }}>Send change request</Button>
+      </Modal>}
       {studentToDelete && (
         <Modal
           isOpen={!!studentToDelete}
           onClose={() => setStudentToDelete(null)}
+          description={statusError || undefined}
           title="Confirm Student Removal"
           maxWidth="md"
         >
@@ -971,7 +984,7 @@ export const StudentsPage: React.FC = () => {
               </span>
             </div>
             <p className="text-xs text-[#557067] leading-relaxed">
-              This moves the student to Inactive and pauses dashboard sign-in. Their account, subjects and marks are kept. Select Inactive to restore access.
+              This hides the student from enrolled lists and pauses dashboard sign-in. Their account, subjects and marks are kept. Open Removed to restore access.
             </p>
             <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-[#e1ede7]">
               <Button
@@ -988,7 +1001,7 @@ export const StudentsPage: React.FC = () => {
                 icon={<Trash2 className="w-3.5 h-3.5" />}
                 isLoading={isDeleting}
                 loadingText="Removing..."
-                onClick={() => handleToggleStatus(studentToDelete)}
+                onClick={() => handleToggleStatus(studentToDelete, true)}
               >
                 Yes, Remove Student
               </Button>

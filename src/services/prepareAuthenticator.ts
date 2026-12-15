@@ -7,7 +7,7 @@ export async function prepareAuthenticator(mfa: Pick<MFA, 'listFactors' | 'unenr
   const { data, error } = await mfa.listFactors();
   if (error) throw new Error(error.message);
   const verified = data.all.find(f => f.factor_type === 'totp' && f.status === 'verified');
-  if (verified) return { factorId: verified.id, isEnrolled: true, secret: '', provisioningUri: '' };
+  if (verified) return { choices: data.all.filter(f=>f.factor_type==='totp' && f.status==='verified').map(f=>({id:f.id,label:f.friendly_name || 'Authenticator ' + f.id.slice(-4)})), factorId: verified.id, isEnrolled: true, secret: '', provisioningUri: '' };
   // Keep the QR already displayed in this session valid when the user goes back/retries.
   if (pending?.secret && data.all.some(f => f.id === pending.factorId && f.status === 'unverified' && f.factor_type === 'totp')) {
     return { ...pending, isEnrolled: false };
@@ -34,6 +34,7 @@ export interface TwoFactorConfig {
   secret: string;
   recoveryCodes: string[];
   enrolledAt?: string;
+  choices?: {id:string;label:string}[];
 }
 type Auth = Pick<SupabaseClient['auth'], 'getSession' | 'mfa'>;
 type Prepared = Awaited<ReturnType<typeof prepareAuthenticator>>;
@@ -88,7 +89,7 @@ export function createAuthenticatorFlow(auth: Auth, configured: () => boolean) {
           const factor = await prepareAuthenticator(auth.mfa, cached?.userId === userId ? cached : undefined, resumePending);
           if (await account(key) !== userId) throw new Error('Account changed. Sign in again.');
           factors.set(key, { ...factor, userId });
-          const config = { email: key, isEnrolled: factor.isEnrolled, secret: factor.secret, recoveryCodes: [] };
+          const config = { choices: factor.choices, email: key, isEnrolled: factor.isEnrolled, secret: factor.secret, recoveryCodes: [] };
           configs.set(key, config);
           return { config, error: null };
         } catch (error) {
@@ -98,7 +99,7 @@ export function createAuthenticatorFlow(auth: Auth, configured: () => boolean) {
       preparing.set(key, request);
       try { return await request; } finally { preparing.delete(key); }
     },
-    async verifyCode(email: string, enteredCode: string): Promise<Verification> {
+    async verifyCode(email: string, enteredCode: string, selected?: string): Promise<Verification> {
       const key = normalize(email);
       if (verifying.has(key)) return verifying.get(key)!;
       const code = enteredCode.replace(/\s/g, '');
@@ -109,7 +110,9 @@ export function createAuthenticatorFlow(auth: Auth, configured: () => boolean) {
           const { data, error } = await auth.mfa.listFactors();
           if (error) return { success: false, restart: expired(error), error: authenticatorError(error) };
           const cached = factors.get(key);
-          const factor = data.all.find(f => f.factor_type === 'totp' && f.status === 'verified')
+          const factor = selected
+            ? data.all.find(f => f.id === selected && f.factor_type === 'totp' && f.status === 'verified')
+            : data.all.find(f => f.factor_type === 'totp' && f.status === 'verified')
             || data.all.find(f => f.factor_type === 'totp' && f.id === cached?.factorId && cached.userId === userId);
           if (!factor) return { success: false, restart: true, error: 'Start a fresh sign-in and pair the authenticator using the setup shown there.' };
           const { error: verifyError } = await auth.mfa.challengeAndVerify({ factorId: factor.id, code });

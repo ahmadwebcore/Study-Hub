@@ -161,7 +161,7 @@ class NotificationService {
 
     const { data, error } = await supabase
       .from('notifications')
-      .select('id, title, message, category, action_url, action_label, badge, urgent, recipient_id, read_at, created_at')
+      .select('id, entity_id, entity_type, title, message, category, action_url, action_label, badge, urgent, recipient_id, read_at, created_at')
       .eq('recipient_id', userId)
       .order('created_at', { ascending: false })
       .limit(100);
@@ -169,6 +169,8 @@ class NotificationService {
 
     this.notifications = (data || []).map((row) => ({
       id: row.id,
+      entityId: row.entity_id,
+      entityType: row.entity_type,
       title: row.title,
       message: row.message,
       timestamp: row.created_at ? new Date(row.created_at).toLocaleString() : '',

@@ -2,13 +2,9 @@ import React, { useState, useEffect } from 'react';
 import {
   User,
   Bell,
-  ShieldCheck,
   Save,
   CheckCircle,
   Lock,
-  Key,
-  Smartphone,
-  Check,
 } from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardDescription } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
@@ -16,7 +12,8 @@ import { Badge } from '../../components/ui/Badge';
 import { useRole } from '../../hooks/useRole';
 import { aiStudyBotService, AIProviderConfig } from '../../services/aiStudyBotService';
 import { Cpu, Zap } from 'lucide-react';
-import { twoFactorService } from '../../services/twoFactorService';
+import { AuthenticatorChange } from '../../components/auth/AuthenticatorChange';
+import { useLocation } from 'react-router-dom';
 import { notificationService, NotificationPreferences } from '../../services/notificationService';
 import { supabase } from '../../lib/supabase';
 
@@ -27,19 +24,14 @@ export const SettingsPage: React.FC = () => {
   const [aiConfig, setAiConfig] = useState<AIProviderConfig>(() => aiStudyBotService.loadConfig());
   const [aiTestResult, setAiTestResult] = useState<{ success: boolean; message: string; latencyMs: number } | null>(null);
   const [isTestingAi, setIsTestingAi] = useState(false);
-  const [is2FAEnabled, setIs2FAEnabled] = useState(false);
-  const [totpCode, setTotpCode] = useState('');
-  const [isVerifying2FA, setIsVerifying2FA] = useState(false);
+  const location = useLocation();
+  useEffect(() => {
+    if (new URLSearchParams(location.search).get('tab') === 'security') setActiveTab('security');
+  }, [location]);
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [notificationState, setNotificationState] = useState<NotificationPreferences>(() => notificationService.getPreferences(user.id));
   const [successToast, setSuccessToast] = useState<string | null>(null);
-
-  useEffect(() => {
-    supabase.auth.mfa.listFactors().then(({ data }) => {
-      setIs2FAEnabled(data?.totp.some((factor) => factor.status === 'verified') || false);
-    });
-  }, [role]);
 
   const [profileForm, setProfileForm] = useState({
     name: userProfile?.fullName || userProfile?.name || user.name,
@@ -105,41 +97,6 @@ export const SettingsPage: React.FC = () => {
       setSuccessToast('Profile saved to your account. Email changes are managed through account verification.');
     }
     setTimeout(() => setSuccessToast(null), 5000);
-  };
-
-  const handleVerify2FA = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!totpCode || totpCode.trim().length !== 6) {
-      alert('Please enter a valid 6-digit Authenticator code.');
-      return;
-    }
-    setIsVerifying2FA(true);
-    const targetEmail = user.email;
-    const { data: factors } = await supabase.auth.mfa.listFactors();
-    const hasVerifiedFactor = factors?.totp.some((factor) => factor.status === 'verified');
-    if (!hasVerifiedFactor) {
-      setIsVerifying2FA(false);
-      alert('Authenticator enrollment is handled during secure sign-in. Sign out and sign back in to set it up.');
-      return;
-    }
-    const prepared = await twoFactorService.beginChallenge(targetEmail);
-    const res = prepared.error ? { success: false, error: prepared.error } : await twoFactorService.verifyCode(targetEmail, totpCode);
-
-    setIsVerifying2FA(false);
-    if (!res.success) {
-      alert(res.error || 'Authenticator code was not accepted.');
-      return;
-    }
-    setIs2FAEnabled(true);
-    setTotpCode('');
-    setSuccessToast('Authenticator App (2FA) successfully linked & verified for your portal!');
-    setTimeout(() => setSuccessToast(null), 4000);
-  };
-
-  const handleToggle2FA = () => {
-    alert(is2FAEnabled
-      ? 'Authenticator protection is managed by Supabase Auth and cannot be disabled from browser preferences.'
-      : 'Sign out and sign back in to enroll an authenticator through Supabase Auth.');
   };
 
   const handleChangePassword = async (e: React.FormEvent) => {
@@ -398,9 +355,6 @@ export const SettingsPage: React.FC = () => {
               <div>
                 <div className="flex items-center gap-2">
                   <CardTitle>Portal Security & 2FA Authenticator</CardTitle>
-                  <Badge variant={is2FAEnabled ? 'success' : 'neutral'} size="sm" dot>
-                    {is2FAEnabled ? '2FA Authenticator Active' : 'Standard Password Mode'}
-                  </Badge>
                 </div>
                 <CardDescription>
                   Protect your academic portal with Two-Factor Authentication (TOTP). Use Google Authenticator, Microsoft Authenticator, or Apple Passwords.
@@ -408,101 +362,7 @@ export const SettingsPage: React.FC = () => {
               </div>
             </CardHeader>
 
-            {/* 2FA Authenticator Activation Section */}
-            <div className="space-y-4 pt-2">
-              <div className="flex items-center justify-between p-4 rounded-2xl bg-white border border-[#e1ede7]">
-                <div className="flex items-start gap-3">
-                  <div className="w-10 h-10 rounded-xl bg-emerald-50 text-[#14B866] border border-emerald-200 flex items-center justify-center shrink-0">
-                    <Smartphone className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <h4 className="text-sm font-bold text-[#142D27]">
-                      Two-Factor Authenticator (TOTP)
-                    </h4>
-                    <p className="text-xs text-[#557067] mt-0.5">
-                      Require a 6-digit verification code from your Authenticator app when signing in to StudyHub.
-                    </p>
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={handleToggle2FA}
-                  className={`w-12 h-6 rounded-full transition-colors relative cursor-pointer ${
-                    is2FAEnabled ? 'bg-[#14B866]' : 'bg-zinc-300'
-                  }`}
-                  aria-label="Toggle Two-Factor Authentication"
-                >
-                  <span
-                    className={`block w-4 h-4 rounded-full bg-white transition-transform ${
-                      is2FAEnabled ? 'translate-x-7' : 'translate-x-1'
-                    }`}
-                  />
-                </button>
-              </div>
-
-              {/* Setup Box when 2FA is being configured */}
-              <div className="p-5 rounded-2xl bg-[#F7F9F8] border border-[#e1ede7] space-y-4">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-[#142D27] uppercase tracking-wider flex items-center gap-1.5">
-                    <Key className="w-4 h-4 text-[#14B866]" />
-                    Authenticator App Pairing Setup
-                  </span>
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200">
-                    Google / Microsoft Authenticator
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-center">
-                  {/* Authenticator enrollment takes place inside Supabase Auth sign-in. */}
-                  <div className="p-4 rounded-xl bg-white border border-[#e1ede7] text-center space-y-2">
-                    <ShieldCheck className="w-8 h-8 mx-auto text-emerald-600" />
-                    <span className="text-[11px] font-semibold text-[#142D27] block">
-                      Supabase Authenticator MFA
-                    </span>
-                    <span className="text-[10px] text-[#7d9990] block">
-                      Scan QR in your authenticator or enter key manually
-                    </span>
-                  </div>
-
-                  {/* Step 2: Verification Input */}
-                  <form onSubmit={handleVerify2FA} className="space-y-3">
-                    <div>
-                      <label className="block text-xs font-bold text-[#142D27] mb-1">
-                        Enter 6-Digit Authenticator Code
-                      </label>
-                      <input
-                        type="text"
-                        maxLength={6}
-                        value={totpCode}
-                        onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, ''))}
-                        placeholder="e.g. 849201"
-                        className="w-full text-center text-lg font-mono tracking-widest py-2.5 bg-white border border-[#e1ede7] rounded-xl text-[#142D27] focus:border-[#14B866] focus:outline-none"
-                      />
-                    </div>
-
-                    <Button
-                      type="submit"
-                      variant="primary"
-                      size="sm"
-                      className="w-full"
-                      isLoading={isVerifying2FA}
-                      loadingText="Verifying Authenticator..."
-                      icon={<Check className="w-3.5 h-3.5" />}
-                    >
-                      Verify & Activate Authenticator
-                    </Button>
-
-                    <div className="pt-2 text-[11px] text-[#557067] leading-relaxed">
-                      Backup Recovery Codes:{' '}
-              <span className="text-[#557067]">
-                        Recovery codes are provided by Supabase Auth when authenticator enrollment is completed.
-                      </span>
-                    </div>
-                  </form>
-                </div>
-              </div>
-            </div>
+            <AuthenticatorChange key={user.id} userId={user.id} />
 
             {/* Change Password Form */}
             <div className="pt-4 border-t border-[#e1ede7] space-y-3">
