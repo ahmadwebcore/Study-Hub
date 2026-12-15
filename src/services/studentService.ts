@@ -2,7 +2,7 @@ import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { Student, StudentInvitation } from '../types';
 
 export const studentService = {
-  async fetchStudents(teacherId?: string): Promise<Student[]> {
+  async fetchStudents(teacherId?: string, includeInactive = false): Promise<Student[]> {
     if (!isSupabaseConfigured()) return [];
 
     try {
@@ -12,6 +12,7 @@ export const studentService = {
         .eq('role', 'student')
         .order('created_at', { ascending: false });
 
+      if (!includeInactive) query = query.eq('status', 'active');
       if (teacherId) query = query.eq('teacher_id', teacherId);
       const { data, error } = await query;
 
@@ -103,26 +104,11 @@ export const studentService = {
     if (updates.status !== undefined) payload.status = updates.status;
     payload.updated_at = new Date().toISOString();
 
-    const { error } = await supabase.from('profiles').update(payload).eq('id', studentId);
+    const { error } = await supabase.from('profiles').update(payload).eq('id', studentId).eq('role', 'student').select('id').single();
     if (error) {
       return { success: false, error: new Error(error.message) };
     }
     return { success: true, error: null };
-  },
-
-  async toggleStudentStatus(studentId: string, currentStatus: 'active' | 'inactive'): Promise<{ newStatus: 'active' | 'inactive'; error: Error | null }> {
-    const nextStatus = currentStatus === 'active' ? 'inactive' : 'active';
-    if (!isSupabaseConfigured()) return { newStatus: currentStatus, error: new Error('Supabase is not configured.') };
-
-    const { error } = await supabase
-      .from('profiles')
-      .update({ status: nextStatus, updated_at: new Date().toISOString() })
-      .eq('id', studentId);
-
-    if (error) {
-      return { newStatus: currentStatus, error: new Error(error.message) };
-    }
-    return { newStatus: nextStatus, error: null };
   },
 
   async assignSubjectsToStudent(studentId: string, subjectIds: string[]): Promise<{ success: boolean; error: Error | null }> {
@@ -228,18 +214,5 @@ export const studentService = {
       expiresAt: data.expires_at,
       createdAt: data.created_at,
     };
-  },
-
-  async deleteStudent(studentId: string): Promise<{ success: boolean; error: Error | null }> {
-    if (!isSupabaseConfigured()) return { success: false, error: new Error('Supabase is not configured.') };
-
-    try {
-      await supabase.from('student_subjects').delete().eq('student_id', studentId);
-      const { error } = await supabase.from('profiles').delete().eq('id', studentId);
-      if (error) throw error;
-      return { success: true, error: null };
-    } catch (err: any) {
-      return { success: false, error: new Error(err.message) };
-    }
   },
 };

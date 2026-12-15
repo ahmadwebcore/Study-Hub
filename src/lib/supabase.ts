@@ -1,3 +1,4 @@
+import { createLoginClient } from '../services/loginSession';
 import { createClient } from '@supabase/supabase-js';
 
 // Read only explicitly public Supabase settings. Avoid enumerating import.meta.env:
@@ -31,4 +32,8 @@ export const supabase = createClient(
       storageKey: 'studyhub-auth-session',
     },
   }
+);
+
+export const newLoginClient = () => createLoginClient(
+  supabaseUrl || fallbackUrl, supabaseAnonKey || fallbackKey,
 );

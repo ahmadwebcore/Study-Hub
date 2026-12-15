@@ -101,3 +101,30 @@ test('rate limit and network errors retain useful recovery instructions', async 
   const result = await f.flow.verifyCode('student@example.invalid', '123456');
   assert.equal(result.success, false); assert.match(result.error!, /Network unavailable/);
 });
+
+test('student resumes a scanned setup after session loss without changing the key', async () => {
+  const email = 'student@example.invalid';
+  const f = fixture(email);
+  await f.flow.beginChallenge(email);
+  f.setUser(null);
+  assert.equal((await f.flow.verifyCode(email, '123456')).restart, true);
+  f.setUser({id: email, email});
+  const next = createAuthenticatorFlow(f.auth, () => true);
+  const {config} = await next.beginChallenge(email);
+  assert.equal(config?.secret, '');
+  assert.equal(config?.isEnrolled, false);
+  assert.equal((await next.verifyCode(email, '123456')).success, true);
+  assert.deepEqual(f.counts(), { enrolls: 1, verifies: 1, removes: 0 });
+});
+
+test('existing student authenticator stays linked after reauthentication', async () => {
+  const email = 'student@example.invalid';
+  const f = fixture(email, true);
+  await f.flow.beginChallenge(email);
+  f.setFailure({code:'session_not_found',status:401,message:'expired'});
+  assert.equal((await f.flow.verifyCode(email, '123456')).restart, true);
+  f.setFailure(null);
+  assert.equal((await f.flow.beginChallenge(email)).config?.isEnrolled, true);
+  assert.equal((await f.flow.verifyCode(email, '654321')).success, true);
+  assert.deepEqual(f.counts(), { enrolls: 0, verifies: 2, removes: 0 });
+});

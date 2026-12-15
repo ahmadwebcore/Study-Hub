@@ -3,7 +3,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 type MFA = SupabaseClient['auth']['mfa'];
 
 /** Only abandoned, unverified Study Hub enrollments may be replaced. */
-export async function prepareAuthenticator(mfa: Pick<MFA, 'listFactors' | 'unenroll' | 'enroll'>, pending?: { factorId: string; secret: string; provisioningUri: string }) {
+export async function prepareAuthenticator(mfa: Pick<MFA, 'listFactors' | 'unenroll' | 'enroll'>, pending?: { factorId: string; secret: string; provisioningUri: string }, resumePending = false) {
   const { data, error } = await mfa.listFactors();
   if (error) throw new Error(error.message);
   const verified = data.all.find(f => f.factor_type === 'totp' && f.status === 'verified');
@@ -16,6 +16,9 @@ export async function prepareAuthenticator(mfa: Pick<MFA, 'listFactors' | 'unenr
   // Supabase's `totp` convenience array contains VERIFIED factors only.
   // Pending factors must be read from `all`, otherwise enroll hits a duplicate name.
   const abandoned = data.all.filter(f => f.factor_type === 'totp' && f.status === 'unverified' && f.friendly_name === 'Study Hub Authenticator');
+  if (resumePending && abandoned.length) {
+    return { factorId: abandoned[0].id, isEnrolled: false, secret: '', provisioningUri: '' };
+  }
   for (const factor of abandoned) {
     const { error } = await mfa.unenroll({ factorId: factor.id });
     if (error) throw new Error('Could not restart the pending authenticator setup. Please try signing in again.');
@@ -34,7 +37,11 @@ export interface TwoFactorConfig {
 }
 type Auth = Pick<SupabaseClient['auth'], 'getSession' | 'mfa'>;
 type Prepared = Awaited<ReturnType<typeof prepareAuthenticator>>;
-type Verification = { success: boolean; error?: string };
+type Verification = { success: boolean; error?: string; restart?: boolean };
+class LoginExpired extends Error {}
+function expired(error: {code?: string; status?: number}) {
+  return error.status === 401 || ['session_not_found', 'refresh_token_not_found', 'refresh_token_already_used'].includes(error.code || '');
+}
 
 export function authenticatorError(error: { code?: string; message: string; status?: number }): string {
   if (error.status === 429 || error.code?.includes('rate_limit')) return 'Too many attempts. Wait a minute, then enter a fresh authenticator code.';
@@ -54,11 +61,11 @@ export function createAuthenticatorFlow(auth: Auth, configured: () => boolean) {
   async function account(email: string) {
     if (!configured()) throw new Error('Secure two-factor sign-in requires Supabase Auth.');
     const { data, error } = await auth.getSession();
-    if (error) throw new Error(authenticatorError(error));
+    if (error) throw expired(error) ? new LoginExpired(authenticatorError(error)) : new Error(authenticatorError(error));
     if (!data.session?.user || normalize(data.session.user.email || '') !== email) {
       factors.delete(email);
       configs.delete(email);
-      throw new Error('Your sign-in session changed or expired. Go back and sign in again.');
+      throw new LoginExpired('Your sign-in session changed or expired. Go back and sign in again.');
     }
     return data.session.user.id;
   }
@@ -71,14 +78,14 @@ export function createAuthenticatorFlow(auth: Auth, configured: () => boolean) {
       const pending = factors.get(normalize(email));
       return pending?.secret === secret ? pending.provisioningUri : '';
     },
-    async beginChallenge(email: string) {
+    async beginChallenge(email: string, resumePending = true) {
       const key = normalize(email);
       if (preparing.has(key)) return preparing.get(key)!;
       const request = (async () => {
         try {
           const userId = await account(key);
           const cached = factors.get(key);
-          const factor = await prepareAuthenticator(auth.mfa, cached?.userId === userId ? cached : undefined);
+          const factor = await prepareAuthenticator(auth.mfa, cached?.userId === userId ? cached : undefined, resumePending);
           if (await account(key) !== userId) throw new Error('Account changed. Sign in again.');
           factors.set(key, { ...factor, userId });
           const config = { email: key, isEnrolled: factor.isEnrolled, secret: factor.secret, recoveryCodes: [] };
@@ -100,19 +107,19 @@ export function createAuthenticatorFlow(auth: Auth, configured: () => boolean) {
         try {
           const userId = await account(key);
           const { data, error } = await auth.mfa.listFactors();
-          if (error) return { success: false, error: authenticatorError(error) };
+          if (error) return { success: false, restart: expired(error), error: authenticatorError(error) };
           const cached = factors.get(key);
-          const factor = data.all.find(f => f.factor_type === 'totp' && f.id === cached?.factorId && cached.userId === userId)
-            || data.all.find(f => f.factor_type === 'totp' && f.status === 'verified');
-          if (!factor) return { success: false, error: 'Start a fresh sign-in and pair the authenticator using the setup shown there.' };
+          const factor = data.all.find(f => f.factor_type === 'totp' && f.status === 'verified')
+            || data.all.find(f => f.factor_type === 'totp' && f.id === cached?.factorId && cached.userId === userId);
+          if (!factor) return { success: false, restart: true, error: 'Start a fresh sign-in and pair the authenticator using the setup shown there.' };
           const { error: verifyError } = await auth.mfa.challengeAndVerify({ factorId: factor.id, code });
-          if (verifyError) return { success: false, error: authenticatorError(verifyError) };
+          if (verifyError) return { success: false, restart: expired(verifyError) && verifyError.code !== 'mfa_verification_failed', error: authenticatorError(verifyError) };
           if (await account(key) !== userId) return { success: false, error: 'Account changed. Sign in again.' };
           factors.delete(key);
           configs.set(key, { email: key, isEnrolled: true, secret: '', recoveryCodes: [] });
           return { success: true };
         } catch (error) {
-          return { success: false, error: error instanceof Error ? error.message : 'Could not reach authentication. Please try again.' };
+          return { success: false, restart: error instanceof LoginExpired, error: error instanceof Error ? error.message : 'Could not reach authentication. Please try again.' };
         }
       })();
       verifying.set(key, request);

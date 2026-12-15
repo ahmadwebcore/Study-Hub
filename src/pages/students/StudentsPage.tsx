@@ -1,3 +1,4 @@
+import { setRosterStatus } from '../../services/rosterStatus';
 import { RecoveredStudentsPanel } from '../../components/students/RecoveredStudentsPanel';
 import React, { useState, useEffect } from 'react';
 import { useForm } from 'react-hook-form';
@@ -61,7 +62,7 @@ export const StudentsPage: React.FC = () => {
   const [filterClass, setFilterClass] = useState('all');
   const [filterCourse, setFilterCourse] = useState('all');
   const [filterBoard, setFilterBoard] = useState('all');
-  const [filterStatus, setFilterStatus] = useState<'all' | 'active' | 'inactive'>('all');
+  const [filterStatus, setFilterStatus] = useState<'all' | 'active' | 'inactive'>('active');
 
   // Modals state
   const [isEnrollModalOpen, setIsEnrollModalOpen] = useState(false);
@@ -73,19 +74,23 @@ export const StudentsPage: React.FC = () => {
   const [successToast, setSuccessToast] = useState<string | null>(null);
   const [generatedInviteLink, setGeneratedInviteLink] = useState<string | null>(null);
   const [studentToDelete, setStudentToDelete] = useState<Student | null>(null);
+  const rosterVersion = React.useRef(0);
+  const [statusError, setStatusError] = useState('');
   const [isDeleting, setIsDeleting] = useState(false);
 
   useEffect(() => {
     let mounted = true;
-    const refresh = () => Promise.all([
-      studentService.fetchStudents(user.id),
+    const refresh = async () => {
+      const version = ++rosterVersion.current;
+      const [studentsData, subjectsData] = await Promise.all([
+      studentService.fetchStudents(user.id, true),
       subjectService.fetchSubjects(),
-    ]).then(([studentsData, subjectsData]) => {
-      if (mounted) {
+      ]);
+      if (mounted && version === rosterVersion.current) {
         setStudents(studentsData || []);
         if (subjectsData && subjectsData.length > 0) setSubjects(subjectsData);
       }
-    });
+    };
     refresh();
     const timer = window.setInterval(refresh, 15000);
     const channel = supabase.channel(`student-roster-${user.id}`)
@@ -141,7 +146,7 @@ export const StudentsPage: React.FC = () => {
       return;
     }
 
-    const connectedStudents = await studentService.fetchStudents(user.id);
+    const connectedStudents = await studentService.fetchStudents(user.id, true);
     setStudents(connectedStudents);
 
     const token = invitation.token;
@@ -165,7 +170,7 @@ export const StudentsPage: React.FC = () => {
 
   const onEditSubmit = async (data: EditStudentFormData) => {
     if (!editingStudent) return;
-    await studentService.updateStudent(editingStudent.id, {
+    const { error } = await studentService.updateStudent(editingStudent.id, {
       fullName: data.name,
       rollNumber: data.rollNumber,
       academicClass: data.academicClass,
@@ -174,6 +179,8 @@ export const StudentsPage: React.FC = () => {
       academicSession: data.academicSession,
       status: data.status,
     });
+    if (error) { setStatusError(error.message); return; }
+    rosterVersion.current++;
 
     setStudents((prev) =>
       prev.map((s) =>
@@ -200,12 +207,22 @@ export const StudentsPage: React.FC = () => {
   };
 
   const handleToggleStatus = async (student: Student) => {
-    const { newStatus } = await studentService.toggleStudentStatus(student.id, student.status);
-    setStudents((prev) =>
-      prev.map((s) => (s.id === student.id ? { ...s, status: newStatus } : s))
-    );
-    setSuccessToast(`${student.name} marked as ${newStatus.toUpperCase()}`);
-    setTimeout(() => setSuccessToast(null), 3000);
+    if (isDeleting) return;
+    setIsDeleting(true);
+    setStatusError('');
+    try {
+      const status = await setRosterStatus(supabase, user.id, student.id, student.status === 'active' ? 'inactive' : 'active');
+      rosterVersion.current++;
+      setStudents(prev => prev.map(s => s.id === student.id ? { ...s, status } : s));
+      setFilterStatus('active');
+      setSuccessToast(status === 'active' ? student.name + ' is active again.' : student.name + ' moved to Inactive. You can restore them there.');
+      setTimeout(() => setSuccessToast(null), 4000);
+    } catch (error) {
+      setStatusError(error instanceof Error ? error.message : 'Could not update this student.');
+    } finally {
+      setStudentToDelete(null);
+      setIsDeleting(false);
+    }
   };
 
   const handleOpenAssignSubjects = (student: Student) => {
@@ -246,18 +263,6 @@ export const StudentsPage: React.FC = () => {
     setTimeout(() => setSuccessToast(null), 3000);
   };
 
-  const handleConfirmDeleteStudent = async () => {
-    if (!studentToDelete) return;
-    setIsDeleting(true);
-    await studentService.deleteStudent(studentToDelete.id);
-    setStudents((prev) => prev.filter((s) => s.id !== studentToDelete.id));
-    setIsDeleting(false);
-    const removedName = studentToDelete.name;
-    setStudentToDelete(null);
-    setSuccessToast(`Student "${removedName}" has been successfully removed from StudyHub.`);
-    setTimeout(() => setSuccessToast(null), 4000);
-  };
-
   const filteredStudents = students.filter((s) => {
     const matchesSearch =
       s.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -273,7 +278,8 @@ export const StudentsPage: React.FC = () => {
   });
   return (
     <div className="space-y-6 rounded-2xl bg-[#F7F9F8] p-4 text-[#142D27] sm:p-6">
-      <RecoveredStudentsPanel />
+      <RecoveredStudentsPanel inactiveIds={new Set(students.filter(s => s.status === 'inactive').map(s => s.id))} />
+      {statusError && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-rose-900">{statusError}</p>}
       {/* Toast Notification */}
       {successToast && (
         <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 flex items-center justify-between text-xs font-semibold shadow-subtle animate-in slide-in-from-top duration-200">
@@ -305,7 +311,7 @@ export const StudentsPage: React.FC = () => {
           <div className="flex items-center gap-2">
             <h1 className="text-2xl font-bold text-[#142D27]">Student Roster & Cohort Management</h1>
             <Badge variant="primary" size="sm" dot>
-              {students.length} Connected Students
+              {students.filter(s => s.status === 'active').length} Active Students
             </Badge>
           </div>
           <p className="text-sm text-[#557067] mt-1">
@@ -448,7 +454,7 @@ export const StudentsPage: React.FC = () => {
                         ) : (
                           <ToggleLeft className="w-4 h-4 text-zinc-400" />
                         )}
-                        <span className="text-[10px]">{student.status === 'active' ? 'Active' : 'Inactive'}</span>
+                        <span className="text-[10px]">{student.status === 'active' ? 'Deactivate' : 'Restore'}</span>
                       </button>
                     )}
                   </div>
@@ -524,7 +530,7 @@ export const StudentsPage: React.FC = () => {
                       >
                         Edit
                       </Button>
-                      <Button
+                      {student.status === 'active' && <Button
                         variant="danger"
                         size="sm"
                         icon={<Trash2 className="w-3.5 h-3.5" />}
@@ -532,7 +538,7 @@ export const StudentsPage: React.FC = () => {
                         title="Remove student from cohort"
                       >
                         Remove
-                      </Button>
+                      </Button>}
                     </>
                   )}
                   <Button
@@ -559,7 +565,7 @@ export const StudentsPage: React.FC = () => {
             setFilterClass('all');
             setFilterCourse('all');
             setFilterBoard('all');
-            setFilterStatus('all');
+            setFilterStatus('active');
           }}
         />
       )}
@@ -961,11 +967,11 @@ export const StudentsPage: React.FC = () => {
             <div className="flex items-center gap-3 p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-900 text-xs">
               <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0" />
               <span>
-                Are you sure you want to remove <strong>{studentToDelete.name}</strong> ({studentToDelete.rollNumber}) from Global Science Academy?
+                Are you sure you want to remove <strong>{studentToDelete.name}</strong> ({studentToDelete.rollNumber}) from the active roster?
               </span>
             </div>
             <p className="text-xs text-[#557067] leading-relaxed">
-              This action revokes their platform access, removes their subject course assignments, and archives their test records. This cannot be undone.
+              This moves the student to Inactive and pauses dashboard sign-in. Their account, subjects and marks are kept. Select Inactive to restore access.
             </p>
             <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-[#e1ede7]">
               <Button
@@ -982,7 +988,7 @@ export const StudentsPage: React.FC = () => {
                 icon={<Trash2 className="w-3.5 h-3.5" />}
                 isLoading={isDeleting}
                 loadingText="Removing..."
-                onClick={handleConfirmDeleteStudent}
+                onClick={() => handleToggleStatus(studentToDelete)}
               >
                 Yes, Remove Student
               </Button>

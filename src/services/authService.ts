@@ -2,13 +2,13 @@ import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { UserProfile, UserRole } from '../types';
 
 export const authService = {
-  async fetchUserProfile(userId: string): Promise<UserProfile | null> {
+  async fetchUserProfile(userId: string, client = supabase): Promise<UserProfile | null> {
     if (!isSupabaseConfigured()) {
       return null;
     }
 
     try {
-      const { data, error } = await supabase
+      const { data, error } = await client
         .from('profiles')
         .select('*')
         .eq('id', userId)
@@ -23,6 +23,7 @@ export const authService = {
         name: data.full_name,
         email: data.email,
         role: data.role,
+        status: data.status,
         avatar: data.avatar_url || '',
         title: data.title,
         institution: data.institution || 'StudyHub Academic Center',
@@ -43,23 +44,24 @@ export const authService = {
    * Primary credentials verification (Step 1).
    * Validates email & password strictly before presenting any 2FA challenge.
    */
-  async validateCredentials(email: string, password: string, roleMode: UserRole = 'teacher') {
+  async validateCredentials(email: string, password: string, roleMode: UserRole = 'teacher', client = supabase) {
     const cleanEmail = email.trim().toLowerCase();
     if (!isSupabaseConfigured()) {
       return { valid: false, user: null, profile: null, error: new Error('Authentication is unavailable until Supabase is configured.') };
     }
-    const { data, error } = await supabase.auth.signInWithPassword({ email: cleanEmail, password });
+    const { data, error } = await client.auth.signInWithPassword({ email: cleanEmail, password });
     if (error || !data.user) {
       return { valid: false, user: null, profile: null, error: error || new Error('Authentication failed.') };
     }
-    const profile = await this.fetchUserProfile(data.user.id);
-    if (!profile || profile.role !== roleMode) {
-      await supabase.auth.signOut();
+    const profile = await this.fetchUserProfile(data.user.id, client);
+    const inactive = profile?.role === 'student' && profile.status === 'inactive';
+    if (!profile || profile.role !== roleMode || inactive) {
+      await client.auth.signOut({ scope: 'local' });
       return {
         valid: false,
         user: null,
         profile: null,
-        error: new Error(profile ? 'This account does not have access to the selected dashboard.' : 'Your account profile is missing. Contact the Study Hub administrator.'),
+        error: new Error(inactive ? 'Your teacher has paused your access. Ask them to reactivate you in Student Access.' : profile ? 'This account does not have access to the selected dashboard.' : 'Your account profile is missing. Contact the Study Hub administrator.'),
       };
     }
     return { valid: true, user: data.user, profile, error: null };

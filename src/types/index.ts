@@ -1,6 +1,7 @@
 export type UserRole = 'teacher' | 'student';
 
 export interface UserProfile {
+  status?: 'active' | 'inactive';
   id: string;
   name: string;
   fullName?: string;

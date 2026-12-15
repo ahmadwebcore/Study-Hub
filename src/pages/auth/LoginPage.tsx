@@ -20,13 +20,19 @@ import {
 import { Button } from '../../components/ui/Button';
 import { useAuth } from '../../contexts/AuthContext';
 import { authService } from '../../services/authService';
-import { twoFactorService, TwoFactorConfig } from '../../services/twoFactorService';
+import { createAuthenticatorFlow, type TwoFactorConfig } from '../../services/prepareAuthenticator';
+import { newLoginClient, supabase, isSupabaseConfigured } from '../../lib/supabase';
+import { publishVerifiedLogin } from '../../services/loginSession';
 import { emailVerificationService } from '../../services/emailVerificationService';
 
 type AuthStep = 'credentials' | 'verification';
 
 export const LoginPage: React.FC = () => {
   const navigate = useNavigate();
+  const [login] = useState(newLoginClient);
+  const [twoFactorService] = useState(() => createAuthenticatorFlow(login.auth, isSupabaseConfigured));
+  const expectedUser = useRef('');
+  const credentialsInFlight = useRef(false);
   const { completeTwoFactorAuth, user, profile } = useAuth();
 
   useEffect(() => {
@@ -65,7 +71,6 @@ export const LoginPage: React.FC = () => {
 
   // Initialize clean session on mount (never auto-restore 2FA to prevent state leakage in new tabs)
   useEffect(() => {
-    twoFactorService.initTimeSync();
     sessionStorage.removeItem('studyhub_pending_2fa');
   }, []);
 
@@ -89,7 +94,7 @@ export const LoginPage: React.FC = () => {
     } catch (err) {
       console.error('Failed to generate QR Code:', err);
     }
-  }, []);
+  }, [twoFactorService]);
 
   // ==========================================
   // STEP 1: VALIDATE PRIMARY CREDENTIALS
@@ -103,6 +108,8 @@ export const LoginPage: React.FC = () => {
       return;
     }
 
+    if (credentialsInFlight.current) return;
+    credentialsInFlight.current = true;
     setIsSubmitting(true);
 
     try {
@@ -111,17 +118,17 @@ export const LoginPage: React.FC = () => {
       const activeRole = roleMode;
 
       // 1. Verify credentials strictly
-      const result = await authService.validateCredentials(cleanEmail, password, activeRole);
+      const result = await authService.validateCredentials(cleanEmail, password, activeRole, login);
 
-      if (!result.valid || result.error) {
+      if (!result.valid || !result.user || result.error) {
         setIsSubmitting(false);
         setAuthError(result.error?.message || 'Invalid email or password. Please try again.');
         return;
       }
 
+      expectedUser.current = result.user.id;
       const prepared = await twoFactorService.beginChallenge(cleanEmail);
       if (!prepared.config || prepared.error) {
-        await authService.signOut();
         setIsSubmitting(false);
         setAuthError(prepared.error || 'Could not prepare the secure authenticator challenge.');
         return;
@@ -130,7 +137,7 @@ export const LoginPage: React.FC = () => {
       // Use Supabase Auth MFA for the second factor; no seed or passcode is stored in this app.
       setVerifiedEmail(cleanEmail);
       setTfaConfig(prepared.config);
-      setShowQrModal(!prepared.config.isEnrolled);
+      setShowQrModal(Boolean(prepared.config.secret));
       setTotpCode('');
       setQrCodeUrl('');
       setPassword('');
@@ -145,6 +152,8 @@ export const LoginPage: React.FC = () => {
     } catch {
       setIsSubmitting(false);
       setAuthError('An authentication error occurred. Please try again.');
+    } finally {
+      credentialsInFlight.current = false;
     }
   };
 
@@ -168,13 +177,15 @@ export const LoginPage: React.FC = () => {
       const res = await twoFactorService.verifyCode(verifiedEmail, clean);
 
       if (!res.success) {
+        if (res.restart) handleBackToLogin();
         setIsSubmitting(false);
         setAuthError(res.error || 'Incorrect Google Authenticator code. Please check your app.');
         return;
       }
 
       // SUCCESS: complete session & enter appropriate portal strictly according to roleMode
-      const completed = await completeTwoFactorAuth(verifiedEmail, roleMode);
+      const completed = await publishVerifiedLogin(login, supabase, expectedUser.current)
+        && await completeTwoFactorAuth(verifiedEmail, roleMode);
       if (!completed) {
         setIsSubmitting(false);
         setAuthError('The verified account session could not be confirmed. Please sign in again.');
@@ -212,6 +223,26 @@ export const LoginPage: React.FC = () => {
     setTfaConfig(null);
     setQrCodeUrl('');
     setShowQrModal(false);
+  };
+
+  const resumeScannedSetup = tfaConfig && !tfaConfig.isEnrolled && !tfaConfig.secret;
+  const requestNewSetup = async () => {
+    if (isSubmitting || !resumeScannedSetup) return;
+    setIsSubmitting(true);
+    setAuthError(null);
+    try {
+      const { config, error } = await twoFactorService.beginChallenge(verifiedEmail, false);
+      if (!config) {
+        setAuthError(error || 'Please sign in again.');
+        return;
+      }
+      setTfaConfig(config);
+      setTotpCode('');
+      setShowQrModal(Boolean(config.secret));
+      if (config.secret) await loadEnrollmentQrCode(verifiedEmail, config.secret);
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   // Helper copy handlers
@@ -428,10 +459,12 @@ export const LoginPage: React.FC = () => {
                     <KeyRound className="w-6 h-6" />
                   </div>
                   <h3 className="text-sm font-bold text-zinc-900">
-                    {tfaConfig?.isEnrolled ? 'Enter your authenticator code' : 'Set up your authenticator first'}
+                    {tfaConfig?.isEnrolled || resumeScannedSetup ? 'Enter your authenticator code' : 'Set up your authenticator first'}
                   </h3>
                   <p className="text-xs text-zinc-500 max-w-xs mx-auto leading-relaxed">
-                    {tfaConfig?.isEnrolled
+                    {resumeScannedSetup
+                      ? 'Setup was started earlier. Enter the current code from the entry you already scanned to finish linking it.'
+                      : tfaConfig?.isEnrolled
                       ? 'Use the existing authenticator entry for this account. Enter its current 6-digit code, then press Verify.'
                       : 'Add the QR code or setup key below to Google Authenticator, Microsoft Authenticator, or another TOTP app. Then enter its 6-digit code and press Verify.'}
                   </p>
@@ -468,7 +501,11 @@ export const LoginPage: React.FC = () => {
                 </Button>
 
                 {/* Enrollment is visible for new accounts; existing factors cannot expose their secret. */}
-                {!tfaConfig?.isEnrolled && <div className="pt-1 text-center">
+                {resumeScannedSetup && <button type="button" disabled={isSubmitting} onClick={requestNewSetup}
+                  className="w-full text-xs font-semibold text-emerald-800">
+                  Never scanned it? Replace the unfinished setup with a new QR code
+                </button>}
+                {tfaConfig?.secret && <div className="pt-1 text-center">
                   <button
                     type="button"
                     onClick={() => setShowQrModal(!showQrModal)}

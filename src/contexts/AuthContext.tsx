@@ -128,6 +128,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         currentSession.user.id,
       );
       if (!mounted || version !== generation) return;
+      if (actualProfile?.role === 'student' && actualProfile.status === 'inactive') {
+        setSession(null);
+        setUser(null);
+        setProfile(null);
+        setLoading(false);
+        return;
+      }
       setSession(actualProfile ? currentSession : null);
       setUser(actualProfile ? currentSession.user : null);
       setProfile(actualProfile);
@@ -204,8 +211,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     const actualProfile = await authService.fetchUserProfile(
       activeSession.user.id,
     );
-    if (!actualProfile || actualProfile.role !== targetRole) {
-      await supabase.auth.signOut();
+    if (!actualProfile || actualProfile.role !== targetRole || (actualProfile.role === 'student' && actualProfile.status === 'inactive')) {
+      await supabase.auth.signOut({ scope: 'local' });
       return false;
     }
     const authedProfile = sanitizeProfile(actualProfile, targetRole);

@@ -3,7 +3,7 @@ import {
   legacyRecovery,
   RecoveredStudent,
 } from "../../services/legacyRecovery";
-export function RecoveredStudentsPanel() {
+export function RecoveredStudentsPanel({ inactiveIds }: { inactiveIds: Set<string> }) {
   const [rows, setRows] = useState<RecoveredStudent[]>([]),
     [message, setMessage] = useState(""),
     [busy, setBusy] = useState(false),
@@ -41,13 +41,14 @@ export function RecoveredStudentsPanel() {
       clearInterval(timer);
     };
   }, []);
+  const visible = rows.filter(row => !row.student_id || !inactiveIds.has(row.student_id));
   return (
     <section className="bg-white text-slate-900 border border-emerald-200 rounded-2xl p-5 space-y-4">
       <div>
         <h2 className="text-xl font-bold text-slate-900">Saved student invitations</h2>
         <p className="text-sm text-zinc-500">
-          {rows.length} saved students ·{" "}
-          {rows.filter((r) => r.student_id).length} connected accounts
+          {visible.length} saved students ·{" "}
+          {visible.filter((r) => r.student_id).length} connected accounts
         </p>
       </div>
       {message && (
@@ -55,7 +56,7 @@ export function RecoveredStudentsPanel() {
           {message}
         </p>
       )}
-      {rows.map((r) => (
+      {visible.map((r) => (
         <article key={r.id} className="border rounded-xl p-4 space-y-3">
           <div className="flex flex-wrap justify-between gap-3 text-slate-900">
             <strong>{r.name}</strong>
