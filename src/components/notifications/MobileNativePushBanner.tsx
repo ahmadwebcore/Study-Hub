@@ -1,5 +1,4 @@
 import React, { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { X, ChevronRight, Bell } from 'lucide-react';
 import { NotificationItem } from '../../types';
 
@@ -41,7 +40,7 @@ function playNotificationChime() {
 }
 
 export const MobileNativePushBanner: React.FC = () => {
-  const navigate = useNavigate();
+
   const [activeAlert, setActiveAlert] = useState<PushAlertState | null>(null);
   const [isDismissing, setIsDismissing] = useState(false);
   const [permissionStatus, setPermissionStatus] = useState<string>(() => {
@@ -106,18 +105,19 @@ export const MobileNativePushBanner: React.FC = () => {
       id: `alert_${Date.now()}`,
     });
 
-    // Auto-dismiss after 6.5 seconds
-    const timer = setTimeout(() => {
-      dismissAlert();
-    }, 6500);
-
-    return () => clearTimeout(timer);
   };
+
+  useEffect(() => {
+    if (!activeAlert) return;
+    const timer = window.setTimeout(() => setActiveAlert(null), 6500);
+    return () => window.clearTimeout(timer);
+  }, [activeAlert]);
 
   const dismissAlert = () => {
     setIsDismissing(true);
+    const id = activeAlert?.id;
     setTimeout(() => {
-      setActiveAlert(null);
+      setActiveAlert(current => current?.id === id ? null : current);
       setIsDismissing(false);
     }, 250);
   };
@@ -127,15 +127,7 @@ export const MobileNativePushBanner: React.FC = () => {
     const notif = activeAlert.notification;
     dismissAlert();
 
-    if (notif.actionUrl) {
-      navigate(notif.actionUrl);
-    } else if (notif.category === 'test') {
-      navigate('/test-submit');
-    } else if (notif.category === 'assignment' || notif.category === 'schedule') {
-      navigate('/tests');
-    } else {
-      navigate('/dashboard');
-    }
+    window.dispatchEvent(new CustomEvent('studyhub_show_alert',{detail:notif}));
   };
 
   return (
@@ -182,7 +174,7 @@ export const MobileNativePushBanner: React.FC = () => {
           <div
             role="alert"
             aria-live="assertive"
-            className={`fixed top-2.5 inset-x-2 sm:inset-x-auto sm:right-4 sm:max-w-md z-50 transition-all duration-250 ease-out ${
+            className={`fixed top-[4.5rem] inset-x-2 sm:inset-x-auto sm:right-4 sm:max-w-md z-50 transition-all duration-250 ease-out ${
               isDismissing
                 ? 'opacity-0 -translate-y-4 scale-95 pointer-events-none'
                 : 'opacity-100 translate-y-0 scale-100 animate-in slide-in-from-top-4 duration-300'
@@ -243,7 +235,7 @@ export const MobileNativePushBanner: React.FC = () => {
                   onClick={handleAction}
                   className="inline-flex items-center gap-1 px-3 py-1 text-[11px] font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg transition-all shadow-xs cursor-pointer active:scale-95"
                 >
-                  <span>{notif.actionLabel || 'View Details'}</span>
+                  <span>View details</span>
                   <ChevronRight className="w-3 h-3" />
                 </button>
               </div>

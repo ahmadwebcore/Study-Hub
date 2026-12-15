@@ -386,6 +386,7 @@ export interface ActivityItem {
 }
 
 export interface NotificationItem {
+  createdAt?: string;
   entityId?: string;
   entityType?: string;
   id: string;

@@ -165,10 +165,11 @@ class NotificationService {
       .eq('recipient_id', userId)
       .order('created_at', { ascending: false })
       .limit(100);
-    if (error) return this.getNotifications(role, userId);
+    if (error) throw new Error(error.message);
 
     this.notifications = (data || []).map((row) => ({
       id: row.id,
+      createdAt: row.created_at,
       entityId: row.entity_id,
       entityType: row.entity_type,
       title: row.title,

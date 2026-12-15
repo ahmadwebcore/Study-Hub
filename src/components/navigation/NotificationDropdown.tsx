@@ -1,3 +1,4 @@
+import { trackNewAlerts } from '../../services/newAlerts';
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -52,18 +53,25 @@ export const NotificationDropdown: React.FC = () => {
   const visibleNotifications = notifications.filter((n) => notificationService.isEnabledByPreference(n, preferences));
   const unreadCount = visibleNotifications.filter((n) => !n.read).length;
 
+  const [newAlerts] = useState(trackNewAlerts);
   const refreshVersion = useRef(0);
   const [refreshing, setRefreshing] = useState(false);
   const refresh = useCallback(() => {
     const version = ++refreshVersion.current;
     setRefreshing(true);
     void notificationService.fetchNotifications(role, user.id).then(items => {
-      if (version === refreshVersion.current) setNotifications(items);
+      if (version !== refreshVersion.current) return;
+      setNotifications(items);
+      const preferences = notificationService.getPreferences(user.id);
+      const fresh = newAlerts(user.id, items).find(n => notificationService.isEnabledByPreference(n, preferences));
+      if (fresh && !dialog.current?.open) {
+        window.dispatchEvent(new CustomEvent('studyhub_native_push_alert', { detail: fresh }));
+      }
     }).catch(() => setPushToast('Could not refresh alerts. Please retry.')).finally(() => {
       if (version === refreshVersion.current) setRefreshing(false);
     });
     setPushStatus(notificationService.getPushPermissionStatus());
-  }, [role, user.id]);
+  }, [role, user.id, newAlerts]);
 
   useEffect(() => {
     setNotifications(notificationService.getNotifications(role, user.id));
@@ -99,9 +107,21 @@ export const NotificationDropdown: React.FC = () => {
 
   useEffect(() => {
     const close = () => setIsOpen(false);
+    const openAlert = (event:Event) => {
+      const item = (event as CustomEvent<NotificationItem>).detail;
+      if (!item || (item.recipientId && item.recipientId !== user.id)) return;
+      window.dispatchEvent(new Event('studyhub_open_notifications'));
+      setDetail(item);
+      setIsOpen(true);
+      if (!item.read) void notificationService.markAsRead(item.id,user.id).catch(()=>false);
+    };
+    window.addEventListener('studyhub_show_alert',openAlert);
     window.addEventListener('studyhub_open_chat', close);
-    return () => window.removeEventListener('studyhub_open_chat', close);
-  }, []);
+    return () => {
+      window.removeEventListener('studyhub_show_alert',openAlert);
+      window.removeEventListener('studyhub_open_chat', close);
+    };
+  }, [user.id]);
 
   // Close on Escape or click outside
   useEffect(() => {
