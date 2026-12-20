@@ -219,7 +219,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenMobileMenu, isSidebarColla
                 </button>
 
                 <Link
-                  to="/settings"
+                  to="/settings?tab=security"
                   onClick={() => setShowProfileMenu(false)}
                   className="w-full flex items-center gap-2.5 px-3 py-2 text-xs text-zinc-700 font-medium rounded-xl hover:bg-zinc-50 hover:text-zinc-900 transition-colors"
                 >

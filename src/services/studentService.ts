@@ -148,7 +148,7 @@ export const studentService = {
     const { data, error } = await supabase
       .from('invitations')
       .insert({
-        email: email.trim().toLowerCase(),
+        email: email.trim().toLowerCase() || null,
         role: 'student',
         invited_by: invitedBy,
         academic_class: academicClass,
@@ -166,7 +166,7 @@ export const studentService = {
     return {
       invitation: {
         id: data.id,
-        email: data.email,
+        email: data.email || '',
         role: data.role,
         token: data.token,
         invitedBy: data.invited_by,
@@ -201,7 +201,7 @@ export const studentService = {
 
     return {
       id: data.id,
-      email: data.email,
+      email: data.email || '',
       role: data.role,
       token: data.token,
       invitedBy: data.invited_by,

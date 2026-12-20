@@ -16,7 +16,6 @@ import {
 import { Link } from 'react-router-dom';
 import { Button } from '../../components/ui/Button';
 import { Modal } from '../../components/ui/Modal';
-import { ChangePasswordModal } from '../../components/auth/ChangePasswordModal';
 import { useRole } from '../../hooks/useRole';
 import { testService, extractDayAndCleanTitle, TeacherTestAttempt } from '../../services/testService';
 import { taskService, DailyTask } from '../../services/taskService';
@@ -49,7 +48,6 @@ export const TeacherDashboard: React.FC = () => {
   const [taskFilter, setTaskFilter] = useState<'all' | 'today' | 'awaiting' | 'approved'>('all');
   const [searchTerm, setSearchTerm] = useState('');
   const [isScheduleTestOpen, setIsScheduleTestOpen] = useState(false);
-  const [isChangePasswordOpen, setIsChangePasswordOpen] = useState(false);
   const [successToast, setSuccessToast] = useState<string | null>(null);
   const [approvingTask, setApprovingTask] = useState<DailyTask | null>(null);
   const [approvalFeedback, setApprovalFeedback] = useState('Work verified and approved.');
@@ -662,15 +660,6 @@ export const TeacherDashboard: React.FC = () => {
         </div>
       </Modal>
 
-      {/* Change Password Modal */}
-      <ChangePasswordModal
-        isOpen={isChangePasswordOpen}
-        onClose={() => setIsChangePasswordOpen(false)}
-        onSuccess={() => {
-          setSuccessToast('Account password updated successfully.');
-          setTimeout(() => setSuccessToast(null), 3500);
-        }}
-      />
     </div>
   );
 };

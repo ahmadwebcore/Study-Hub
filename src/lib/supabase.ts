@@ -1,5 +1,4 @@
 import { dashboardSession } from './dashboardSession';
-import { createGoogleClient, createLoginClient } from '../services/loginSession';
 import { createClient } from '@supabase/supabase-js';
 
 // Read only explicitly public Supabase settings. Avoid enumerating import.meta.env:
@@ -37,24 +36,8 @@ export const supabase = createClient(
     auth: {
       persistSession: true,
       autoRefreshToken: true,
-      detectSessionInUrl: true,
+      detectSessionInUrl: false,
       ...tabSession,
     },
   }
 );
-
-export const newLoginClient = () => createLoginClient(
-  supabaseUrl || fallbackUrl, supabaseAnonKey || fallbackKey,
-);
-
-// OAuth has its own verifier so starting Google login cannot replace dashboard credentials.
-export async function googleEnabled() {
-  if (!isSupabaseConfigured()) return false;
-  const response = await fetch(supabaseUrl + '/auth/v1/settings', {
-    headers: { apikey: supabaseAnonKey }, cache: 'no-store', signal: AbortSignal.timeout(8000),
-  });
-  if (!response.ok) throw new Error('Provider settings unavailable');
-  return (await response.json()).external?.google === true;
-}
-
-export const googleClient = (key: string) => createGoogleClient(supabaseUrl, supabaseAnonKey, key, sessionStorage);

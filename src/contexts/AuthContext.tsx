@@ -12,20 +12,7 @@ interface AuthContextType {
   loading: boolean;
   isConfigured: boolean;
   isDemoMode: boolean;
-  signUpTeacher: (
-    email: string,
-    password: string,
-    fullName: string,
-  ) => Promise<{ error: Error | null }>;
-  signUpStudentWithInvite: (
-    email: string,
-    password: string,
-    token: string,
-    fullName: string,
-  ) => Promise<{ error: Error | null; requiresEmailConfirmation?: boolean }>;
   signOut: () => Promise<void>;
-  resetPassword: (email: string) => Promise<{ error: Error | null }>;
-  updatePassword: (password: string) => Promise<{ error: Error | null }>;
   toggleDemoRole: () => void;
   setRole: (role: UserRole) => void;
   switchToTeacher: () => void;
@@ -170,53 +157,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     };
   }, [configured]);
 
-  const signUpTeacher = async (
-    email: string,
-    password: string,
-    fullName: string,
-  ) => {
-    setLoading(true);
-    const { user: authedUser, error } = await authService.signUpTeacher(
-      email,
-      password,
-      fullName,
-    );
-    setLoading(false);
-    if (error) {
-      return { error: new Error(error.message) };
-    }
-    if (authedUser) {
-      setUser(null);
-      setProfile(null);
-    }
-    return { error: null };
-  };
-
-  const signUpStudentWithInvite = async (
-    email: string,
-    password: string,
-    token: string,
-    fullName: string,
-  ) => {
-    setLoading(true);
-    const { requiresEmailConfirmation, error } =
-      await authService.signUpStudentWithInvite(
-        email,
-        password,
-        token,
-        fullName,
-      );
-    setLoading(false);
-    if (error) {
-      return { error: new Error(error.message) };
-    }
-    // Registration is separate from dashboard login.
-    setUser(null);
-    setProfile(null);
-    setSession(null);
-    return { error: null, requiresEmailConfirmation };
-  };
-
   const signOut = async () => {
     try {
       sessionStorage.removeItem("studyhub_active_role");
@@ -228,18 +168,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     setProfile(null);
     setAuthenticatedRole("teacher");
     setDemoRole("teacher");
-  };
-
-  const resetPassword = async (email: string) => {
-    const { error } = await authService.resetPassword(email);
-    if (error) return { error: new Error(error.message) };
-    return { error: null };
-  };
-
-  const updatePassword = async (password: string) => {
-    const { error } = await authService.updatePassword(password);
-    if (error) return { error: new Error(error.message) };
-    return { error: null };
   };
 
   const toggleDemoRole = () => {
@@ -291,11 +219,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         loading,
         isConfigured: configured,
         isDemoMode,
-        signUpTeacher,
-        signUpStudentWithInvite,
         signOut,
-        resetPassword,
-        updatePassword,
         toggleDemoRole,
         setRole,
         switchToTeacher,

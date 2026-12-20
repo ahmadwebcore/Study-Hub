@@ -35,7 +35,7 @@ import { subjectService } from '../../services/subjectService';
 import { supabase } from '../../lib/supabase';
 
 const inviteStudentSchema = z.object({
-  email: z.string().trim().email('Please enter a valid email address'),
+  email: z.string().trim().email('Please enter a valid email address').or(z.literal('')),
   academicClass: z.string().min(1, 'Please select a grade/class'),
   course: z.string().min(2, 'Course is required'),
   board: z.string().min(2, 'Board is required'),
@@ -170,7 +170,7 @@ export const StudentsPage: React.FC = () => {
       return;
     }
     setGeneratedInviteLink(invitationLink(invitation.token));
-    setInviteDetails(invitation.email + ' · Expires ' + new Date(invitation.expiresAt).toLocaleString());
+    setInviteDetails((invitation.email || 'Single-use code') + ' · Expires ' + new Date(invitation.expiresAt).toLocaleString());
     setInviteVersion(v => v + 1);
   };
 
@@ -837,9 +837,9 @@ export const StudentsPage: React.FC = () => {
         isOpen={isEnrollModalOpen}
         onClose={() => { if (!isInviting) setIsEnrollModalOpen(false); }}
         title="Invite New Student"
-        description="One email, one signup. Share the link privately with the student."
+        description="Leave the email blank to let the student choose a Google account. Only the first signup can use this code."
       >
-        {inviteNotice && <p role="status" className="rounded-lg bg-slate-100 p-3 text-sm text-slate-900">{inviteNotice}</p>}
+        {inviteNotice && <p role="status" className="break-all rounded-lg bg-slate-100 p-3 text-sm text-slate-900">{inviteNotice}</p>}
         {generatedInviteLink ? (
           <div className="space-y-4 py-2">
             <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-center space-y-2">
@@ -856,6 +856,11 @@ export const StudentsPage: React.FC = () => {
 
             <div className="flex flex-wrap justify-end gap-2 pt-2">
               <Button variant="ghost" size="sm" onClick={()=>openInvite()}>Invite another</Button>
+              <Button variant="outline" size="sm" onClick={async ()=>{
+                const code=new URL(generatedInviteLink).searchParams.get('token')!;
+                try { await navigator.clipboard.writeText(code); setInviteNotice('Code copied. Share it privately.'); }
+                catch { setInviteNotice('Code: '+code); }
+              }}>Copy code</Button>
               <Button
                 variant="outline"
                 size="sm"
@@ -879,7 +884,7 @@ export const StudentsPage: React.FC = () => {
         ) : (
           <form onSubmit={handleInviteSubmit(onInviteSubmit)} className="space-y-4">
             <div>
-              <label className="block text-xs font-semibold text-[#142D27] mb-1">Student email</label>
+              <label className="block text-xs font-semibold text-[#142D27] mb-1">Restrict to a Google email (optional)</label>
               <input
                 aria-label="Student email"
                 type="email"
@@ -946,7 +951,7 @@ export const StudentsPage: React.FC = () => {
                 isLoading={isInviting}
                 loadingText="Creating link..."
               >
-                Create invitation link
+                Create invitation code
               </Button>
             </div>
           </form>

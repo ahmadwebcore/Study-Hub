@@ -1,4 +1,5 @@
 begin;
+set constraints all immediate;
 do $$
 declare teacher uuid; address text:=gen_random_uuid()||'@example.invalid'; link public.invitations; other uuid:=gen_random_uuid();
 begin
@@ -18,7 +19,7 @@ begin
   if exists(select from public.verify_student_invitation(link.token)) then raise exception 'Cancelled token usable'; end if;
   insert into public.invitations(invited_by,email) values(teacher,address) returning * into link;
   execute 'reset role';
-  insert into auth.users(id,email,raw_user_meta_data) values(other,address,jsonb_build_object('invite_token',link.token));
+  insert into auth.users(id,email,email_confirmed_at,raw_app_meta_data) values(other,address,now(),jsonb_build_object('studyhub_invite',link.id,'studyhub_google_sub',other));
   if public.cancel_student_invitation(link.id) then raise exception 'Cancelled used invitation'; end if;
   if exists(select from public.verify_student_invitation(link.token)) then raise exception 'Token replay'; end if;
 end $$;

@@ -1,74 +1,20 @@
-import { invitationToken } from '../../lib/invitations';
 import { GoogleSignIn } from '../../components/auth/GoogleSignIn';
-import React, { useState, useEffect } from 'react';
+import { invitationToken } from '../../lib/invitations';
+import { useState, useEffect } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
-import { useForm } from 'react-hook-form';
-import { zodResolver } from '@hookform/resolvers/zod';
-import { z } from 'zod';
-import {
-  GraduationCap,
-  KeyRound,
-  User,
-  Lock,
-  ArrowRight,
-  CheckCircle,
-  AlertCircle,
-} from 'lucide-react';
+import { GraduationCap, KeyRound, CheckCircle, AlertCircle } from 'lucide-react';
 import { Button } from '../../components/ui/Button';
 import { Badge } from '../../components/ui/Badge';
 import { studentService } from '../../services/studentService';
-import { useAuth } from '../../contexts/AuthContext';
 import { StudentInvitation } from '../../types';
 
-const acceptInviteSchema = z
-  .object({
-    token: z.string().min(5, 'Invitation token is required'),
-    fullName: z.string().trim().min(2, 'Full name must be at least 2 characters'),
-    password: z.string().min(8, 'Password must be at least 8 characters'),
-    confirmPassword: z.string().min(8, 'Confirm password must be at least 8 characters'),
-  })
-  .refine((data) => data.password === data.confirmPassword, {
-    message: 'Passwords do not match',
-    path: ['confirmPassword'],
-  });
-
-type AcceptInviteFormData = z.infer<typeof acceptInviteSchema>;
-
-export const AcceptInvitePage: React.FC = () => {
+export function AcceptInvitePage() {
   const [searchParams] = useSearchParams();
-  const { signUpStudentWithInvite } = useAuth();
-
   const tokenParam = searchParams.get('token') || '';
+  const [enteredToken, setToken] = useState(tokenParam);
   const [invitation, setInvitation] = useState<StudentInvitation | null>(null);
   const [isVerifying, setIsVerifying] = useState(false);
   const [verificationError, setVerificationError] = useState<string | null>(null);
-  const [submitError, setSubmitError] = useState<string | null>(null);
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [registrationMessage, setRegistrationMessage] = useState<string | null>(null);
-
-  const {
-    register,
-    handleSubmit,
-    setValue,
-    watch,
-    formState: { errors },
-  } = useForm<AcceptInviteFormData>({
-    resolver: zodResolver(acceptInviteSchema),
-    defaultValues: {
-      token: tokenParam,
-      fullName: '',
-      password: '',
-      confirmPassword: '',
-    },
-  });
-
-  const enteredToken = watch('token');
-
-  useEffect(() => {
-    if (tokenParam) {
-      verifyToken(tokenParam);
-    }
-  }, [tokenParam]);
 
   const verifyToken = async (tok: string) => {
     setIsVerifying(true);
@@ -80,36 +26,18 @@ export const AcceptInvitePage: React.FC = () => {
 
     if (verified) {
       setInvitation(verified);
-      setValue('token', token);
+      setToken(token);
     } else {
       setVerificationError('This link could not be verified. If you already registered, sign in. Otherwise check the link or ask your teacher for a new one.');
       setInvitation(null);
     }
   };
 
-  const onSubmit = async (data: AcceptInviteFormData) => {
-    if (!invitation) return;
-
-    setIsSubmitting(true);
-    setSubmitError(null);
-
-    const { error, requiresEmailConfirmation } = await signUpStudentWithInvite(
-      invitation.email,
-      data.password,
-      data.token,
-      data.fullName
-    );
-
-    setIsSubmitting(false);
-
-    if (error) {
-      setSubmitError(error.message);
-    } else {
-      setRegistrationMessage(requiresEmailConfirmation
-        ? 'Registration received. Confirm your email using the Supabase confirmation link, then sign in to the Student Portal.'
-        : 'Your student account is linked to your teacher. Sign in to the Student Portal with your email and password.');
-    }
-  };
+  useEffect(() => {
+    if (!tokenParam) return;
+    const timer = window.setTimeout(() => void verifyToken(tokenParam), 0);
+    return () => clearTimeout(timer);
+  }, [tokenParam]);
 
   return (
     <div className="min-h-screen bg-[#F7F9F8] flex flex-col justify-center py-12 sm:px-6 lg:px-8 font-sans">
@@ -139,8 +67,7 @@ export const AcceptInvitePage: React.FC = () => {
       <div className="mt-8 sm:mx-auto sm:w-full sm:max-w-md px-4 sm:px-0">
         <div className="bg-white py-8 px-6 sm:px-10 shadow-card rounded-3xl border border-[#e1ede7] space-y-6">
           {/* Step 1: Token Input if not verified yet */}
-          {registrationMessage && <div role="status" className="space-y-4 text-sm text-emerald-900"><p>{registrationMessage}</p><Link className="font-bold underline" to="/login">Continue to sign in</Link></div>}
-          {!invitation && !registrationMessage && (
+          {!invitation && (
             <div className="space-y-4">
               <div>
                 <label className="block text-xs font-semibold text-[#142D27] mb-1">
@@ -154,7 +81,7 @@ export const AcceptInvitePage: React.FC = () => {
                     disabled={isVerifying}
                     onKeyDown={e => { if (e.key === 'Enter' && enteredToken) void verifyToken(enteredToken); }}
                     value={enteredToken}
-                    onChange={(e) => setValue('token', e.target.value)}
+                    onChange={(e) => setToken(e.target.value)}
                     placeholder="Paste your invitation link or token"
                     className="w-full h-11 pl-10 pr-4 rounded-xl border border-[#e1ede7] bg-white text-xs sm:text-sm font-mono text-[#263B35] focus:outline-none focus:border-[#14B866]"
                   />
@@ -190,8 +117,8 @@ export const AcceptInvitePage: React.FC = () => {
           )}
 
           {/* Step 2: Complete Profile if Token is Verified */}
-          {invitation && !registrationMessage && (
-            <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+          {invitation && (
+            <div className="space-y-4">
               {/* Verified Details Card */}
               <div className="p-4 rounded-2xl bg-[#e8f8f0]/60 border border-[#14B866]/30 space-y-2">
                 <div className="flex items-center justify-between">
@@ -203,7 +130,7 @@ export const AcceptInvitePage: React.FC = () => {
                     {invitation.academicClass}
                   </Badge>
                 </div>
-                <p className="text-xs font-semibold text-[#142D27]">{invitation.email}</p>
+                <p className="text-xs font-semibold text-[#142D27]">{invitation.email || 'Choose your Google account'}</p>
                 <div className="grid grid-cols-2 gap-2 text-[11px] text-[#557067] pt-1 border-t border-[#14B866]/20">
                   <span>Course: {invitation.course}</span>
                   <span>Board: {invitation.board}</span>
@@ -212,83 +139,13 @@ export const AcceptInvitePage: React.FC = () => {
               </div>
 
               <p className="text-xs text-slate-700">This invitation works once and expires {new Date(invitation.expiresAt).toLocaleString()}.</p>
-              <GoogleSignIn email={invitation.email} disabled={isSubmitting} />
-              <p className="text-center text-xs text-zinc-600">Or register with a password</p>
-              {submitError && (
-                <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-xs text-rose-800 flex items-start gap-2">
-                  <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
-                  <span>{submitError}</span>
-                </div>
-              )}
-
-              <div>
-                <label className="block text-xs font-semibold text-[#142D27] mb-1">
-                  Your Full Legal Name
-                </label>
-                <div className="relative">
-                  <User className="w-4 h-4 text-[#7d9990] absolute left-3.5 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    {...register('fullName')}
-                    placeholder="Your full name"
-                    className="w-full h-11 pl-10 pr-4 rounded-xl border border-[#e1ede7] bg-white text-xs sm:text-sm text-[#263B35] focus:outline-none focus:border-[#14B866]"
-                  />
-                </div>
-                {errors.fullName && (
-                  <p className="text-xs text-rose-600 mt-1">{errors.fullName.message}</p>
-                )}
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-[#142D27] mb-1">
-                  Choose a password (8+ characters)
-                </label>
-                <div className="relative">
-                  <Lock className="w-4 h-4 text-[#7d9990] absolute left-3.5 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="password"
-                    {...register('password')}
-                    placeholder="••••••••"
-                    className="w-full h-11 pl-10 pr-4 rounded-xl border border-[#e1ede7] bg-white text-xs sm:text-sm text-[#263B35] focus:outline-none focus:border-[#14B866]"
-                  />
-                </div>
-                {errors.password && (
-                  <p className="text-xs text-rose-600 mt-1">{errors.password.message}</p>
-                )}
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-[#142D27] mb-1">
-                  Confirm Password
-                </label>
-                <div className="relative">
-                  <Lock className="w-4 h-4 text-[#7d9990] absolute left-3.5 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="password"
-                    {...register('confirmPassword')}
-                    placeholder="••••••••"
-                    className="w-full h-11 pl-10 pr-4 rounded-xl border border-[#e1ede7] bg-white text-xs sm:text-sm text-[#263B35] focus:outline-none focus:border-[#14B866]"
-                  />
-                </div>
-                {errors.confirmPassword && (
-                  <p className="text-xs text-rose-600 mt-1">{errors.confirmPassword.message}</p>
-                )}
-              </div>
-
-              <Button
-                type="submit"
-                variant="primary"
-                className="w-full h-11 text-sm font-bold"
-                disabled={isSubmitting}
-                icon={<ArrowRight className="w-4 h-4" />}
-                iconPosition="right"
-              >
-                {isSubmitting ? 'Creating Student Account...' : 'Complete Registration'}
-              </Button>
-            </form>
+              <p className="text-sm text-slate-700">Your Google account will be linked to this class. Use the same account next time. You can change it in Settings.</p>
+              <GoogleSignIn invite={invitation.token} />
+              <Link to="/login" className="block text-center text-sm font-semibold text-emerald-800">Already registered? Sign in</Link>
+            </div>
           )}
         </div>
       </div>
     </div>
   );
-};
+}

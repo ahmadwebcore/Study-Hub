@@ -1,88 +1,112 @@
-import { useEffect, useState } from 'react';
-import { googleClient, googleEnabled, supabase } from '../../lib/supabase';
-import { authService } from '../../services/authService';
-import { publishVerifiedLogin } from '../../services/loginSession';
+import { useEffect, useRef, useState } from 'react';
+import { supabase } from '../../lib/supabase';
 
-const pending = 'studyhub-google-login';
-const failure = 'Google sign-in could not finish. Use your registered email or check your student invitation.';
-
-async function finishGoogle(code: string | null) {
-  const key = sessionStorage.getItem(pending);
-  if (!key?.startsWith('studyhub-google-')) return failure;
-  sessionStorage.removeItem(pending);
-  const expected = sessionStorage.getItem(key + '-email');
-  try {
-    if (!code) return failure;
-    const client = googleClient(key);
-    const { data, error } = await client.auth.exchangeCodeForSession(code);
-    if (error || !data.user) return failure;
-    if (expected && data.user.email?.toLowerCase() !== expected) {
-      return 'Choose the Google account that received the invitation.';
-    }
-    const profile = await authService.fetchUserProfile(data.user.id, client);
-    if (!profile) return failure;
-    if (profile.role === 'student' && profile.status === 'inactive') {
-      return 'Your access is paused. Contact your teacher.';
-    }
-    return await publishVerifiedLogin(client, supabase, data.user.id) ? '' : failure;
-  } catch {
-    return failure;
-  } finally {
-    for (const suffix of ['', '-email', '-code-verifier', '-user']) sessionStorage.removeItem(key + suffix);
-  }
+type GoogleLibrary = {
+  initialize(config: {client_id:string; nonce:string; auto_select:boolean; callback:(response:{credential:string})=>void}):void;
+  renderButton(target:HTMLElement, config:Record<string,string | number>):void;
+};
+const clientId = '1038424476726-klknm0m3r27vlrqa9jai1egia7gs4qib.apps.googleusercontent.com';
+let script: Promise<GoogleLibrary> | undefined;
+function loadGoogle() {
+  if (!script) script = new Promise<GoogleLibrary>((resolve,reject) => {
+    const tag = document.createElement('script');
+    tag.src = 'https://accounts.google.com/gsi/client';
+    tag.async = true;
+    tag.onload = () => resolve((window as unknown as Window & {google:{accounts:{id:GoogleLibrary}}}).google.accounts.id);
+    tag.onerror = () => { script = undefined; reject(new Error()); };
+    document.head.appendChild(tag);
+  });
+  return script;
 }
 
-function isReturning() {
-  const params = new URLSearchParams(location.search);
-  return location.pathname === '/login' && !!sessionStorage.getItem(pending) &&
-    (params.has('code') || params.has('error') || location.hash.includes('error='));
-}
-
-export function GoogleSignIn({ email, disabled }: { email?: string; disabled: boolean }) {
-  const [message, setMessage] = useState('');
-  const [busy, setBusy] = useState(isReturning);
+function GoogleButton({ onProof }: { onProof: (credential:string)=>void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const callback = useRef(onProof);
+  const [error, setError] = useState(false);
+  useEffect(() => { callback.current = onProof; }, [onProof]);
   useEffect(() => {
-    if (!isReturning()) return;
-    const params = new URLSearchParams(location.search);
-    history.replaceState(history.state, '', '/login');
-    void finishGoogle(params.get('code')).then(setMessage).finally(() => setBusy(false));
+    let active = true;
+    const target = ref.current!;
+    const timeout = setTimeout(()=>setError(true),12000);
+    loadGoogle().then(api => {
+      clearTimeout(timeout);
+      if (!active) return;
+      api.initialize({client_id:clientId,nonce:crypto.randomUUID(),auto_select:false,
+        callback: result => { if (active) callback.current(result.credential); }});
+      api.renderButton(target, { type:'standard', size:'large', theme:'outline', text:'continue_with',
+        shape:'pill', width:Math.min(360, target.clientWidth || 280) });
+    }).catch(()=>{if(active) setError(true);});
+    return () => { active = false; clearTimeout(timeout); target.replaceChildren(); };
   }, []);
+  return error ? <p role="alert">Google could not load. Check your connection and <button className="underline" onClick={()=>location.reload()}>retry</button>.</p>
+    : <div ref={ref} aria-label="Continue with Google" className="flex min-h-11 w-full justify-center"/>;
+}
 
-  async function start() {
+async function exchange(body: Record<string,string>) {
+  const { data, error } = await supabase.functions.invoke('study-hub-google',{ body });
+  if (error) {
+    const reason = error.context instanceof Response ? await error.context.json().catch(()=>null) : null;
+    if (reason?.error === 'invite_required') throw Error('No account found. Use the invitation code from your teacher.');
+    if (reason?.error === 'already_registered') throw Error('You already have an account. Sign in without an invitation.');
+    if (reason?.error === 'invite_invalid') throw Error('Check the invitation and the Google account you selected.');
+    throw Error('Could not verify this Google account. Check your selection and try again.');
+  }
+  return data;
+}
+
+export function GoogleSignIn({ invite = '' }: { invite?: string }) {
+  const [busy,setBusy] = useState(false);
+  const [error,setError] = useState('');
+  async function login(credential:string) {
     setBusy(true);
-    setMessage('');
+    setError('');
     try {
-      if (!await googleEnabled()) {
-        setMessage('Google sign-in is not enabled yet. Please use the password option below.');
-        return;
-      }
-      const key = 'studyhub-google-' + crypto.randomUUID();
-      sessionStorage.setItem(pending, key);
-      if (email) sessionStorage.setItem(key + '-email', email.trim().toLowerCase());
-      const { error } = await googleClient(key).auth.signInWithOAuth({
-        provider: 'google',
-        options: { redirectTo: location.origin + '/login',
-          queryParams: { prompt: 'select_account', ...(email ? { login_hint: email } : {}) } },
-      });
-      if (error) throw error;
+      const session = await exchange({action:'login', credential, invite});
+      const result = await supabase.auth.setSession(session);
+      if (result.error || !result.data.session) throw Error('Please try signing in again.');
+      // AuthContext redirects after loading the server-assigned role.
+    } catch(e) { setError(e instanceof Error ? e.message : 'Sign-in failed.'); setBusy(false); }
+  }
+  return <div className="space-y-3 text-center text-sm text-slate-700">
+    {busy ? <p role="status">Verifying your Google account…</p> : <GoogleButton onProof={login}/>}
+    {error && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-rose-900">{error}</p>}
+  </div>;
+}
+
+export function GoogleAccountSettings({ email }: {email:string}) {
+  const [step,setStep] = useState<'idle'|'current'|'next'|'saving'|'done'>('idle');
+  const previous = useRef('');
+  const [message,setMessage] = useState('');
+  function reset() { previous.current=''; setStep('idle'); }
+  async function change(credential:string) {
+    if (step === 'current') {
+      previous.current=credential;
+      setStep('next');
+      return;
+    }
+    setStep('saving');
+    try {
+      const result = await exchange({action:'switch',credential,previous:previous.current});
+      if (!result.changed) throw Error();
+      previous.current='';
+      setStep('done');
+      await supabase.auth.signOut({scope:'local'});
+      location.replace('/login');
     } catch {
-      setMessage('Unable to reach Google sign-in. Try again or use your password.');
-    } finally {
-      setBusy(false);
+      reset();
+      setMessage('Could not change accounts. Verify your current Google account first, then choose an unused account within five minutes.');
     }
   }
-
-  return <div className="space-y-2">
-    <button type="button" onClick={start} disabled={busy || disabled}
-      className="flex w-full items-center justify-center gap-3 rounded-xl border border-zinc-300 bg-white py-3 text-sm font-semibold text-zinc-900 shadow-sm transition hover:bg-zinc-50 disabled:opacity-60">
-      <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24">
-        <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 0 1-2.2 3.32v2.76h3.57c2.09-1.92 3.27-4.75 3.27-8.09Z"/>
-        <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.76c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84A11 11 0 0 0 12 23Z"/>
-        <path fill="#FBBC05" d="M5.84 14.11a6.6 6.6 0 0 1 0-4.22V7.05H2.18a11 11 0 0 0 0 9.9Z"/>
-        <path fill="#EA4335" d="M12 5.36c1.62 0 3.06.56 4.2 1.64l3.15-3.15A10.55 10.55 0 0 0 12 1a11 11 0 0 0-9.82 6.05l3.66 2.84C6.71 7.29 9.14 5.36 12 5.36Z"/>
-      </svg>
-      {busy ? 'Connecting to Google...' : 'Continue with Google'}
-    </button>
-    {message && <p role="status" className="rounded-lg bg-amber-50 p-3 text-xs text-amber-950">{message}</p>}
-  </div>;
+  return <section className="space-y-4 rounded-2xl border border-emerald-200 bg-white p-5 text-sm text-slate-900">
+    <h2 className="text-lg font-bold">Google account</h2>
+    <p className="break-all font-medium">{email}</p>
+    <p>Your classes, submissions and marks stay with you. Changing accounts signs you out. Only the new Google account will work afterwards.</p>
+    {message && <p role="alert" className="text-rose-800">{message}</p>}
+    {step==='idle' ? <button className="rounded-xl bg-emerald-800 px-4 py-3 font-semibold text-white" onClick={()=>{setMessage('');setStep('current');}}>Change Google account</button>
+      : step==='saving' || step==='done' ? <p role="status">Updating sign-in…</p> : <>
+        <p className="font-semibold">{step==='current' ? '1. Select your current Google account.' : '2. Select the new account to confirm the change.'}</p>
+        <GoogleButton key={step} onProof={change}/>
+        <button onClick={reset} className="underline">Cancel</button>
+      </>}
+  </section>;
 }

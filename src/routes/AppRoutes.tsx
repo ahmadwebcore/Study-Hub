@@ -26,8 +26,6 @@ import { BoardNotesPage } from '../pages/notes/BoardNotesPage';
 
 // Authentication Pages
 import { LoginPage } from '../pages/auth/LoginPage';
-import { ForgotPasswordPage } from '../pages/auth/ForgotPasswordPage';
-import { ResetPasswordPage } from '../pages/auth/ResetPasswordPage';
 import { AcceptInvitePage } from '../pages/auth/AcceptInvitePage';
 import { LandingPage } from '../pages/landing/LandingPage';
 import { ProtectedRoute } from '../components/auth/ProtectedRoute';
@@ -49,9 +47,9 @@ export const AppRoutes: React.FC = () => {
         path="/login"
         element={isAuthenticated ? <Navigate to="/dashboard" replace /> : <LoginPage />}
       />
-      <Route path="/forgot-password" element={<ForgotPasswordPage />} />
-      <Route path="/reset-password" element={<ResetPasswordPage />} />
-      <Route path="/accept-invite" element={<AcceptInvitePage />} />
+      <Route path="/forgot-password" element={<Navigate to="/login" replace />} />
+      <Route path="/reset-password" element={<Navigate to="/login" replace />} />
+      <Route path="/accept-invite" element={isAuthenticated ? <Navigate to="/dashboard" replace /> : <AcceptInvitePage />} />
 
       {/* Main Authenticated Application Layout */}
       <Route
