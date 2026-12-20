@@ -8,6 +8,19 @@ import boardHandler from './api/board.mjs'
 export default defineConfig(({ mode }) => ({
   define: resolvePublicSupabaseConfig({ ...loadEnv(mode, process.cwd(), ''), ...process.env }),
   plugins: [react(), {
+    name: 'google-local-login',
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        // Only the plain local login URL may be sent as a full referrer.
+        // Never include invitation codes or recovery links.
+        if (req.url === '/login' && req.headers.host === 'localhost:5173') {
+          res.setHeader('Referrer-Policy', 'no-referrer-when-downgrade')
+          res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups')
+        }
+        next()
+      })
+    },
+  }, {
     name: 'official-board-api',
     configureServer(server) { server.middlewares.use('/api/board', (req, res) => { void boardHandler(req, res); }); },
     configurePreviewServer(server) { server.middlewares.use('/api/board', (req, res) => { void boardHandler(req, res); }); },

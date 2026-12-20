@@ -3,8 +3,21 @@ set constraints all immediate;
 do $$
 declare t uuid; student uuid:=gen_random_uuid(); other uuid:=gen_random_uuid(); code uuid;
   first_email text:=student||'@example.invalid'; second_email text:=other||'@example.invalid';
+  proof text:=gen_random_uuid()::text;
 begin
   select id into strict t from public.profiles where role='teacher' limit 1;
+  insert into public.invitations(invited_by,email) values(t,second_email) returning id into code;
+  begin
+    insert into auth.users(id,email,email_confirmed_at,raw_app_meta_data) values(other,first_email,now(),
+      jsonb_build_object('studyhub_invite',code,'studyhub_google_sub',other));
+    raise exception 'Email restriction ignored';
+  exception when no_data_found then null; end;
+  update public.invitations set expires_at=now()-interval '1 minute' where id=code;
+  begin
+    insert into auth.users(id,email,email_confirmed_at,raw_app_meta_data) values(other,second_email,now(),
+      jsonb_build_object('studyhub_invite',code,'studyhub_google_sub',other));
+    raise exception 'Expired code accepted';
+  exception when no_data_found then null; end;
   insert into public.invitations(invited_by,email) values(t,null) returning id into code;
   begin
     insert into auth.users(id,email,raw_user_meta_data) values(other,first_email,jsonb_build_object('studyhub_invite',code));
@@ -14,7 +27,11 @@ begin
   insert into auth.users(id,email) values(student,first_email);
   update auth.users set email_confirmed_at=now(),raw_app_meta_data=jsonb_build_object('studyhub_invite',code,'studyhub_google_sub',student) where id=student;
   set constraints all immediate;
-  if public.google_login_target(student::text,first_email,gen_random_uuid()::text) is distinct from student then raise exception 'Login failed'; end if;
+  if public.google_login_target(student::text,first_email,proof) is distinct from student then raise exception 'Login failed'; end if;
+  begin
+    perform public.google_login_target(student::text,first_email,proof);
+    raise exception 'Replayed proof accepted';
+  exception when unique_violation then null; end;
   if not exists(select from public.profiles where id=student and teacher_id=t and role='student') then raise exception 'Wrong teacher'; end if;
   begin
     perform public.google_login_target(other::text,first_email,gen_random_uuid()::text);
