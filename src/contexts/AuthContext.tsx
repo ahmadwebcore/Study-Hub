@@ -68,7 +68,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
 
   const [demoRole, setDemoRole] = useState<UserRole>(() => {
     try {
-      const savedRole = localStorage.getItem("studyhub_active_role");
+      const savedRole = sessionStorage.getItem("studyhub_active_role");
       if (savedRole === "student" || savedRole === "teacher") return savedRole;
     } catch {}
     return "teacher";
@@ -99,10 +99,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     localStorage.removeItem("studyhub_teacher_custom_password");
     localStorage.removeItem("studyhub_student_custom_password");
     let generation = 0;
+    let retry: number | undefined;
+    let verifiedId: string | null = null;
     async function syncSession(currentSession: Session | null) {
       const version = ++generation;
       if (!mounted) return;
+      window.clearTimeout(retry);
       if (!currentSession?.user) {
+        verifiedId = null;
         setSession(null);
         setUser(null);
         setProfile(null);
@@ -114,27 +118,48 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         setLoading(false);
         return;
       }
+      if (verifiedId && verifiedId !== currentSession.user.id) {
+        verifiedId = null;
+        setUser(null);
+        setSession(null);
+        setProfile(null);
+        setLoading(true);
+      }
       const { data: assurance, error } =
         await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
       if (!mounted || version !== generation) return;
       if (error || assurance?.currentLevel !== "aal2") {
+        verifiedId = null;
         setSession(null);
         setUser(null);
         setProfile(null);
         setLoading(false);
         return;
       }
-      const actualProfile = await authService.fetchUserProfile(
-        currentSession.user.id,
-      );
+      let actualProfile: UserProfile | null;
+      try {
+        actualProfile = await authService.fetchUserProfile(currentSession.user.id, supabase, true);
+      } catch {
+        if (!mounted || version !== generation) return;
+        // A temporary profile outage is not a sign-out. Re-read the current
+        // session on retry so a later logout cannot resurrect stale credentials.
+        if (verifiedId !== currentSession.user.id) setLoading(true);
+        retry = window.setTimeout(async () => {
+          const { data } = await supabase.auth.getSession();
+          if (mounted && version === generation) void syncSession(data.session);
+        }, 4000);
+        return;
+      }
       if (!mounted || version !== generation) return;
       if (actualProfile?.role === 'student' && actualProfile.status === 'inactive') {
+        verifiedId = null;
         setSession(null);
         setUser(null);
         setProfile(null);
         setLoading(false);
         return;
       }
+      verifiedId = actualProfile?.id ?? null;
       setSession(actualProfile ? currentSession : null);
       setUser(actualProfile ? currentSession.user : null);
       setProfile(actualProfile);
@@ -164,6 +189,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     return () => {
       mounted = false;
       generation++;
+      window.clearTimeout(retry);
       listener.subscription.unsubscribe();
     };
   }, [configured]);
@@ -211,7 +237,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     const actualProfile = await authService.fetchUserProfile(
       activeSession.user.id,
     );
-    if (!actualProfile || actualProfile.role !== targetRole || (actualProfile.role === 'student' && actualProfile.status === 'inactive')) {
+    if (!actualProfile) return false;
+    if (actualProfile.role !== targetRole || (actualProfile.role === 'student' && actualProfile.status === 'inactive')) {
       await supabase.auth.signOut({ scope: 'local' });
       return false;
     }
@@ -224,8 +251,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     setProfile(authedProfile);
     setAuthenticatedRole(targetRole);
     setDemoRole(targetRole);
-    localStorage.setItem("studyhub_authenticated_role", targetRole);
-    localStorage.setItem("studyhub_active_role", targetRole);
+    sessionStorage.setItem("studyhub_authenticated_role", targetRole);
+    sessionStorage.setItem("studyhub_active_role", targetRole);
     return true;
   };
 
@@ -247,9 +274,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     if (authedUser) {
       setUser(null);
       setProfile(null);
-      try {
-        localStorage.removeItem("studyhub_logged_out");
-      } catch {}
     }
     return { error: null };
   };
@@ -281,10 +305,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
 
   const signOut = async () => {
     try {
-      localStorage.setItem("studyhub_logged_out", "true");
-      localStorage.removeItem("studyhub_logged_in_user");
-      localStorage.removeItem("studyhub_active_role");
-      localStorage.removeItem("studyhub_authenticated_role");
+      sessionStorage.removeItem("studyhub_active_role");
+      sessionStorage.removeItem("studyhub_authenticated_role");
       sessionStorage.removeItem("studyhub_pending_2fa");
     } catch {}
     await authService.signOut();
@@ -326,7 +348,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       return;
     }
     try {
-      localStorage.setItem("studyhub_active_role", newRole);
+      sessionStorage.setItem("studyhub_active_role", newRole);
     } catch {}
     setDemoRole(newRole);
     if (!configured) setProfile(null);

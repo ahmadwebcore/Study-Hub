@@ -1,3 +1,4 @@
+import { dashboardSession } from './dashboardSession';
 import { createLoginClient } from '../services/loginSession';
 import { createClient } from '@supabase/supabase-js';
 
@@ -21,6 +22,14 @@ export const isSupabaseConfigured = (): boolean => {
 const fallbackUrl = 'https://placeholder-project.supabase.co';
 const fallbackKey = 'placeholder-anon-key-studyhub-2026-v1';
 
+const navigation = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
+const authPage = ['/', '/login', '/forgot-password', '/reset-password', '/accept-invite'].includes(location.pathname);
+const tabSession = dashboardSession(
+  sessionStorage, localStorage,
+  !authPage && navigation?.type === 'reload',
+  location.pathname === '/login' && navigation?.type === 'navigate' && !location.hash && !location.search,
+);
+
 export const supabase = createClient(
   isSupabaseConfigured() ? supabaseUrl : fallbackUrl,
   isSupabaseConfigured() ? supabaseAnonKey : fallbackKey,
@@ -29,7 +38,7 @@ export const supabase = createClient(
       persistSession: true,
       autoRefreshToken: true,
       detectSessionInUrl: true,
-      storageKey: 'studyhub-auth-session',
+      ...tabSession,
     },
   }
 );

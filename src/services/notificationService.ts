@@ -61,8 +61,8 @@ class NotificationService {
 
   private receiveRemoteNotification(notif: NotificationItem): void {
     if (!notif || !notif.id) return;
-    const activeRole = (localStorage.getItem('studyhub_active_role') || localStorage.getItem('studyhub_authenticated_role') || 'student') as 'teacher' | 'student';
-    const activeUserId = localStorage.getItem('studyhub_logged_in_user') ? JSON.parse(localStorage.getItem('studyhub_logged_in_user') as string).id : undefined;
+    const activeRole = (workspaceStore.user?.role || sessionStorage.getItem('studyhub_active_role') || sessionStorage.getItem('studyhub_authenticated_role') || 'student') as 'teacher' | 'student';
+    const activeUserId = workspaceStore.user?.id;
     if (notif.audience && notif.audience !== 'all' && notif.audience !== activeRole) return;
     if (notif.recipientId && notif.recipientId !== activeUserId) return;
     this.load();
@@ -130,7 +130,7 @@ class NotificationService {
 
   public getNotifications(requestedRole?: 'teacher' | 'student', userId?: string): NotificationItem[] {
     this.load();
-    const role = requestedRole || (localStorage.getItem('studyhub_active_role') || localStorage.getItem('studyhub_authenticated_role') || 'student') as 'teacher' | 'student';
+    const role = requestedRole || (workspaceStore.user?.role || sessionStorage.getItem('studyhub_active_role') || sessionStorage.getItem('studyhub_authenticated_role') || 'student') as 'teacher' | 'student';
     return this.notifications.filter((n) => (!n.audience || n.audience === 'all' || n.audience === role) && (!n.recipientId || n.recipientId === userId));
   }
 
@@ -235,7 +235,7 @@ class NotificationService {
     this.save();
 
     // Trigger instant native mobile push banner and browser push notification
-    const activeRole = (localStorage.getItem('studyhub_active_role') || localStorage.getItem('studyhub_authenticated_role') || 'student') as 'teacher' | 'student';
+    const activeRole = (workspaceStore.user?.role || sessionStorage.getItem('studyhub_active_role') || sessionStorage.getItem('studyhub_authenticated_role') || 'student') as 'teacher' | 'student';
     if (typeof window !== 'undefined' && (!newNotif.audience || newNotif.audience === 'all' || newNotif.audience === activeRole)) {
       window.dispatchEvent(
         new CustomEvent('studyhub_native_push_alert', { detail: newNotif })

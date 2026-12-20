@@ -1,19 +1,20 @@
-import { supabase, isSupabaseConfigured } from '../lib/supabase';
+import { supabase, isSupabaseConfigured, newLoginClient } from '../lib/supabase';
 import { UserProfile, UserRole } from '../types';
 
 export const authService = {
-  async fetchUserProfile(userId: string, client = supabase): Promise<UserProfile | null> {
+  async fetchUserProfile(userId: string, client = supabase, reportUnavailable = false): Promise<UserProfile | null> {
     if (!isSupabaseConfigured()) {
       return null;
     }
 
     try {
-      const { data, error } = await client
+      const { data, error, status } = await client
         .from('profiles')
         .select('*')
         .eq('id', userId)
         .single();
 
+      if (error && (status === 0 || status === 408 || status === 429 || status >= 500)) throw error;
       if (error || !data) {
         return null;
       }
@@ -35,7 +36,8 @@ export const authService = {
         createdAt: data.created_at,
         updatedAt: data.updated_at,
       };
-    } catch {
+    } catch (error) {
+      if (reportUnavailable) throw error;
       return null;
     }
   },
@@ -127,10 +129,10 @@ export const authService = {
     }
     const profile = data.user ? await this.fetchUserProfile(data.user.id) : null;
     if (data.user && !profile) {
-      await supabase.auth.signOut();
+      await supabase.auth.signOut({ scope: 'local' });
       return { user: null, profile: null, error: new Error('Your student profile was not created. Confirm the Supabase signup trigger and invite migration.') };
     }
-    await supabase.auth.signOut();
+    await supabase.auth.signOut({ scope: 'local' });
     return { user: data.user, profile, requiresEmailConfirmation: false, error: null };
   },
 
@@ -138,7 +140,7 @@ export const authService = {
     sessionStorage.removeItem('studyhub_pending_2fa');
     if (isSupabaseConfigured()) {
       try {
-        await supabase.auth.signOut();
+        await supabase.auth.signOut({ scope: 'local' });
       } catch {
         // Ignore network errors on signout
       }
@@ -176,8 +178,12 @@ export const authService = {
   ): Promise<{ success: boolean; error?: string }> {
     if (!isSupabaseConfigured()) return { success: false, error: 'Password updates are unavailable until Supabase is configured.' };
     if (newPass.length < 8) return { success: false, error: 'New password must be at least 8 characters long.' };
-    const { error: verifyError } = await supabase.auth.signInWithPassword({ email: email.trim().toLowerCase(), password: currentPass });
-    if (verifyError) return { success: false, error: 'Current password is incorrect.' };
+    const check = newLoginClient();
+    const { data, error: verifyError } = await check.auth.signInWithPassword({ email: email.trim().toLowerCase(), password: currentPass });
+    if (verifyError || !data.user) return { success: false, error: 'Current password is incorrect.' };
+    await check.auth.signOut({ scope: 'local' });
+    const current = await supabase.auth.getSession();
+    if (current.data.session?.user.id !== data.user.id) return { success: false, error: 'Please sign in again.' };
     const { error } = await supabase.auth.updateUser({ password: newPass });
     return error ? { success: false, error: error.message } : { success: true };
   },
