@@ -61,7 +61,8 @@ class AttendanceService {
       {
         id: date,
         date,
-        formattedDate: new Date().toLocaleDateString(),
+        formattedDate: new Date().toLocaleDateString('en-PK', {timeZone:'Asia/Karachi'}),
+        timeMarked: new Date().toLocaleTimeString('en-PK', {timeZone:'Asia/Karachi', hour:'numeric', minute:'2-digit'}),
         studentId: workspaceStore.user.id,
         studentName: workspaceStore.user.name,
         status: "present" as const,

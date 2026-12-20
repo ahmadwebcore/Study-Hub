@@ -1,3 +1,5 @@
+import { InvitationList } from '../../components/students/InvitationList';
+import { invitationLink } from '../../lib/invitations';
 import { useLocation } from 'react-router-dom';
 import { setRosterStatus } from '../../services/rosterStatus';
 import { RecoveredStudentsPanel } from '../../components/students/RecoveredStudentsPanel';
@@ -33,8 +35,7 @@ import { subjectService } from '../../services/subjectService';
 import { supabase } from '../../lib/supabase';
 
 const inviteStudentSchema = z.object({
-  name: z.string().min(2, 'Name must be at least 2 characters'),
-  email: z.string().email('Please enter a valid email address'),
+  email: z.string().trim().email('Please enter a valid email address'),
   academicClass: z.string().min(1, 'Please select a grade/class'),
   course: z.string().min(2, 'Course is required'),
   board: z.string().min(2, 'Board is required'),
@@ -65,10 +66,14 @@ export const StudentsPage: React.FC = () => {
   const [filterStatus, setFilterStatus] = useState<'all' | 'active' | 'inactive' | 'removed'>('active');
 
   // Modals state
-  const [isEnrollModalOpen, setIsEnrollModalOpen] = useState(false);
+
   const [isInviting, setIsInviting] = useState(false);
   const [selectedStudentPreview, setSelectedStudentPreview] = useState<Student | null>(null);
   const location = useLocation();
+  const [isEnrollModalOpen, setIsEnrollModalOpen] = useState(!!location.state?.invite);
+  const [inviteNotice, setInviteNotice] = useState('');
+  const [inviteVersion, setInviteVersion] = useState(0);
+  const [inviteDetails, setInviteDetails] = useState('');
   const openedLocation = React.useRef('');
   useEffect(() => {
     if (!location.state?.studentId || openedLocation.current === location.key) return;
@@ -117,11 +122,11 @@ export const StudentsPage: React.FC = () => {
     register: registerInvite,
     handleSubmit: handleInviteSubmit,
     reset: resetInvite,
+    setValue: setInviteValue,
     formState: { errors: inviteErrors },
   } = useForm<InviteStudentFormData>({
     resolver: zodResolver(inviteStudentSchema),
     defaultValues: {
-      name: '',
       email: '',
       academicClass: '1st Year Intermediate',
       course: '1st Year FA-IT (Intermediate Part 1)',
@@ -139,7 +144,17 @@ export const StudentsPage: React.FC = () => {
     resolver: zodResolver(editStudentSchema),
   });
 
+  const openInvite = (email = '') => {
+    resetInvite();
+    setInviteValue('email', email);
+    setGeneratedInviteLink(null);
+    setInviteNotice('');
+    setIsEnrollModalOpen(true);
+  };
+
   const onInviteSubmit = async (data: InviteStudentFormData) => {
+    if (isInviting) return;
+    setInviteNotice('');
     setIsInviting(true);
     const { invitation, error } = await studentService.createInvitation(
       data.email,
@@ -148,22 +163,15 @@ export const StudentsPage: React.FC = () => {
       data.course,
       data.board,
       data.academicSession
-    );
+    ).catch(() => ({ invitation: null, error: new Error('Connection lost. Check Invitations before trying again.') }));
     setIsInviting(false);
     if (error || !invitation) {
-      setSuccessToast(`Invitation could not be created: ${error?.message || 'No invitation token was returned.'}`);
-      setTimeout(() => setSuccessToast(null), 5000);
+      setInviteNotice(error?.message || 'Unable to create invitation. Please try again.');
       return;
     }
-
-
-
-    const token = invitation.token;
-    const inviteUrl = `${window.location.origin}/accept-invite?token=${token}`;
-    setGeneratedInviteLink(inviteUrl);
-
-    setSuccessToast('Invitation link created. Copy it below and share it with the student.');
-    setTimeout(() => setSuccessToast(null), 6000);
+    setGeneratedInviteLink(invitationLink(invitation.token));
+    setInviteDetails(invitation.email + ' · Expires ' + new Date(invitation.expiresAt).toLocaleString());
+    setInviteVersion(v => v + 1);
   };
 
   const handleOpenEdit = (student: Student) => {
@@ -262,11 +270,12 @@ export const StudentsPage: React.FC = () => {
     setTimeout(() => setSuccessToast(null), 4000);
   };
 
-  const handleCopyInviteLink = () => {
+  const handleCopyInviteLink = async () => {
     if (!generatedInviteLink) return;
-    navigator.clipboard.writeText(generatedInviteLink);
-    setSuccessToast('Invitation link copied to clipboard!');
-    setTimeout(() => setSuccessToast(null), 3000);
+    try {
+      await navigator.clipboard.writeText(generatedInviteLink);
+      setInviteNotice('Link copied.');
+    } catch { setInviteNotice('Select the link and copy it manually.'); }
   };
 
   const filteredStudents = students.filter((s) => {
@@ -284,7 +293,7 @@ export const StudentsPage: React.FC = () => {
   });
   return (
     <div className="space-y-6 rounded-2xl bg-[#F7F9F8] p-4 text-[#142D27] sm:p-6">
-      <RecoveredStudentsPanel inactiveIds={new Set(students.filter(s => s.status === 'inactive').map(s => s.id))} />
+
       {statusError && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-rose-900">{statusError}</p>}
       {/* Toast Notification */}
       {successToast && (
@@ -315,13 +324,13 @@ export const StudentsPage: React.FC = () => {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[#e1ede7]">
         <div>
           <div className="flex items-center gap-2">
-            <h1 className="text-2xl font-bold text-[#142D27]">Student Roster & Cohort Management</h1>
+            <h1 className="text-2xl font-bold text-[#142D27]">Student access</h1>
             <Badge variant="primary" size="sm" dot>
               {students.filter(s => s.status === 'active').length} Active Students
             </Badge>
           </div>
           <p className="text-sm text-[#557067] mt-1">
-            Maintain student profiles, assign subject curricula, inspect academic mastery, and manage account statuses.
+            Manage student access, invitations and subjects.
           </p>
         </div>
 
@@ -330,18 +339,21 @@ export const StudentsPage: React.FC = () => {
             <Button
               variant="primary"
               icon={<UserPlus className="w-4 h-4" />}
-              onClick={() => {
-                setGeneratedInviteLink(null);
-                resetInvite();
-                setIsEnrollModalOpen(true);
-              }}
+              onClick={() => openInvite()}
             >
-              Add / Invite Student
+              Invite student
             </Button>
           </div>
         )}
       </div>
 
+      {role === 'teacher' && <>
+        <InvitationList key={user.id + ':' + inviteVersion} teacher={user.id} onNew={openInvite} />
+        <details className="rounded-xl border bg-white p-3 text-sm text-slate-800">
+          <summary className="cursor-pointer font-semibold">Previously saved students</summary>
+          <RecoveredStudentsPanel inactiveIds={new Set(students.filter(s => s.status === 'inactive').map(s => s.id))} />
+        </details>
+      </>}
       {/* Filter and Search Bar */}
       <div className="space-y-3">
         <div className="flex flex-col sm:flex-row gap-3">
@@ -823,25 +835,27 @@ export const StudentsPage: React.FC = () => {
       {/* Invite Student Modal (Invitation-Based Flow) */}
       <Modal
         isOpen={isEnrollModalOpen}
-        onClose={() => setIsEnrollModalOpen(false)}
+        onClose={() => { if (!isInviting) setIsEnrollModalOpen(false); }}
         title="Invite New Student"
-        description="Issue an invitation token with pre-assigned academic credentials."
+        description="One email, one signup. Share the link privately with the student."
       >
+        {inviteNotice && <p role="status" className="rounded-lg bg-slate-100 p-3 text-sm text-slate-900">{inviteNotice}</p>}
         {generatedInviteLink ? (
           <div className="space-y-4 py-2">
             <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-center space-y-2">
               <CheckCircle className="w-8 h-8 text-emerald-600 mx-auto" />
               <h4 className="text-sm font-bold text-emerald-900">Student Invitation Generated</h4>
               <p className="text-xs text-emerald-700">
-                Share this secure onboarding link with the student to let them activate their account:
+                {inviteDetails}
               </p>
               <div className="flex items-center gap-2 p-2.5 bg-white rounded-xl border border-emerald-200 text-xs font-mono text-[#142D27] break-all select-all">
                 <LinkIcon className="w-4 h-4 text-emerald-600 shrink-0" />
-                <span className="truncate flex-1">{generatedInviteLink}</span>
+                <input aria-label="Invitation link" readOnly value={generatedInviteLink} className="min-w-0 flex-1 bg-white text-slate-900" onFocus={e=>e.target.select()} />
               </div>
             </div>
 
-            <div className="flex justify-end gap-2 pt-2">
+            <div className="flex flex-wrap justify-end gap-2 pt-2">
+              <Button variant="ghost" size="sm" onClick={()=>openInvite()}>Invite another</Button>
               <Button
                 variant="outline"
                 size="sm"
@@ -865,21 +879,9 @@ export const StudentsPage: React.FC = () => {
         ) : (
           <form onSubmit={handleInviteSubmit(onInviteSubmit)} className="space-y-4">
             <div>
-              <label className="block text-xs font-semibold text-[#142D27] mb-1">Student Full Name</label>
+              <label className="block text-xs font-semibold text-[#142D27] mb-1">Student email</label>
               <input
-                type="text"
-                {...registerInvite('name')}
-                placeholder="Student full name"
-                className="w-full px-3 py-2 text-sm rounded-xl border border-[#e1ede7] focus:outline-none focus:border-[#14B866]"
-              />
-              {inviteErrors.name && (
-                <p className="text-xs text-rose-600 mt-1">{inviteErrors.name.message}</p>
-              )}
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-[#142D27] mb-1">Designated Email Address</label>
-              <input
+                aria-label="Student email"
                 type="email"
                 {...registerInvite('email')}
                 placeholder="student@example.com"
@@ -890,7 +892,7 @@ export const StudentsPage: React.FC = () => {
               )}
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid sm:grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-semibold text-[#142D27] mb-1">Academic Class</label>
                 <select
@@ -933,7 +935,8 @@ export const StudentsPage: React.FC = () => {
             </div>
 
             <div className="flex justify-end gap-2 pt-2">
-              <Button type="button" variant="ghost" size="sm" onClick={() => setIsEnrollModalOpen(false)}>
+              {Object.entries(inviteErrors).filter(([key])=>key!=='email').map(([key,error])=><p role="alert" className="text-sm text-rose-800" key={key}>{error.message}</p>)}
+              <Button type="button" variant="ghost" size="sm" disabled={isInviting} onClick={() => setIsEnrollModalOpen(false)}>
                 Cancel
               </Button>
               <Button
@@ -941,9 +944,9 @@ export const StudentsPage: React.FC = () => {
                 variant="primary"
                 size="sm"
                 isLoading={isInviting}
-                loadingText="Dispatching Invite..."
+                loadingText="Creating link..."
               >
-                Generate Secure Invite
+                Create invitation link
               </Button>
             </div>
           </form>

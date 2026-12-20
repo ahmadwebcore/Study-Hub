@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useMemo } from 'react';
-import { createPortal } from 'react-dom';
+import React, { useState, useEffect } from 'react';
+import { Modal } from '../../components/ui/Modal';
 import {
   CheckCircle2,
   MessageSquare,
@@ -9,8 +9,7 @@ import {
   Award,
   ChevronRight,
   ShieldCheck,
-  Calendar,
-  X,
+  ClipboardList,
   Sparkles,
   BookOpen,
   CalendarCheck,
@@ -23,7 +22,6 @@ import { TestItem, ResultRecord } from '../../types';
 import { DailyTestSeriesGrid } from '../../components/tests/DailyTestSeriesGrid';
 import { BISEDGKhanBoardWidget } from '../../components/board/BISEDGKhanBoardWidget';
 import { ChangePasswordModal } from '../../components/auth/ChangePasswordModal';
-import { PDFViewerModal } from '../../components/books/PDFViewerModal';
 import { attendanceService, AttendanceRecord } from '../../services/attendanceService';
 
 export const StudentDashboard: React.FC = () => {
@@ -38,103 +36,81 @@ export const StudentDashboard: React.FC = () => {
   const [successToast, setSuccessToast] = useState<string | null>(null);
   const [isChangePasswordOpen, setIsChangePasswordOpen] = useState(false);
   const [isDailyWelcomeOpen, setIsDailyWelcomeOpen] = useState(false);
-  const [pdfModalData, setPdfModalData] = useState<{ isOpen: boolean; test?: TestItem; task?: DailyTask } | null>(null);
+  const [savingAttendance, setSavingAttendance] = useState(false);
+  const [attendanceError, setAttendanceError] = useState('');
   const [isTodayPresent, setIsTodayPresent] = useState<boolean>(() => attendanceService.isTodayMarked());
   const [todayAttendanceRecord, setTodayAttendanceRecord] = useState<AttendanceRecord | undefined>(() => attendanceService.getTodayRecord());
 
-  const todayStr = new Date().toISOString().slice(0, 10);
-
-  const loadData = () => {
-    setTasks(taskService.getTasks());
-    testService.fetchTests(user?.id).then((t) => {
-      setTests(t || []);
-    });
-    testService.fetchResults(user?.id).then((r) => {
-      setResults(r || []);
-    });
-  };
+  const todayStr = attendanceService.getTodayString();
+  const reminderKey = 'studyhub-briefing-' + user.id;
 
   useEffect(() => {
-    loadData();
-
+    let sequence = 0;
+    let scheduled: number | undefined;
+    const load = async () => {
+      const request = ++sequence;
+      const [scheduledTests, marks] = await Promise.all([
+        testService.fetchTests(user.id), testService.fetchResults(user.id),
+      ]);
+      if (request === sequence) {
+        setTests(scheduledTests);
+        setResults(marks);
+      }
+    };
     const handleUpdate = () => {
-      loadData();
+      setTasks(taskService.getTasks());
       setIsTodayPresent(attendanceService.isTodayMarked());
       setTodayAttendanceRecord(attendanceService.getTodayRecord());
+      clearTimeout(scheduled);
+      scheduled = window.setTimeout(load, 100);
     };
-    window.addEventListener('studyhub_tests_updated', handleUpdate);
-    window.addEventListener('studyhub_tasks_updated', handleUpdate);
-    window.addEventListener('studyhub_attendance_updated', handleUpdate);
-    window.addEventListener('studyhub_submissions_updated', handleUpdate);
-    window.addEventListener('studyhub_notification_update', handleUpdate);
-    window.addEventListener('studyhub_certified_results_update', handleUpdate);
-    window.addEventListener('storage', handleUpdate);
-
-    // Automated 24-hour attendance check:
-    // If today's attendance has not been recorded yet (even for already logged-in users),
-    // automatically prompt the Attendance Check-in Briefing popup!
-    if (!attendanceService.isTodayMarked()) {
-      setIsDailyWelcomeOpen(true);
-    }
-
+    const events = ['studyhub_tests_updated', 'studyhub_tasks_updated', 'studyhub_attendance_updated',
+      'studyhub_submissions_updated', 'studyhub_notification_update', 'studyhub_certified_results_update', 'storage', 'focus'];
+    events.forEach(name => window.addEventListener(name, handleUpdate));
+    const initial = window.setTimeout(() => {
+      handleUpdate();
+      setIsDailyWelcomeOpen(!attendanceService.isTodayMarked() && localStorage.getItem(reminderKey) !== todayStr);
+    }, 0);
     return () => {
-      window.removeEventListener('studyhub_tests_updated', handleUpdate);
-      window.removeEventListener('studyhub_tasks_updated', handleUpdate);
-      window.removeEventListener('studyhub_attendance_updated', handleUpdate);
-      window.removeEventListener('studyhub_submissions_updated', handleUpdate);
-      window.removeEventListener('studyhub_notification_update', handleUpdate);
-      window.removeEventListener('studyhub_certified_results_update', handleUpdate);
-      window.removeEventListener('storage', handleUpdate);
+      clearTimeout(initial);
+      sequence++;
+      clearTimeout(scheduled);
+      events.forEach(name => window.removeEventListener(name, handleUpdate));
     };
-  }, [todayStr]);
+  }, [todayStr, reminderKey, user.id]);
 
   const handleDismissDailyWelcome = () => {
-    localStorage.setItem(`gsa_daily_welcome_${todayStr}`, 'true');
+    localStorage.setItem(reminderKey, todayStr);
     setIsDailyWelcomeOpen(false);
   };
 
   const handleMarkPresentToday = async () => {
-    const res = await attendanceService.markPresentToday(studentName);
-    if (res.success) {
+    if (savingAttendance || isTodayPresent) return;
+    setSavingAttendance(true);
+    setAttendanceError('');
+    try {
+      const res = await attendanceService.markPresentToday(studentName);
+      if (!res.success) throw new Error();
       setIsTodayPresent(true);
       setTodayAttendanceRecord(res.record);
-      setSuccessToast(`Attendance saved to your account at ${res.record.timeMarked}.`);
+      handleDismissDailyWelcome();
+      setSuccessToast('Attendance saved at ' + res.record.timeMarked);
       setTimeout(() => setSuccessToast(null), 4000);
+    } catch {
+      setAttendanceError('Could not save attendance. Check your connection and try again.');
+    } finally {
+      setSavingAttendance(false);
     }
   };
 
-  // 15-second live ticker to keep today's active test, timers, and 24h attendance detection reactive across midnight
-  const [, setTick] = useState<number>(Date.now());
+  const [tick, setTick] = useState(Date.now);
   useEffect(() => {
-    const timer = setInterval(() => {
-      setTick(Date.now());
-      const isMarked = attendanceService.isTodayMarked();
-      setIsTodayPresent(isMarked);
-      // Auto-trigger attendance popup if a new day begins or 24 hours roll over while logged in
-      if (!isMarked && !isDailyWelcomeOpen) {
-        setIsDailyWelcomeOpen(true);
-      }
-    }, 15000);
+    const timer = window.setInterval(() => setTick(Date.now()), 15000);
     return () => clearInterval(timer);
-  }, [isDailyWelcomeOpen]);
-
-  useEffect(() => {
-    if (isDailyWelcomeOpen) {
-      const original = document.body.style.overflow;
-      document.body.style.overflow = 'hidden';
-      const handleKeyDown = (e: KeyboardEvent) => {
-        if (e.key === 'Escape') setIsDailyWelcomeOpen(false);
-      };
-      window.addEventListener('keydown', handleKeyDown);
-      return () => {
-        document.body.style.overflow = original || 'unset';
-        window.removeEventListener('keydown', handleKeyDown);
-      };
-    }
-  }, [isDailyWelcomeOpen]);
+  }, []);
 
   // Attendance & Performance metrics
-  const now = new Date();
+  const now = new Date(todayStr + 'T12:00:00');
   const currentMonthStats = attendanceService.getMonthlyStats(now.getFullYear(), now.getMonth());
 
   const weekStart = new Date(now);
@@ -143,7 +119,7 @@ export const StudentDashboard: React.FC = () => {
   const weekEnd = new Date(weekStart);
   weekEnd.setDate(weekStart.getDate() + 7);
   const currentWeekTests = tests.filter((test) => {
-    const date = new Date(test.date);
+    const date = new Date(/^\d{4}-\d{2}-\d{2}$/.test(test.date) ? test.date + 'T12:00:00' : test.date);
     return !Number.isNaN(date.getTime()) && date >= weekStart && date < weekEnd;
   });
   const completedWeekTests = currentWeekTests.filter((t) => {
@@ -154,32 +130,21 @@ export const StudentDashboard: React.FC = () => {
   const weekPercentage = weekMaxScore > 0 ? Math.round((weekTotalScore / weekMaxScore) * 100) : 0;
 
   const formattedToday = new Intl.DateTimeFormat('en-PK', {
-    weekday: 'long',
+    timeZone: 'Asia/Karachi', weekday: 'long',
     day: 'numeric',
     month: 'long',
     year: 'numeric',
-  }).format(new Date());
+  }).format(tick);
 
-  // Dynamically resolve today's scheduled assessment and reading quota task
-  const todayTest = useMemo(() => {
-    return (
-      tests.find((t) => isDateToday(t.date, t.title, t.id)) ||
-      tests.find((t) => t.status === 'ongoing') ||
-      tests[0]
-    );
-  }, [tests]);
-
-  const todayTask = useMemo(() => {
-    const todayDayIndex = new Date().getDay();
-    const isSunday = todayDayIndex === 0;
-    if (isSunday) {
-      return tasks.find((t) => t.isSundayOff) || tasks[0];
-    }
-    return (
-      tasks.find((t) => !t.isSundayOff && t.status === 'pending') ||
-      tasks[0]
-    );
-  }, [tasks]);
+  const todayTests = tests.filter(t => isDateToday(t.date));
+  const todayTasks = tasks.filter(t => !t.isSundayOff && !t.isPakistanHoliday &&
+    (t.dueDate === todayStr || t.assignedDate === todayStr));
+  const shortcuts = [
+    { to: '/tasks', title: 'Daily tasks', detail: todayTasks.length + ' today', icon: ClipboardList },
+    { to: '/tests', title: 'Tests', detail: todayTests.length + ' today', icon: GraduationCap },
+    { to: '/results', title: 'My marks', detail: results.length + ' results', icon: Award },
+    { to: '/syllabus', title: 'Syllabus', detail: 'View subjects', icon: BookOpen },
+  ];
 
   return (
     <div className="space-y-7 font-sans w-full pb-12">
@@ -197,7 +162,7 @@ export const StudentDashboard: React.FC = () => {
       )}
 
       {/* 1. Header Greeting & Status */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-white/10">
+      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4 rounded-3xl border border-emerald-100 bg-white p-5 text-zinc-900">
         <div>
           <div className="inline-flex items-center gap-2 px-2.5 py-0.5 rounded-full bg-emerald-950 border border-emerald-500/30 text-emerald-300 text-[11px] font-semibold mb-1.5">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
@@ -213,27 +178,6 @@ export const StudentDashboard: React.FC = () => {
 
         {/* Action Controls */}
         <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full sm:w-auto">
-          {/* Daily Presentation: Attendance Status */}
-          {isTodayPresent ? (
-            <div
-              className="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-bold text-emerald-300 bg-emerald-950/70 border border-emerald-500/40 rounded-xl shadow-2xs"
-              title="Attendance status stored to your account"
-            >
-              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-              <span>Present ({todayAttendanceRecord?.timeMarked || 'Marked'})</span>
-            </div>
-          ) : (
-            <button
-              type="button"
-              onClick={handleMarkPresentToday}
-              className="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-500 border border-emerald-400/50 rounded-xl transition-all shadow-sm active:scale-98 cursor-pointer ring-1 ring-white/20"
-              title="Click to mark today's daily presentation / attendance"
-            >
-              <CheckCircle2 className="w-3.5 h-3.5 text-white" />
-              <span>Mark Present Today</span>
-            </button>
-          )}
-
           {/* Daily Welcome Briefing Trigger */}
           <button
             type="button"
@@ -249,7 +193,7 @@ export const StudentDashboard: React.FC = () => {
           <button
             type="button"
             onClick={() => setIsChangePasswordOpen(true)}
-            className="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-zinc-200 bg-[#2e3533] border border-white/10 rounded-xl hover:bg-white/10 hover:text-white transition-all shadow-2xs cursor-pointer text-center"
+            className="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-zinc-200 bg-[#2e3533] border border-white/10 rounded-xl hover:bg-emerald-800 hover:text-white transition-all shadow-2xs cursor-pointer text-center"
             title="Change account password"
           >
             <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
@@ -258,14 +202,14 @@ export const StudentDashboard: React.FC = () => {
 
           <Link
             to="/chat"
-            className="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-zinc-200 bg-[#2e3533] border border-white/10 rounded-xl hover:bg-white/10 hover:text-white transition-all shadow-2xs text-center"
+            className="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-zinc-200 bg-[#2e3533] border border-white/10 rounded-xl hover:bg-emerald-800 hover:text-white transition-all shadow-2xs text-center"
           >
             <MessageSquare className="w-3.5 h-3.5 text-emerald-400" />
             <span>Message your teacher</span>
           </Link>
           <Link
             to="/ai-teacher"
-            className="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-zinc-200 bg-[#2e3533] border border-white/10 rounded-xl hover:bg-white/10 hover:text-white transition-all shadow-2xs text-center"
+            className="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-zinc-200 bg-[#2e3533] border border-white/10 rounded-xl hover:bg-emerald-800 hover:text-white transition-all shadow-2xs text-center"
           >
             <Compass className="w-3.5 h-3.5 text-emerald-400" />
             <span>AI Assistant</span>
@@ -273,7 +217,17 @@ export const StudentDashboard: React.FC = () => {
         </div>
       </div>
 
-{/* Daily Attendance Check-In Alert / Notification Banner (If 24h passed & not marked) */}
+      <nav aria-label="My schoolwork" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {shortcuts.map(({to, title, detail, icon: Icon}) =>
+          <Link key={to} to={to} className="group rounded-2xl border border-emerald-100 bg-white p-4 text-zinc-900 shadow-sm transition hover:border-emerald-500">
+            <div className="flex items-center justify-between text-emerald-800">
+              <Icon size={21}/><ArrowRight size={16} className="transition group-hover:translate-x-1"/>
+            </div>
+            <div className="mt-3 font-semibold">{title}</div>
+            <div className="text-xs text-slate-600">{detail}</div>
+          </Link>)}
+      </nav>
+      {attendanceError && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-rose-900">{attendanceError}</p>}
       {!isTodayPresent ? (
         <div className="p-4 rounded-3xl bg-gradient-to-r from-emerald-950 via-teal-950 to-emerald-900 border border-emerald-500/40 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xl">
           <div className="flex items-center gap-3.5">
@@ -288,7 +242,7 @@ export const StudentDashboard: React.FC = () => {
                 <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
               </div>
               <h3 className="text-sm font-bold text-white mt-1">
-                Mark Daily Presentation for {formattedToday}
+                Check in for {formattedToday}
               </h3>
               <p className="text-xs text-zinc-300">
                 Attendance check-in is stored to your account.
@@ -297,11 +251,11 @@ export const StudentDashboard: React.FC = () => {
           </div>
           <button
             type="button"
-            onClick={handleMarkPresentToday}
+            disabled={savingAttendance} onClick={handleMarkPresentToday}
             className="px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-emerald-950 font-bold text-xs shadow-md transition-all cursor-pointer shrink-0 active:scale-95 flex items-center justify-center gap-1.5"
           >
             <CheckCircle2 className="w-4 h-4 text-emerald-950" />
-            <span>Mark Present Today (1-Click)</span>
+            <span>{savingAttendance ? 'Saving…' : 'Mark present'}</span>
           </button>
         </div>
       ) : (
@@ -309,10 +263,10 @@ export const StudentDashboard: React.FC = () => {
           <div className="flex items-center gap-2">
             <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
             <span>
-              <strong>Attendance Recorded:</strong> Present today ({todayAttendanceRecord?.timeMarked || 'Marked'}) to your account.
+              <strong>Attendance Recorded:</strong> Present today ({todayAttendanceRecord?.timeMarked || 'Marked'}).
             </span>
           </div>
-          <span className="text-[10px] text-emerald-200">Local attendance</span>
+          <span className="text-[10px] text-emerald-200">Saved</span>
         </div>
       )}
 
@@ -370,7 +324,7 @@ export const StudentDashboard: React.FC = () => {
             </div>
           </div>
 
-          {/* Card 2: Monthly Performance (November 2026) */}
+          {/* Card 2: Monthly performance */}
           <div className="p-5 rounded-3xl bg-white border border-[#e1ede7] text-[#142D27] shadow-sm flex flex-col justify-between space-y-4">
             <div className="space-y-1">
               <div className="flex items-center justify-between">
@@ -385,7 +339,7 @@ export const StudentDashboard: React.FC = () => {
                 Cumulative Monthly Ledger
               </h3>
               <p className="text-xs text-[#557067]">
-                Attendance check-ins on this device and test results saved to your account.
+                Attendance check-ins and test results saved to your account.
               </p>
             </div>
 
@@ -451,7 +405,7 @@ export const StudentDashboard: React.FC = () => {
           <div>
             <div className="flex items-center gap-2">
               <h3 className="text-sm font-bold text-[#142D27] font-serif">
-                Recent Certified Marks &amp; Records
+                Recent marks
               </h3>
               <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200">
                 {results.length} Verified
@@ -491,10 +445,10 @@ export const StudentDashboard: React.FC = () => {
                   <span className={`font-extrabold px-2 py-0.5 rounded-full ${
                     r.passed ? 'text-emerald-800 bg-emerald-50 border border-emerald-200/80' : 'text-rose-800 bg-rose-50 border border-rose-200/80'
                   }`}>
-                    {r.score} / {r.maxScore || 30} ({r.grade || (r.passed ? 'Grade A' : 'Retest')})
+                    {r.score}{r.maxScore > 0 && ' / ' + r.maxScore}{r.grade && ' · ' + r.grade}
                   </span>
                   <span className={`block text-[10px] mt-0.5 ${r.passed ? 'text-[#557067]' : 'text-rose-600'}`}>
-                    {r.passed ? 'Certified Passed' : 'Retest Required'}
+                    {r.passed ? 'Passed' : 'Below pass mark'}
                   </span>
                 </div>
               </div>
@@ -503,139 +457,27 @@ export const StudentDashboard: React.FC = () => {
         )}
       </div>
 
-      {/* DYNAMIC DAILY WELCOME POPUP MODAL (Portaled to body) */}
-      {isDailyWelcomeOpen &&
-        createPortal(
-          <div
-            className="fixed inset-0 z-[100] flex items-center justify-center p-2.5 sm:p-4 bg-zinc-950/60 backdrop-blur-sm animate-in fade-in duration-200 overflow-y-auto overscroll-contain"
-            onClick={handleDismissDailyWelcome}
-          >
-            <div
-              onClick={(e) => e.stopPropagation()}
-              className="bg-white rounded-3xl border border-zinc-200 max-w-lg w-full max-h-[90dvh] sm:max-h-[88vh] shadow-2xl flex flex-col overflow-hidden text-zinc-900 my-auto animate-in zoom-in-95 duration-200"
-            >
-              {/* Header (Fixed) */}
-              <div className="shrink-0 p-4 sm:p-5 border-b border-zinc-100 bg-[#F7F9F8] flex items-start justify-between gap-3 relative">
-                <div className="space-y-1 min-w-0 flex-1">
-                  <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px] sm:text-[11px] font-bold">
-                    <Sparkles className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                    <span className="truncate">{profileContext || 'Student Dashboard'}</span>
-                  </div>
-                  <h2 className="text-lg sm:text-2xl font-bold tracking-tight font-serif text-zinc-900 truncate">
-                    Daily Briefing &bull; {studentName}
-                  </h2>
-                  <p className="text-[11px] sm:text-xs text-zinc-500 font-medium flex items-center gap-1.5 flex-wrap">
-                    <Calendar className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                    <span>{formattedToday}</span>
-                    <span className="text-zinc-300">&bull;</span>
-                    <span>{profileSession || 'Your academic details'}</span>
-                  </p>
-                </div>
-
-                {/* Close Button */}
-                <button
-                  type="button"
-                  onClick={handleDismissDailyWelcome}
-                  className="p-1.5 sm:p-2 rounded-xl text-zinc-400 hover:text-zinc-700 hover:bg-zinc-200/70 transition-colors cursor-pointer shrink-0 ml-1"
-                  aria-label="Dismiss Briefing"
-                >
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
-
-              {/* Scrollable Body */}
-              <div className="flex-1 overflow-y-auto overscroll-contain p-3.5 sm:p-5 space-y-3 sm:space-y-4">
-                {/* Daily Presentation Attendance Check-in */}
-                <div className="p-3.5 sm:p-4 rounded-2xl bg-gradient-to-r from-emerald-50 via-teal-50 to-emerald-50/70 border border-emerald-200/90 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-xs">
-                      <CheckCircle2 className="w-5 h-5" />
-                    </div>
-                    <div className="min-w-0">
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-800 block">
-                        Daily Presentation &bull; Attendance
-                      </span>
-                      <span className="text-xs font-bold text-zinc-900 block truncate">
-                        {isTodayPresent
-                          ? `Present Today (${todayAttendanceRecord?.timeMarked || 'Morning'})`
-                          : 'Daily Presence Check-In'}
-                      </span>
-                      <span className="text-[11px] text-zinc-500 block truncate">
-                        {isTodayPresent
-                          ? 'Saved to your account.'
-                          : 'Click to record attendance to your account.'}
-                      </span>
-                    </div>
-                  </div>
-                  {!isTodayPresent ? (
-                    <button
-                      type="button"
-                      onClick={handleMarkPresentToday}
-                      className="w-full sm:w-auto px-4 py-2.5 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl shadow-xs transition-colors shrink-0 cursor-pointer flex items-center justify-center gap-1.5 active:scale-98"
-                    >
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                      <span>Mark Present</span>
-                    </button>
-                  ) : (
-                    <span className="w-fit self-start sm:self-auto px-2.5 py-1 text-xs font-bold text-emerald-800 bg-white border border-emerald-300 rounded-lg shrink-0">
-                      ✓ Recorded
-                    </span>
-                  )}
-                </div>
-
-                {/* Daily Checklist Cards */}
-                <div className="space-y-2.5 sm:space-y-3">
-                  <div className="p-3.5 sm:p-4 rounded-2xl bg-zinc-50 border border-zinc-200 flex items-start gap-3">
-                    <div className="w-8 h-8 rounded-xl bg-emerald-100/80 text-emerald-800 flex items-center justify-center shrink-0 mt-0.5">
-                      <BookOpen className="w-4 h-4" />
-                    </div>
-                    <div className="flex-1 min-w-0 space-y-0.5">
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-700">
-                        Reading Quota: {todayTask?.pagesRange || '2.5 Pages Target'}
-                      </span>
-                      <h4 className="text-xs font-bold text-zinc-900">
-                        {todayTask ? `${todayTask.subjectName}: ${todayTask.title}` : 'Computer Science: Read Pages'}
-                      </h4>
-                      <p className="text-[11px] text-zinc-600 leading-relaxed">
-                        {todayTask?.description || 'Your assigned reading tasks appear here.'}
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="p-3.5 sm:p-4 rounded-2xl bg-white border border-emerald-200 flex items-start gap-3 shadow-2xs">
-                    <div className="w-8 h-8 rounded-xl bg-emerald-100 text-emerald-800 flex items-center justify-center shrink-0 mt-0.5">
-                      <Award className="w-4 h-4 text-emerald-700" />
-                    </div>
-                    <div className="flex-1 min-w-0 space-y-0.5">
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-700">
-                        Today's Assessment: {todayTest?.totalMarks || 30} Marks
-                      </span>
-                      <h4 className="text-xs font-bold text-zinc-900">
-                        {todayTest ? `${todayTest.subjectName} — ${todayTest.title}` : "Today's Assessment"}
-                      </h4>
-                      <p className="text-[11px] text-zinc-600 leading-relaxed">
-                        {todayTest?.instructions || 'Open the test to view its questions and instructions.'}
-                      </p>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* Fixed Footer */}
-              <div className="shrink-0 p-3.5 sm:p-4 border-t border-zinc-100 bg-[#F7F9F8]">
-                <button
-                  type="button"
-                  onClick={handleDismissDailyWelcome}
-                  className="w-full py-2.5 sm:py-3 px-4 rounded-xl text-xs font-bold text-white bg-emerald-700 hover:bg-emerald-800 transition-all shadow-sm active:scale-98 flex items-center justify-center gap-2 cursor-pointer"
-                >
-                  <span>Open Today's Workspace</span>
-                  <ArrowRight className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
-          </div>,
-          document.body
-        )}
+      <Modal isOpen={isDailyWelcomeOpen} onClose={handleDismissDailyWelcome}
+        title={'Daily briefing · ' + studentName} description={formattedToday}>
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-emerald-950 p-4 text-white">
+          <span className="text-sm font-semibold">{isTodayPresent ? 'Attendance recorded' : 'Daily attendance'}</span>
+          {!isTodayPresent && <button disabled={savingAttendance} onClick={handleMarkPresentToday}
+            className="rounded-xl bg-emerald-300 px-4 py-2 text-sm font-semibold text-emerald-950">
+            {savingAttendance ? 'Saving…' : 'Mark present'}
+          </button>}
+        </div>
+        {attendanceError && <p role="alert" className="text-sm text-rose-800">{attendanceError}</p>}
+        {[{ name: 'Tasks', path: '/tasks', records: todayTasks }, { name: 'Tests', path: '/tests', records: todayTests }].map(group =>
+          <Link key={group.path} to={group.path} onClick={handleDismissDailyWelcome}
+            className="block rounded-2xl border border-slate-200 p-4 hover:border-emerald-500">
+            <div className="flex items-center justify-between font-semibold">{group.name} ({group.records.length})<ArrowRight size={16}/></div>
+            {!group.records.length && <p className="mt-1 text-sm text-slate-600">Nothing scheduled today.</p>}
+            {group.records.map(item => <p className="mt-2 break-words text-sm text-slate-700" key={item.id}>
+              {item.subjectName} · {item.title}
+            </p>)}
+          </Link>)}
+        <button onClick={handleDismissDailyWelcome} className="w-full rounded-xl bg-emerald-800 p-3 text-sm font-semibold text-white">Go to dashboard</button>
+      </Modal>
 
       {/* Change Password Modal */}
       <ChangePasswordModal
@@ -647,22 +489,6 @@ export const StudentDashboard: React.FC = () => {
         }}
       />
 
-      {/* BISE DG Khan Modal */}
-
-
-      {/* PDF Textbook Reader Modal with Attached Pages */}
-      {pdfModalData?.isOpen && (
-        <PDFViewerModal
-          isOpen={true}
-          onClose={() => setPdfModalData(null)}
-          testId={pdfModalData.test?.id}
-          testTitle={pdfModalData.test?.title || pdfModalData.task?.title}
-          subjectCode={pdfModalData.test?.subjectCode || pdfModalData.task?.subjectCode}
-          subjectName={pdfModalData.test?.subjectName || pdfModalData.task?.subjectName}
-          pagesRange={pdfModalData.task?.pagesRange}
-          syllabusCoverage={pdfModalData.test?.syllabusCoverage || pdfModalData.task?.description}
-        />
-      )}
     </div>
   );
 };

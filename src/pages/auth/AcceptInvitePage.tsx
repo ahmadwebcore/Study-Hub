@@ -1,3 +1,4 @@
+import { invitationToken } from '../../lib/invitations';
 import { GoogleSignIn } from '../../components/auth/GoogleSignIn';
 import React, { useState, useEffect } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
@@ -22,9 +23,9 @@ import { StudentInvitation } from '../../types';
 const acceptInviteSchema = z
   .object({
     token: z.string().min(5, 'Invitation token is required'),
-    fullName: z.string().min(2, 'Full name must be at least 2 characters'),
-    password: z.string().min(6, 'Password must be at least 6 characters'),
-    confirmPassword: z.string().min(6, 'Confirm password must be at least 6 characters'),
+    fullName: z.string().trim().min(2, 'Full name must be at least 2 characters'),
+    password: z.string().min(8, 'Password must be at least 8 characters'),
+    confirmPassword: z.string().min(8, 'Confirm password must be at least 8 characters'),
   })
   .refine((data) => data.password === data.confirmPassword, {
     message: 'Passwords do not match',
@@ -73,14 +74,15 @@ export const AcceptInvitePage: React.FC = () => {
     setIsVerifying(true);
     setVerificationError(null);
 
-    const verified = await studentService.verifyInvitation(tok);
+    const token = invitationToken(tok);
+    const verified = token ? await studentService.verifyInvitation(token).catch(() => null) : null;
     setIsVerifying(false);
 
     if (verified) {
       setInvitation(verified);
-      setValue('token', tok);
+      setValue('token', token);
     } else {
-      setVerificationError('Invalid or expired invitation token. Please request a new invite from your instructor.');
+      setVerificationError('This link could not be verified. If you already registered, sign in. Otherwise check the link or ask your teacher for a new one.');
       setInvitation(null);
     }
   };
@@ -105,7 +107,7 @@ export const AcceptInvitePage: React.FC = () => {
     } else {
       setRegistrationMessage(requiresEmailConfirmation
         ? 'Registration received. Confirm your email using the Supabase confirmation link, then sign in to the Student Portal.'
-        : 'Your student account is linked to your teacher. Sign in to the Student Portal and complete verification.');
+        : 'Your student account is linked to your teacher. Sign in to the Student Portal with your email and password.');
     }
   };
 
@@ -130,7 +132,7 @@ export const AcceptInvitePage: React.FC = () => {
           Redeem Your Student Invitation
         </h2>
         <p className="mt-1 text-xs sm:text-sm text-[#557067]">
-          Activate your enrolled scholar account using your teacher's invite token
+          Use the private invitation your teacher shared with you.
         </p>
       </div>
 
@@ -142,15 +144,18 @@ export const AcceptInvitePage: React.FC = () => {
             <div className="space-y-4">
               <div>
                 <label className="block text-xs font-semibold text-[#142D27] mb-1">
-                  Invitation Token
+                  Invitation link or token
                 </label>
                 <div className="relative">
                   <KeyRound className="w-4 h-4 text-[#7d9990] absolute left-3.5 top-1/2 -translate-y-1/2" />
                   <input
                     type="text"
+                    aria-label="Invitation link or token"
+                    disabled={isVerifying}
+                    onKeyDown={e => { if (e.key === 'Enter' && enteredToken) void verifyToken(enteredToken); }}
                     value={enteredToken}
                     onChange={(e) => setValue('token', e.target.value)}
-                    placeholder="Paste 24-character invite token..."
+                    placeholder="Paste your invitation link or token"
                     className="w-full h-11 pl-10 pr-4 rounded-xl border border-[#e1ede7] bg-white text-xs sm:text-sm font-mono text-[#263B35] focus:outline-none focus:border-[#14B866]"
                   />
                 </div>
@@ -170,7 +175,7 @@ export const AcceptInvitePage: React.FC = () => {
                 disabled={!enteredToken || isVerifying}
                 onClick={() => verifyToken(enteredToken)}
               >
-                {isVerifying ? 'Verifying Token...' : 'Verify Invitation Token'}
+                {isVerifying ? 'Verifying Token...' : 'Check invitation'}
               </Button>
 
               <div className="text-center pt-2">
@@ -206,6 +211,7 @@ export const AcceptInvitePage: React.FC = () => {
                 </div>
               </div>
 
+              <p className="text-xs text-slate-700">This invitation works once and expires {new Date(invitation.expiresAt).toLocaleString()}.</p>
               <GoogleSignIn email={invitation.email} disabled={isSubmitting} />
               <p className="text-center text-xs text-zinc-600">Or register with a password</p>
               {submitError && (
@@ -224,7 +230,7 @@ export const AcceptInvitePage: React.FC = () => {
                   <input
                     type="text"
                     {...register('fullName')}
-                    placeholder="e.g. Ryan Patel"
+                    placeholder="Your full name"
                     className="w-full h-11 pl-10 pr-4 rounded-xl border border-[#e1ede7] bg-white text-xs sm:text-sm text-[#263B35] focus:outline-none focus:border-[#14B866]"
                   />
                 </div>
@@ -235,7 +241,7 @@ export const AcceptInvitePage: React.FC = () => {
 
               <div>
                 <label className="block text-xs font-semibold text-[#142D27] mb-1">
-                  Choose Account Password
+                  Choose a password (8+ characters)
                 </label>
                 <div className="relative">
                   <Lock className="w-4 h-4 text-[#7d9990] absolute left-3.5 top-1/2 -translate-y-1/2" />

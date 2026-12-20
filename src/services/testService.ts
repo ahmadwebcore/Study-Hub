@@ -1392,7 +1392,7 @@ export const testService = {
         const pct = item.percentage != null
           ? Number(item.percentage)
           : maxScore > 0 ? Math.round((score / maxScore) * 100) : 0;
-        const passMarks = Number(item.passing_marks ?? 0);
+        const passMarks = Number(item.passing_marks ?? item.tests?.passing_marks ?? 0);
         const isPassed = typeof item.passed === 'boolean' ? item.passed : score >= passMarks;
 
         return {
@@ -1418,7 +1418,7 @@ export const testService = {
           percentage: pct,
           passingMarks: passMarks,
           passed: isPassed,
-          grade: item.grade || (pct >= 90 ? 'A*' : pct >= 80 ? 'A' : pct >= 60 ? 'B' : 'C'),
+          grade: item.grade || '',
           rank: item.rank || '',
           feedback: item.feedback || '',
         };

@@ -49,9 +49,7 @@ export const TeacherDashboard: React.FC = () => {
   const [taskFilter, setTaskFilter] = useState<'all' | 'today' | 'awaiting' | 'approved'>('all');
   const [searchTerm, setSearchTerm] = useState('');
   const [isScheduleTestOpen, setIsScheduleTestOpen] = useState(false);
-  const [isInviteStudentOpen, setIsInviteStudentOpen] = useState(false);
   const [isChangePasswordOpen, setIsChangePasswordOpen] = useState(false);
-  const [newStudentEmail, setNewStudentEmail] = useState('');
   const [successToast, setSuccessToast] = useState<string | null>(null);
   const [approvingTask, setApprovingTask] = useState<DailyTask | null>(null);
   const [approvalFeedback, setApprovalFeedback] = useState('Work verified and approved.');
@@ -139,34 +137,6 @@ export const TeacherDashboard: React.FC = () => {
     setTimeout(() => setSuccessToast(null), 3000);
   };
 
-  const handleSendInvite = async () => {
-    if (!newStudentEmail || !newStudentEmail.includes('@')) return;
-    if (!user.id) {
-      setSuccessToast('Sign in with your teacher account before creating an invitation.');
-      return;
-    }
-
-    const { invitation, error } = await studentService.createInvitation(
-      newStudentEmail,
-      user.id,
-      '1st Year Intermediate',
-      '1st Year FA-IT (Intermediate Part 1)',
-      'BISE D.G. Khan (Dera Ghazi Khan Board)',
-      '2026-2027'
-    );
-    if (error || !invitation) {
-      setSuccessToast(`Invitation could not be created: ${error?.message || 'No invitation token was returned.'}`);
-      setTimeout(() => setSuccessToast(null), 5000);
-      return;
-    }
-
-    const invitationLink = `${window.location.origin}/accept-invite?token=${encodeURIComponent(invitation.token)}`;
-    setIsInviteStudentOpen(false);
-    setNewStudentEmail('');
-    setSuccessToast(`Invitation created for ${newStudentEmail}. Share this link: ${invitationLink}`);
-    setTimeout(() => setSuccessToast(null), 4000);
-  };
-
   const handleConfirmApproval = async () => {
     if (!approvingTask) return;
 
@@ -236,13 +206,12 @@ export const TeacherDashboard: React.FC = () => {
             <Upload className="w-3.5 h-3.5 text-emerald-400" />
             Upload Syllabus &amp; Break Tasks
           </Link>
-          <button
-            onClick={() => setIsInviteStudentOpen(true)}
+          <Link to="/students" state={{ invite: true }}
             className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-500 rounded-xl transition-all shadow-xs active:scale-95 cursor-pointer"
           >
             <UserPlus className="w-3.5 h-3.5" />
             Invite Student
-          </button>
+          </Link>
           <button
             onClick={() => setIsScheduleTestOpen(true)}
             className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-zinc-200 bg-[#2e3533] border border-white/10 rounded-xl hover:bg-white/10 hover:text-white transition-colors shadow-2xs cursor-pointer"
@@ -502,47 +471,6 @@ export const TeacherDashboard: React.FC = () => {
           </div>
         )}
       </div>
-
-      {/* Modal: Create Student Invitation */}
-      <Modal
-        isOpen={isInviteStudentOpen}
-        onClose={() => setIsInviteStudentOpen(false)}
-        title="Create Student Invitation"
-      >
-        <div className="space-y-3.5">
-          <p className="text-xs text-zinc-600">
-            Create an invitation for the student's registered email. The next step will give you a shareable signup link.
-          </p>
-
-          <div>
-            <label className="block text-xs font-medium text-zinc-700 mb-1">Student Email Address</label>
-            <input
-              type="email"
-              value={newStudentEmail}
-              onChange={(e) => setNewStudentEmail(e.target.value)}
-              placeholder="student@example.com"
-              className="w-full h-9 px-3 text-xs rounded-lg border border-zinc-200 text-zinc-900 focus:outline-none focus:border-zinc-400"
-            />
-          </div>
-
-          <div className="flex justify-end gap-2 pt-1">
-            <button
-              type="button"
-              onClick={() => setIsInviteStudentOpen(false)}
-              className="px-3 py-1.5 text-xs font-medium text-zinc-700 bg-white border border-zinc-200 rounded-lg hover:bg-zinc-50"
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              onClick={handleSendInvite}
-              className="px-3 py-1.5 text-xs font-semibold text-white bg-emerald-600 rounded-lg hover:bg-emerald-700 shadow-xs"
-            >
-              Create Invitation
-            </button>
-          </div>
-        </div>
-      </Modal>
 
       {/* Modal: Schedule Test */}
       <Modal

@@ -20,20 +20,19 @@ export const Modal: React.FC<ModalProps> = ({
   children,
   maxWidth = 'md',
 }) => {
+  const dialog = React.useRef<HTMLDialogElement>(null);
+  const label = React.useId();
   useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+    const element = dialog.current;
+    if (!isOpen || !element) return;
+    const previous = document.body.style.overflow;
+    element.showModal();
+    document.body.style.overflow = 'hidden';
+    return () => {
+      element.close();
+      document.body.style.overflow = previous;
     };
-    if (isOpen) {
-      const originalOverflow = document.body.style.overflow;
-      document.body.style.overflow = 'hidden';
-      window.addEventListener('keydown', handleKeyDown);
-      return () => {
-        document.body.style.overflow = originalOverflow || 'unset';
-        window.removeEventListener('keydown', handleKeyDown);
-      };
-    }
-  }, [isOpen, onClose]);
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
@@ -45,8 +44,11 @@ export const Modal: React.FC<ModalProps> = ({
   };
 
   return createPortal(
-    <div
-      className="fixed inset-0 z-[100] flex items-center justify-center p-2.5 sm:p-4 md:p-6 overflow-y-auto overscroll-contain bg-zinc-950/60 backdrop-blur-sm animate-in fade-in duration-200"
+    <dialog
+      ref={dialog}
+      aria-labelledby={label}
+      onCancel={event => { event.preventDefault(); onClose(); }}
+      className="fixed inset-0 z-[100] m-0 h-[100dvh] max-h-none w-full max-w-none border-0 backdrop:bg-transparent open:flex items-center justify-center p-2.5 sm:p-4 md:p-6 overflow-y-auto overscroll-contain bg-zinc-950/60 backdrop-blur-sm animate-in fade-in duration-200"
       onClick={onClose}
     >
       {/* Modal Dialog Card */}
@@ -60,7 +62,7 @@ export const Modal: React.FC<ModalProps> = ({
         {/* Fixed Header */}
         <div className="shrink-0 flex items-start justify-between p-4 sm:p-5 border-b border-[#e1ede7] bg-[#F7F9F8]">
           <div className="pr-2 min-w-0 flex-1">
-            <h3 className="text-base sm:text-lg font-bold text-[#142D27] leading-snug">{title}</h3>
+            <h3 id={label} className="text-base sm:text-lg font-bold text-[#142D27] leading-snug">{title}</h3>
             {description && <p className="text-xs text-[#557067] mt-0.5 leading-relaxed">{description}</p>}
           </div>
           <button
@@ -74,11 +76,11 @@ export const Modal: React.FC<ModalProps> = ({
         </div>
 
         {/* Scrollable Body */}
-        <div className="flex-1 overflow-y-auto overscroll-contain p-4 sm:p-6 space-y-4">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 sm:p-6 space-y-4">
           {children}
         </div>
       </div>
-    </div>,
+    </dialog>,
     document.body
   );
 };
