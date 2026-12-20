@@ -9,15 +9,9 @@ import {
   Loader2,
   X,
   Shield,
-  Smartphone,
-  Key,
-  Copy,
-  Check,
 } from 'lucide-react';
 import { authService } from '../../services/authService';
 import { useAuth } from '../../contexts/AuthContext';
-import { supabase } from '../../lib/supabase';
-import { twoFactorService } from '../../services/twoFactorService';
 
 interface ChangePasswordModalProps {
   isOpen: boolean;
@@ -31,7 +25,6 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({
   onSuccess,
 }) => {
   const { user, role } = useAuth();
-  const [activeTab, setActiveTab] = useState<'password' | 'twofactor'>('password');
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -42,19 +35,8 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({
   const [success, setSuccess] = useState(false);
   const [loading, setLoading] = useState(false);
 
-  // 2FA state
-  const [is2FAEnabled, setIs2FAEnabled] = useState(false);
-  const [totpCode, setTotpCode] = useState('');
-  const [totpError, setTotpError] = useState<string | null>(null);
-  const [totpSuccess, setTotpSuccess] = useState(false);
-  const [copiedKey, setCopiedKey] = useState(false);
-  const [totpSecret, setTotpSecret] = useState('');
-
   useEffect(() => {
     if (isOpen) {
-      supabase.auth.mfa.listFactors().then(({ data }) => {
-        setIs2FAEnabled(data?.totp.some((factor) => factor.status === 'verified') || false);
-      });
       const original = document.body.style.overflow;
       document.body.style.overflow = 'hidden';
       const handleKeyDown = (e: KeyboardEvent) => {
@@ -82,8 +64,8 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({
       return;
     }
 
-    if (newPassword.length < 6) {
-      setError('New password must contain at least 6 characters.');
+    if (newPassword.length < 8) {
+      setError('New password must contain at least 8 characters.');
       return;
     }
 
@@ -122,36 +104,6 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({
       setError('An unexpected error occurred. Please try again.');
       setLoading(false);
     }
-  };
-
-  const handleVerify2FACode = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setTotpError(null);
-
-    const clean = totpCode.trim();
-    if (clean.length !== 6) {
-      setTotpError('Please enter a full 6-digit Authenticator code.');
-      return;
-    }
-
-    const result = await twoFactorService.verifyCode(targetEmail, clean);
-    if (result.success) {
-      setIs2FAEnabled(true);
-      setTotpSuccess(true);
-      setTimeout(() => {
-        setTotpSuccess(false);
-        setTotpCode('');
-      }, 3000);
-    } else {
-      setTotpError(result.error || 'The code was not accepted. Use the authenticator connected to your account.');
-    }
-  };
-
-  const handleCopySecretKey = () => {
-    if (!totpSecret) return;
-    navigator.clipboard.writeText(totpSecret);
-    setCopiedKey(true);
-    setTimeout(() => setCopiedKey(false), 2000);
   };
 
   const getPasswordStrength = () => {
@@ -208,44 +160,6 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({
 
         {/* Scrollable Body */}
         <div className="flex-1 overflow-y-auto overscroll-contain p-5 sm:p-6 space-y-4">
-          {/* Tab Switcher: Password vs Google Authenticator */}
-          <div className="grid grid-cols-2 p-1 bg-zinc-100 rounded-xl text-xs font-semibold">
-          <button
-            type="button"
-            onClick={() => setActiveTab('password')}
-            className={`py-1.5 rounded-lg transition-all flex items-center justify-center gap-1.5 ${
-              activeTab === 'password'
-                ? 'bg-white text-zinc-900 shadow-2xs font-bold'
-                : 'text-zinc-500 hover:text-zinc-800'
-            }`}
-          >
-            <Lock className="w-3.5 h-3.5" />
-            <span>Manual Password</span>
-          </button>
-          <button
-            type="button"
-            onClick={async () => {
-              if (targetEmail) {
-                const prepared = await twoFactorService.beginChallenge(targetEmail);
-                if (prepared.error) setTotpError(prepared.error);
-                else setTotpSecret(prepared.config?.secret || '');
-              }
-              setActiveTab('twofactor');
-            }}
-            className={`py-1.5 rounded-lg transition-all flex items-center justify-center gap-1.5 ${
-              activeTab === 'twofactor'
-                ? 'bg-white text-zinc-900 shadow-2xs font-bold'
-                : 'text-zinc-500 hover:text-zinc-800'
-            }`}
-          >
-            <Smartphone className="w-3.5 h-3.5 text-emerald-600" />
-            <span>Google Authenticator (2FA)</span>
-          </button>
-        </div>
-
-        {/* TAB 1: Change Password */}
-        {activeTab === 'password' && (
-          <>
             {success ? (
               <div className="py-8 text-center space-y-2 animate-in zoom-in-95 duration-200">
                 <div className="inline-flex p-3 rounded-full bg-emerald-100 text-emerald-700 mb-1">
@@ -391,108 +305,6 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({
                 </div>
               </form>
             )}
-          </>
-        )}
-
-        {/* TAB 2: Google Authenticator (2FA) */}
-        {activeTab === 'twofactor' && (
-          <div className="space-y-4">
-            {/* Status Card */}
-            <div className="p-3.5 rounded-2xl bg-zinc-50 border border-zinc-200 flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-emerald-100 text-emerald-800 flex items-center justify-center shrink-0">
-                  <Smartphone className="w-5 h-5 text-emerald-600" />
-                </div>
-                <div>
-                  <span className="text-xs font-bold text-zinc-900 block">
-                    Two-Factor Authentication (TOTP)
-                  </span>
-                  <span className="text-[11px] text-zinc-500">
-                    Status: {is2FAEnabled ? 'Enabled & Active' : 'Currently Disabled'}
-                  </span>
-                </div>
-              </div>
-
-              <span className="text-[11px] text-zinc-500">Supabase Auth manages this factor</span>
-            </div>
-
-            {/* Google Authenticator Secret Key Setup */}
-            <div className="p-3.5 rounded-2xl bg-white border border-zinc-200 space-y-2.5">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-zinc-900 flex items-center gap-1.5">
-                  <Key className="w-3.5 h-3.5 text-emerald-600" />
-                Authenticator setup
-                </span>
-                <span className="text-[10px] text-zinc-400">RFC 6238 Standard</span>
-              </div>
-              <p className="text-[11px] text-zinc-600 leading-relaxed">
-                This account's authenticator is managed by Supabase Auth. New enrollment keys are generated per account and are never shared between users.
-              </p>
-
-              <div className="flex items-center gap-2 p-2 rounded-xl bg-zinc-100 border border-zinc-200">
-                <span className="flex-1 font-mono text-xs font-bold tracking-widest text-zinc-900 select-all truncate">
-                  {totpSecret || 'Authenticator already linked, or sign in again to enroll'}
-                </span>
-                <button
-                  type="button"
-                  onClick={handleCopySecretKey}
-                  className="px-2.5 py-1 text-xs font-semibold text-zinc-700 bg-white hover:bg-zinc-50 rounded-lg border border-zinc-200 transition-colors flex items-center gap-1 shrink-0"
-                >
-                  {copiedKey ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
-                  <span>{copiedKey ? 'Copied' : 'Copy'}</span>
-                </button>
-              </div>
-            </div>
-
-            {/* Test 6-Digit Code */}
-            <form onSubmit={handleVerify2FACode} className="space-y-2.5">
-              <label className="block text-xs font-semibold text-zinc-700">
-                Verify 6-Digit Code from Authenticator:
-              </label>
-              <div className="flex items-center gap-2">
-                <input
-                  type="text"
-                  maxLength={6}
-                  placeholder="000000"
-                  value={totpCode}
-                  onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, ''))}
-                  className="w-36 text-center tracking-widest text-sm font-mono font-bold px-3 py-2 bg-zinc-50 border border-zinc-200 rounded-xl focus:bg-white focus:border-emerald-600 focus:outline-none"
-                />
-                <button
-                  type="submit"
-                disabled={totpCode.trim().length !== 6}
-                  className="flex-1 py-2 px-3 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 rounded-xl transition-all shadow-xs"
-                >
-                  Verify &amp; Confirm
-                </button>
-              </div>
-
-              {totpSuccess && (
-                <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 flex items-center gap-2">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                  <span>Authenticator code verified successfully! 2FA is active.</span>
-                </div>
-              )}
-
-              {totpError && (
-                <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
-                  <span>{totpError}</span>
-                </div>
-              )}
-            </form>
-
-            <div className="pt-2 flex justify-end">
-              <button
-                type="button"
-                onClick={onClose}
-                className="px-4 py-2 text-xs font-semibold text-zinc-700 bg-zinc-100 hover:bg-zinc-200 rounded-xl transition-colors"
-              >
-                Close
-              </button>
-            </div>
-          </div>
-        )}
         </div>
       </div>
     </div>,

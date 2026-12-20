@@ -224,7 +224,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenMobileMenu, isSidebarColla
                   className="w-full flex items-center gap-2.5 px-3 py-2 text-xs text-zinc-700 font-medium rounded-xl hover:bg-zinc-50 hover:text-zinc-900 transition-colors"
                 >
                   <Lock className="w-4 h-4 text-emerald-600" />
-                  <span>Security & 2FA Authenticator</span>
+                  <span>Account Security</span>
                 </Link>
 
                 <button

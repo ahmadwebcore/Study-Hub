@@ -15,11 +15,16 @@ export function createLoginClient(url: string, key: string) {
 export async function publishVerifiedLogin(pending: SupabaseClient, dashboard: SupabaseClient, expectedId: string) {
   const { data: { session }, error } = await pending.auth.getSession();
   if (error || !session || session.user.id !== expectedId) return false;
-  const level = await pending.auth.mfa.getAuthenticatorAssuranceLevel(session.access_token);
-  if (level.error || level.data?.currentLevel !== 'aal2') return false;
   const result = await dashboard.auth.setSession({
     access_token: session.access_token,
     refresh_token: session.refresh_token,
   });
   return !result.error && result.data.user?.id === expectedId;
+}
+
+export function createGoogleClient(supabaseUrl: string, supabaseAnonKey: string, key: string, storage: Storage) {
+  return createClient(supabaseUrl, supabaseAnonKey, {
+    auth: { flowType: 'pkce', storage, storageKey: key,
+      autoRefreshToken: false, detectSessionInUrl: false, persistSession: true },
+  });
 }

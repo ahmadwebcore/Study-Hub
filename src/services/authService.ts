@@ -42,10 +42,6 @@ export const authService = {
     }
   },
 
-  /**
-   * Primary credentials verification (Step 1).
-   * Validates email & password strictly before presenting any 2FA challenge.
-   */
   async validateCredentials(email: string, password: string, roleMode: UserRole = 'teacher', client = supabase) {
     const cleanEmail = email.trim().toLowerCase();
     if (!isSupabaseConfigured()) {
@@ -67,13 +63,6 @@ export const authService = {
       };
     }
     return { valid: true, user: data.user, profile, error: null };
-  },
-
-  /**
-   * Complete Sign-In with validated credentials
-   */
-  async signInWithEmail(email: string, password: string, roleMode: UserRole = 'teacher') {
-    return this.validateCredentials(email, password, roleMode);
   },
 
   async signUpTeacher(email: string, password: string, fullName: string) {
@@ -105,7 +94,8 @@ export const authService = {
       return { user: null, profile: null, error: new Error('Student registration is unavailable until Supabase is configured.') };
     }
 
-    const { data, error } = await supabase.auth.signUp({
+    const registration = newLoginClient();
+    const { data, error } = await registration.auth.signUp({
       email: email.trim().toLowerCase(),
       password,
       options: {
@@ -127,17 +117,16 @@ export const authService = {
     if (!data.session) {
       return { user: data.user, profile: null, requiresEmailConfirmation: true, error: null };
     }
-    const profile = data.user ? await this.fetchUserProfile(data.user.id) : null;
+    const profile = data.user ? await this.fetchUserProfile(data.user.id, registration) : null;
     if (data.user && !profile) {
-      await supabase.auth.signOut({ scope: 'local' });
+      await registration.auth.signOut({ scope: 'local' });
       return { user: null, profile: null, error: new Error('Your student profile was not created. Confirm the Supabase signup trigger and invite migration.') };
     }
-    await supabase.auth.signOut({ scope: 'local' });
+    await registration.auth.signOut({ scope: 'local' });
     return { user: data.user, profile, requiresEmailConfirmation: false, error: null };
   },
 
   async signOut() {
-    sessionStorage.removeItem('studyhub_pending_2fa');
     if (isSupabaseConfigured()) {
       try {
         await supabase.auth.signOut({ scope: 'local' });

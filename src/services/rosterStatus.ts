@@ -8,11 +8,3 @@ export async function setRosterStatus(client: SupabaseClient, student: string, o
   }
   return { status, removed: data.removed } as const;
 }
-
-export async function requestAuthenticator(client: SupabaseClient, student: string) {
-  const { data, error } = await client.rpc('manage_student_access', { student, operation: 'authenticator' });
-  if (error || !['setup','verified'].includes(data?.mode)) throw new Error(error?.message || 'Request not saved.');
-  return data.mode === 'setup'
-    ? 'Request saved. The student can choose a fresh QR after entering their password.'
-    : 'Request saved. The student can change their authenticator in Security from a verified session.';
-}

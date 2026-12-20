@@ -9,11 +9,11 @@ function storage() {
     removeItem:(k:string)=>values.delete(k) } as unknown as Storage;
 }
 
-test('student remains verified through teacher login, dashboard reload and teacher logout',async t=>{
+test('student stays signed in through teacher login, dashboard reload and teacher logout',async t=>{
   const shared=storage(), student=storage(), teacher=storage();
   const encode=(data:object)=>Buffer.from(JSON.stringify(data)).toString('base64url');
   const credentials=(id:string)=>({
-    access_token:[encode({alg:'HS256'}),encode({sub:id,aal:'aal2',exp:Math.floor(Date.now()/1000)+3600}),encode({})].join('.'),
+    access_token:[encode({alg:'HS256'}),encode({sub:id,aal:'aal1',exp:Math.floor(Date.now()/1000)+3600}),encode({})].join('.'),
     refresh_token:'test-'+id
   });
   t.mock.method(globalThis,'fetch',async (url:string,init:RequestInit)=>{
@@ -39,7 +39,7 @@ test('student remains verified through teacher login, dashboard reload and teach
   assert.equal((await b.signOut({scope:'local'})).error,null);
   assert.equal((await b.getSession()).data.session,null);
   assert.equal((await reloaded.getSession()).data.session?.user.id,'student');
-  assert.equal((await reloaded.mfa.getAuthenticatorAssuranceLevel()).data?.currentLevel,'aal2');
+  assert.equal((await reloaded.mfa.getAuthenticatorAssuranceLevel()).data?.currentLevel,'aal1');
 });
 
 test('fresh login cannot inherit an older dashboard or its auth broadcast channel',()=>{

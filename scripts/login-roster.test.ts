@@ -1,7 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createLoginClient, publishVerifiedLogin } from '../src/services/loginSession.ts';
-import { verifyReplacement, retireAuthenticator } from '../src/services/rotateAuthenticator.ts';
+import { createGoogleClient, createLoginClient, publishVerifiedLogin } from '../src/services/loginSession.ts';
 import { setRosterStatus } from '../src/services/rosterStatus.ts';
 
 test('independent password sessions only publish the expected verified account', async t => {
@@ -23,9 +22,8 @@ test('independent password sessions only publish the expected verified account',
   await first.auth.signInWithPassword({email:'student@example.invalid',password:'test-only'});
   await second.auth.signInWithPassword({email:'teacher@example.invalid',password:'test-only'});
   assert.equal((await first.auth.getSession()).data.session?.user.id,'student');
-  assert.equal(await publishVerifiedLogin(first,target,'student'),false);
+  assert.equal(await publishVerifiedLogin(first,target,'teacher'),false);
   assert.equal((await target.auth.getSession()).data.session,null);
-  await first.auth.setSession(session('student','aal2'));
   assert.equal(await publishVerifiedLogin(first,target,'teacher'),false);
   assert.equal(await publishVerifiedLogin(first,target,'student'),true);
   assert.equal((await target.auth.getSession()).data.session?.user.id,'student');
@@ -44,27 +42,23 @@ test('removal and restore require matching database confirmation', async t => {
   assert.deepEqual(await setRosterStatus(client,'linked','restore'),{status:'active',removed:false});
 });
 
-test('replacement protects the old phone until the new code is confirmed', async () => {
-  const removed:string[]=[];
-  const all=[{id:'old',factor_type:'totp',status:'verified'},{id:'new',factor_type:'totp',status:'unverified'}];
-  const auth:any={
-    getSession:async()=>({data:{session:{user:{id:'student'}}}}),
-    refreshSession:async()=>({}),
-    mfa:{
-      getAuthenticatorAssuranceLevel:async()=>({data:{currentLevel:'aal2'}}),
-      listFactors:async()=>({data:{all}}),
-      challengeAndVerify:async({code}:any)=>{
-        if(code!=='123456') return {error:new Error('bad code')};
-        all[1].status='verified';return {};
-      },
-      unenroll:async({factorId}:any)=>{removed.push(factorId);return {}}
-    }
-  };
-  await assert.rejects(verifyReplacement(auth,'student','new','000000'));
-  await assert.rejects(retireAuthenticator(auth,'student','old','new'));
-  await assert.rejects(verifyReplacement(auth,'other','new','123456'));
-  await verifyReplacement(auth,'student','new','123456');
-  assert.deepEqual(removed,[]);
-  await retireAuthenticator(auth,'student','old','new');
-  assert.deepEqual(removed,['old']);
+test('Google redirect keeps a PKCE verifier for the returning tab only', async () => {
+  const values = new Map<string,string>();
+  const tab = {
+    setItem: (key:string, value:string) => values.set(key,value),
+    getItem: (key:string) => values.get(key) ?? null,
+    removeItem: (key:string) => values.delete(key),
+  } as unknown as Storage;
+  const client = createGoogleClient('https://example.invalid','public-test-key','oauth-tab',tab);
+  const redirectTo = 'https://school.example/login';
+  const { data, error } = await client.auth.signInWithOAuth({
+    provider:'google', options:{ redirectTo, skipBrowserRedirect:true }
+  });
+  assert.equal(error,null);
+  const url = new URL(data.url!);
+  assert.equal(url.searchParams.get('provider'),'google');
+  assert.equal(url.searchParams.get('redirect_to'),redirectTo);
+  assert.ok(url.searchParams.get('code_challenge'));
+  assert.ok(tab.getItem('oauth-tab-code-verifier'));
+  assert.equal(tab.getItem('oauth-tab'),null);
 });

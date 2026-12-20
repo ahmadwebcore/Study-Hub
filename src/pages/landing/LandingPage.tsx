@@ -66,7 +66,7 @@ export const LandingPage: React.FC = () => {
           </h1>
 
           <p className="text-base sm:text-lg text-zinc-300 max-w-lg mx-auto leading-relaxed">
-            Daily textbook targets, assignment submissions, Pakistan calendar rest days, and 2FA authentication in one place.
+            Daily textbook targets, assignment submissions, Pakistan calendar rest days, and secure sign-in in one place.
           </p>
 
           {/* ONE SINGLE HIGH-CONTRAST ACTION BUTTON */}
@@ -86,7 +86,7 @@ export const LandingPage: React.FC = () => {
       <footer className="relative z-10 w-full text-center py-6 text-xs text-zinc-400 border-t border-white/10 backdrop-blur-xs">
         <div className="max-w-4xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-2">
           <span>Global Science Academy &bull; Fatehpur (BISE DG Khan)</span>
-          <span>Google Authenticator 2FA Secured</span>
+          <span>Teacher and student sign-in</span>
         </div>
       </footer>
     </div>

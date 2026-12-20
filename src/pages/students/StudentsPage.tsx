@@ -1,5 +1,5 @@
 import { useLocation } from 'react-router-dom';
-import { requestAuthenticator, setRosterStatus } from '../../services/rosterStatus';
+import { setRosterStatus } from '../../services/rosterStatus';
 import { RecoveredStudentsPanel } from '../../components/students/RecoveredStudentsPanel';
 import React, { useState, useEffect } from 'react';
 import { useForm } from 'react-hook-form';
@@ -83,8 +83,6 @@ export const StudentsPage: React.FC = () => {
   const [selectedSubjectIds, setSelectedSubjectIds] = useState<string[]>([]);
   const [successToast, setSuccessToast] = useState<string | null>(null);
   const [generatedInviteLink, setGeneratedInviteLink] = useState<string | null>(null);
-  const [requestFor, setRequestFor] = useState<Student | null>(null);
-  const [requesting, setRequesting] = useState(false);
   const [studentToDelete, setStudentToDelete] = useState<Student | null>(null);
   const rosterVersion = React.useRef(0);
   const [statusError, setStatusError] = useState('');
@@ -538,7 +536,6 @@ export const StudentsPage: React.FC = () => {
                       >
                         Edit
                       </Button>
-                      {student.status === 'active' && <Button size="sm" variant="outline" onClick={() => { setStatusError(''); setRequestFor(student); }}>Change authenticator</Button>}
                       {!student.removed && <Button
                         variant="danger"
                         size="sm"
@@ -953,21 +950,6 @@ export const StudentsPage: React.FC = () => {
         )}
       </Modal>
 
-      {requestFor && <Modal isOpen onClose={() => setRequestFor(null)} title="Request authenticator change">
-        <p className="text-sm">Ask <strong>{requestFor.name}</strong> to change their authenticator at next sign-in. A verified phone stays linked until the student verifies a replacement. Only the student sees the QR code.</p>
-        <p className="text-xs text-slate-600">If the student lost a verified phone and has no signed-in device, contact the account administrator for identity recovery.</p>
-        {statusError && <p role="alert" className="text-rose-800">{statusError}</p>}
-        <Button isLoading={requesting} onClick={async () => {
-          setRequesting(true);
-          try {
-            const message = await requestAuthenticator(supabase, requestFor.id);
-            setRequestFor(null);
-            setSuccessToast(message);
-            setTimeout(() => setSuccessToast(null), 8000);
-          } catch (error) { setStatusError(error instanceof Error ? error.message : 'Could not send request.'); }
-          finally { setRequesting(false); }
-        }}>Send change request</Button>
-      </Modal>}
       {studentToDelete && (
         <Modal
           isOpen={!!studentToDelete}

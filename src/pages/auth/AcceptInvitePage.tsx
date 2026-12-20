@@ -1,3 +1,4 @@
+import { GoogleSignIn } from '../../components/auth/GoogleSignIn';
 import React, { useState, useEffect } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
@@ -205,6 +206,8 @@ export const AcceptInvitePage: React.FC = () => {
                 </div>
               </div>
 
+              <GoogleSignIn email={invitation.email} disabled={isSubmitting} />
+              <p className="text-center text-xs text-zinc-600">Or register with a password</p>
               {submitError && (
                 <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-xs text-rose-800 flex items-start gap-2">
                   <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />

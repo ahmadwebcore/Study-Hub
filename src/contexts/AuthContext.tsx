@@ -12,15 +12,6 @@ interface AuthContextType {
   loading: boolean;
   isConfigured: boolean;
   isDemoMode: boolean;
-  signIn: (
-    email: string,
-    password: string,
-    roleMode?: UserRole,
-  ) => Promise<{ error: Error | null }>;
-  completeTwoFactorAuth: (
-    email: string,
-    targetRole?: UserRole,
-  ) => Promise<boolean>;
   signUpTeacher: (
     email: string,
     password: string,
@@ -45,13 +36,6 @@ interface AuthContextType {
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
-
-function sanitizeProfile(
-  p: UserProfile | null,
-  _fallbackRole: UserRole,
-): UserProfile | null {
-  return p ? { ...p } : null;
-}
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
   children,
@@ -113,7 +97,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         setLoading(false);
         return;
       }
-      // A recovery / first-factor session is kept for its dedicated flow but never opens a dashboard.
+      // A recovery session is kept for its dedicated flow but never opens a dashboard.
       if (window.location.pathname === "/reset-password") {
         setLoading(false);
         return;
@@ -124,17 +108,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         setSession(null);
         setProfile(null);
         setLoading(true);
-      }
-      const { data: assurance, error } =
-        await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
-      if (!mounted || version !== generation) return;
-      if (error || assurance?.currentLevel !== "aal2") {
-        verifiedId = null;
-        setSession(null);
-        setUser(null);
-        setProfile(null);
-        setLoading(false);
-        return;
       }
       let actualProfile: UserProfile | null;
       try {
@@ -163,7 +136,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       setSession(actualProfile ? currentSession : null);
       setUser(actualProfile ? currentSession.user : null);
       setProfile(actualProfile);
-      if (actualProfile) setAuthenticatedRole(actualProfile.role);
+      if (actualProfile) {
+        setAuthenticatedRole(actualProfile.role);
+        sessionStorage.setItem("studyhub_active_role", actualProfile.role);
+      }
       setLoading(false);
     }
     if (!configured) {
@@ -193,68 +169,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       listener.subscription.unsubscribe();
     };
   }, [configured]);
-
-  const signIn = async (
-    email: string,
-    password: string,
-    roleMode: UserRole = "teacher",
-  ) => {
-    setLoading(true);
-    const {
-      user: authedUser,
-      profile: authedProfile,
-      error,
-    } = await authService.signInWithEmail(email, password, roleMode);
-    setLoading(false);
-    if (error) {
-      return { error: new Error(error.message) };
-    }
-    if (authedUser && authedProfile) {
-      return {
-        error: new Error(
-          "Password verified. Complete the second-factor challenge before opening the dashboard.",
-        ),
-      };
-    }
-    return { error: null };
-  };
-
-  const completeTwoFactorAuth = async (
-    email: string,
-    targetRole: UserRole = "teacher",
-  ): Promise<boolean> => {
-    const {
-      data: { session: activeSession },
-    } = await supabase.auth.getSession();
-    if (
-      !activeSession?.user ||
-      activeSession.user.email?.toLowerCase() !== email.toLowerCase()
-    )
-      return false;
-    const { data: assurance } =
-      await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
-    if (assurance?.currentLevel !== "aal2") return false;
-    const actualProfile = await authService.fetchUserProfile(
-      activeSession.user.id,
-    );
-    if (!actualProfile) return false;
-    if (actualProfile.role !== targetRole || (actualProfile.role === 'student' && actualProfile.status === 'inactive')) {
-      await supabase.auth.signOut({ scope: 'local' });
-      return false;
-    }
-    const authedProfile = sanitizeProfile(actualProfile, targetRole);
-    if (!authedProfile) return false;
-    sessionStorage.setItem("studyhub_2fa_verified", "true");
-    sessionStorage.removeItem("studyhub_pending_2fa");
-    setSession(activeSession);
-    setUser(activeSession.user);
-    setProfile(authedProfile);
-    setAuthenticatedRole(targetRole);
-    setDemoRole(targetRole);
-    sessionStorage.setItem("studyhub_authenticated_role", targetRole);
-    sessionStorage.setItem("studyhub_active_role", targetRole);
-    return true;
-  };
 
   const signUpTeacher = async (
     email: string,
@@ -296,7 +210,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     if (error) {
       return { error: new Error(error.message) };
     }
-    // Registration is not a verified MFA login. Continue through normal login.
+    // Registration is separate from dashboard login.
     setUser(null);
     setProfile(null);
     setSession(null);
@@ -307,7 +221,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     try {
       sessionStorage.removeItem("studyhub_active_role");
       sessionStorage.removeItem("studyhub_authenticated_role");
-      sessionStorage.removeItem("studyhub_pending_2fa");
     } catch {}
     await authService.signOut();
     setUser(null);
@@ -378,8 +291,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         loading,
         isConfigured: configured,
         isDemoMode,
-        signIn,
-        completeTwoFactorAuth,
         signUpTeacher,
         signUpStudentWithInvite,
         signOut,

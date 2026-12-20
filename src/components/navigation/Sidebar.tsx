@@ -62,7 +62,7 @@ const navSections: NavSection[] = [
     title: 'System & Tools',
     items: [
       { name: 'Platform Integrations', path: '/integrations', icon: Share2, badge: 'G-Sheets', badgeVariant: 'primary' },
-      { name: 'Settings & Security', path: '/settings', icon: ShieldCheck, badge: '2FA' },
+      { name: 'Settings & Security', path: '/settings', icon: ShieldCheck },
     ],
   },
 ];
@@ -272,7 +272,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               to="/settings"
               onClick={onCloseMobile}
               className="p-1 rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 transition-colors shrink-0"
-              title="Settings & 2FA"
+              title="Account Settings"
             >
               <ShieldCheck className="w-4 h-4 text-emerald-400" />
             </NavLink>

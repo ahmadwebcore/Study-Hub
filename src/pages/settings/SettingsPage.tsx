@@ -12,7 +12,6 @@ import { Badge } from '../../components/ui/Badge';
 import { useRole } from '../../hooks/useRole';
 import { aiStudyBotService, AIProviderConfig } from '../../services/aiStudyBotService';
 import { Cpu, Zap } from 'lucide-react';
-import { AuthenticatorChange } from '../../components/auth/AuthenticatorChange';
 import { useLocation } from 'react-router-dom';
 import { notificationService, NotificationPreferences } from '../../services/notificationService';
 import { supabase } from '../../lib/supabase';
@@ -199,7 +198,7 @@ export const SettingsPage: React.FC = () => {
           }`}
         >
           <Lock className="w-4 h-4 text-emerald-400" />
-          Security &amp; 2FA Authenticator
+          Account Security
         </button>
         <button
           onClick={() => setActiveTab('ai_engine')}
@@ -347,22 +346,21 @@ export const SettingsPage: React.FC = () => {
         </Card>
       )}
 
-      {/* Tab 4: Security & 2FA Authenticator */}
+      {/* Tab 4: Account Security */}
       {activeTab === 'security' && (
         <div className="space-y-6">
           <Card className="space-y-6">
             <CardHeader className="pb-3">
               <div>
                 <div className="flex items-center gap-2">
-                  <CardTitle>Portal Security & 2FA Authenticator</CardTitle>
+                  <CardTitle>Account Security</CardTitle>
                 </div>
                 <CardDescription>
-                  Protect your academic portal with Two-Factor Authentication (TOTP). Use Google Authenticator, Microsoft Authenticator, or Apple Passwords.
+                  Use a unique password for your academic account. Never share it with anyone.
                 </CardDescription>
               </div>
             </CardHeader>
 
-            <AuthenticatorChange key={user.id} userId={user.id} />
 
             {/* Change Password Form */}
             <div className="pt-4 border-t border-[#e1ede7] space-y-3">
