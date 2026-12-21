@@ -84,10 +84,10 @@ Deno.serve(async request => {
     }
     // Server-only exchange. No email, link, admin credential or token hash leaves this function.
     const link = await admin.auth.admin.generateLink({type:"magiclink", email:google.email});
-    if (link.error || link.data.user.id !== id) throw Error();
+    if (link.error || link.data.user.id !== id) return reply({error:"session_failed"},502);
     const auth = createClient(url, Deno.env.get("SUPABASE_ANON_KEY")!,options);
     const {data,error} = await auth.auth.verifyOtp({type:"email",token_hash:link.data.properties.hashed_token});
-    if (error || !data.session || data.user?.id !== id) throw Error();
+    if (error || !data.session || data.user?.id !== id) return reply({error:"session_failed"},502);
     return reply({access_token:data.session.access_token,refresh_token:data.session.refresh_token});
   } catch {
     return reply({error:"verification_failed"},401);

@@ -12,7 +12,11 @@ function loadGoogle() {
     const tag = document.createElement('script');
     tag.src = 'https://accounts.google.com/gsi/client';
     tag.async = true;
-    tag.onload = () => resolve((window as unknown as Window & {google:{accounts:{id:GoogleLibrary}}}).google.accounts.id);
+    tag.onload = () => {
+      const api = (window as Window & {google?:{accounts?:{id?:GoogleLibrary}}}).google?.accounts?.id;
+      if (api) resolve(api);
+      else { script = undefined; reject(new Error()); }
+    };
     tag.onerror = () => { script = undefined; reject(new Error()); };
     document.head.appendChild(tag);
   });
@@ -31,14 +35,24 @@ function GoogleButton({ onProof }: { onProof: (credential:string)=>void }) {
     loadGoogle().then(api => {
       clearTimeout(timeout);
       if (!active) return;
-      api.initialize({client_id:clientId,nonce:crypto.randomUUID(),auto_select:false,
-        callback: result => { if (active) callback.current(result.credential); }});
+      const nonce = crypto.randomUUID();
+      api.initialize({client_id:clientId,nonce,auto_select:false,
+        callback: result => {
+          if (!active) return;
+          // Reject a stale response from a different popup before it reaches the server.
+          // The Edge Function independently verifies the signature and consumes the nonce.
+          try {
+            const segment = result.credential.split('.')[1].replace(/-/g,'+').replace(/_/g,'/');
+            if (JSON.parse(atob(segment)).nonce !== nonce) throw Error();
+            callback.current(result.credential);
+          } catch { setError(true); }
+        }});
       api.renderButton(target, { type:'standard', size:'large', theme:'outline', text:'continue_with',
         shape:'pill', width:Math.min(360, target.clientWidth || 280) });
     }).catch(()=>{if(active) setError(true);});
     return () => { active = false; clearTimeout(timeout); target.replaceChildren(); };
   }, []);
-  return error ? <p role="alert">Google could not load. Check your connection and <button className="underline" onClick={()=>location.reload()}>retry</button>.</p>
+  return error ? <p role="alert">Google sign-in could not start. Allow pop-ups for Study Hub and <button className="underline" onClick={()=>location.reload()}>try again</button>.</p>
     : <div ref={ref} aria-label="Continue with Google" className="flex min-h-11 w-full justify-center"/>;
 }
 
@@ -49,6 +63,8 @@ async function exchange(body: Record<string,string>) {
     if (reason?.error === 'invite_required') throw Error('No account found. Use the invitation code from your teacher.');
     if (reason?.error === 'already_registered') throw Error('You already have an account. Sign in without an invitation.');
     if (reason?.error === 'invite_invalid') throw Error('Check the invitation and the Google account you selected.');
+    if (reason?.error === 'session_failed') throw Error('Google verified your account, but the dashboard session could not start. Try again from the login page.');
+    if (!reason) throw Error('The sign-in service could not be reached. Check your connection and retry.');
     throw Error('Could not verify this Google account. Check your selection and try again.');
   }
   return data;
