@@ -1,3 +1,5 @@
+import { watchTables } from '../../lib/watchTables';
+import { requestError } from '../../lib/requestError';
 import React, { useState, useEffect } from 'react';
 import {
   Search,
@@ -13,7 +15,6 @@ import { EmptyState } from '../../components/ui/EmptyState';
 import { ResultRecord } from '../../types';
 import { testService, extractDayAndCleanTitle } from '../../services/testService';
 import { useRole } from '../../hooks/useRole';
-import { supabase } from '../../lib/supabase';
 
 export const ResultsPage: React.FC = () => {
   const { role, user } = useRole();
@@ -22,21 +23,28 @@ export const ResultsPage: React.FC = () => {
   const [subjectFilter, setSubjectFilter] = useState('all');
   const [selectedResultDetail, setSelectedResultDetail] = useState<ResultRecord | null>(null);
 
+  const [syncError, setSyncError] = useState('');
   useEffect(() => {
-    let mounted = true;
-    const refresh = () => testService.fetchResults(role === 'student' ? user.id : undefined)
-      .then((data) => { if (mounted) setResults(data); });
-    refresh();
+    let version = 0;
+    const refresh = async () => {
+      const current = ++version;
+      try {
+        const rows = await testService.fetchResults(role === 'student' ? user.id : undefined,true);
+        if (current !== version) return;
+        setResults(rows);
+        setSelectedResultDetail(previous => rows.find(row => row.id === previous?.id) ?? null);
+        setSyncError('');
+      } catch (error) {
+        if (current === version) setSyncError(requestError(error,'Could not refresh marks.'));
+      }
+    };
+    void refresh();
     window.addEventListener('studyhub_certified_results_update', refresh);
     window.addEventListener('studyhub_tests_updated', refresh);
-    const timer = window.setInterval(refresh, 15000);
-    const channel = supabase.channel(`results-${user.id}`)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'results' }, refresh)
-      .subscribe();
+    const stop = watchTables(['results'], refresh,15000);
     return () => {
-      mounted = false;
-      window.clearInterval(timer);
-      void supabase.removeChannel(channel);
+      version++;
+      stop();
       window.removeEventListener('studyhub_certified_results_update', refresh);
       window.removeEventListener('studyhub_tests_updated', refresh);
     };
@@ -73,6 +81,7 @@ export const ResultsPage: React.FC = () => {
 
   return (
     <div className="space-y-6">
+      {syncError && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-900">{syncError} Data may be out of date. Retrying automatically.</p>}
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-white/10">
         <div>

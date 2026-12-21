@@ -342,6 +342,7 @@ export interface Submission {
   submittedAt: string;
   status: 'submitted' | 'under-review' | 'graded';
   score?: number;
+  passingMarks?: number;
   maxScore: number;
   comment?: string;
   fileName: string;

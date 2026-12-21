@@ -1,3 +1,5 @@
+import { watchTables } from '../../lib/watchTables';
+import { requestError } from '../../lib/requestError';
 import { useEffect, useState } from 'react';
 import { Copy, Mail, RefreshCw } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
@@ -12,7 +14,9 @@ export function InvitationList({ teacher, onNew }: { teacher: string; onNew: (em
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState<Invite>();
   const [notice, setNotice] = useState('');
-  const [failed, setFailed] = useState(false);
+  const [failure, setFailure] = useState('');
+  const failed = !!failure;
+  const [loaded, setLoaded] = useState(false);
   const [busy, setBusy] = useState(false);
   const [version, refresh] = useState(0);
   const [revealed, setRevealed] = useState('');
@@ -25,13 +29,14 @@ export function InvitationList({ teacher, onNew }: { teacher: string; onNew: (em
         .select('id,email,token,expiresAt:expires_at,acceptedAt:accepted_at,revokedAt:revoked_at')
         .eq('invited_by', teacher).eq('role','student').order('created_at',{ascending:false});
       if (!active || request !== sequence) return;
-      setFailed(!!error);
+      setLoaded(true);
+      setFailure(error ? requestError(error, 'Could not refresh invitations. Please retry.') : '');
+      if (error) setRevealed('');
       if (data) setItems(data);
     }
     void load();
-    const interval = window.setInterval(load, 15000);
-    window.addEventListener('focus', load);
-    return () => { active = false; clearInterval(interval); window.removeEventListener('focus', load); };
+    const stop = watchTables(['invitations'], load, 15000);
+    return () => { active = false; stop(); };
   }, [teacher, version]);
 
   async function cancel() {
@@ -63,7 +68,7 @@ export function InvitationList({ teacher, onNew }: { teacher: string; onNew: (em
   const pending = items.filter(i => invitationStatus(i) === 'Pending');
   const visible = items.filter(i => (filter === 'All' || invitationStatus(i) === filter) && matchesInvitation(i, search));
   return <details onToggle={e=>{ if (!e.currentTarget.open) { setRevealed(''); setSearch(''); setNotice(''); } }} className="rounded-2xl border border-emerald-200 bg-white p-4 text-sm text-slate-900">
-    <summary className="cursor-pointer font-semibold">Invitations · {failed ? 'Refresh needed' : pending.length + ' pending'}</summary>
+    <summary className="cursor-pointer font-semibold">Invitations · {failed ? 'Refresh needed' : !loaded ? 'Loading...' : pending.length + ' pending'}</summary>
     <div className="mt-4 flex flex-wrap gap-2">
       <input aria-label="Search invitations" placeholder="Find email, code or link" value={search} onChange={e => setSearch(e.target.value)} className="min-w-0 flex-1 rounded-xl border bg-white p-2"/>
       <select aria-label="Invitation status" value={filter} onChange={e => setFilter(e.target.value)} className="rounded-xl border bg-white p-2">
@@ -71,10 +76,10 @@ export function InvitationList({ teacher, onNew }: { teacher: string; onNew: (em
       </select>
       <button aria-label="Refresh invitations" className="rounded-xl border p-2" onClick={() => refresh(v => v+1)}><RefreshCw size={16}/></button>
     </div>
-    {failed && <p role="alert">Invitations could not be refreshed. Please try again.</p>}
+    {failed && <p role="alert">{failure}</p>}
     <p role="status" className="mt-2 break-words text-emerald-900">{notice}</p>
     <div className="max-h-80 divide-y overflow-y-auto">
-      {!failed && !visible.length && <p className="py-3 text-slate-600">No matching invitations.</p>}
+      {loaded && !failed && !visible.length && <p className="py-3 text-slate-600">No matching invitations.</p>}
       {visible.map(i => {
         const status = invitationStatus(i);
         return <div key={i.id} className="flex flex-wrap items-center justify-between gap-3 py-3">

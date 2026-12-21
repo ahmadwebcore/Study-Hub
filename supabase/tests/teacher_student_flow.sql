@@ -47,6 +47,13 @@ select pg_temp.check_flow((select count(*)=1 from public.profiles where id in(cu
 insert into public.test_paper_submissions(test_id,student_id,page_paths,page_names,page_sizes)
   values(current_setting('flow.test')::uuid,current_setting('flow.student_a')::uuid,array[current_setting('flow.student_a')||'/verification.pdf'],array['verification.pdf'],array[10]);
 insert into public.test_attempts(test_id,student_id) values(current_setting('flow.test')::uuid,current_setting('flow.student_a')::uuid);
+insert into public.test_answers(attempt_id,question_id,text_answer)
+select a.id,q.id,'draft' from public.test_attempts a join public.test_questions q on q.test_id=a.test_id
+where a.test_id=current_setting('flow.test')::uuid;
+insert into public.test_answers(attempt_id,question_id,text_answer,is_flagged_for_review)
+select a.id,q.id,'final answer',true from public.test_attempts a join public.test_questions q on q.test_id=a.test_id
+where a.test_id=current_setting('flow.test')::uuid
+on conflict(attempt_id,question_id) do update set text_answer=excluded.text_answer,is_flagged_for_review=excluded.is_flagged_for_review;
 update public.test_attempts set status='submitted' where test_id=current_setting('flow.test')::uuid;
 select set_config('request.jwt.claims', json_build_object('sub',current_setting('flow.student_b'),'role','authenticated')::text,true);
 select pg_temp.check_flow((select count(*)=0 from public.test_paper_submissions where test_id=current_setting('flow.test')::uuid), 'other student cannot read paper');
@@ -59,6 +66,9 @@ do $$ begin
 end $$;
 select set_config('request.jwt.claims', json_build_object('sub',current_setting('flow.teacher'),'role','authenticated')::text,true);
 select pg_temp.check_flow((select count(*)=2 from public.profiles where id in(current_setting('flow.student_a')::uuid,current_setting('flow.student_b')::uuid)), 'teacher sees both linked students');
+select pg_temp.check_flow((select count(*)=1 from public.test_answers ans join public.test_attempts a on ans.attempt_id=a.id
+  where a.test_id=current_setting('flow.test')::uuid and ans.text_answer='final answer' and ans.is_flagged_for_review),
+  'teacher receives final edited answer with review flag');
 select pg_temp.check_flow((select count(*)=2 from public.notifications where actor_id=current_setting('flow.student_a')::uuid and entity_type in('test_paper_submission','test_attempt')), 'teacher receives paper and online submission notifications');
 update public.test_paper_submissions set score=42,status='graded',feedback='Rollback verification',graded_by=current_setting('flow.teacher')::uuid,graded_at=now() where test_id=current_setting('flow.test')::uuid;
 do $$ begin

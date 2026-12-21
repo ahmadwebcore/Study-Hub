@@ -1,3 +1,4 @@
+import { requestError } from '../../lib/requestError';
 import { trackNewAlerts } from '../../services/newAlerts';
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
@@ -55,19 +56,24 @@ export const NotificationDropdown: React.FC = () => {
 
   const [newAlerts] = useState(trackNewAlerts);
   const refreshVersion = useRef(0);
+  const [readError, setReadError] = useState('');
+  const [refreshError, setRefreshError] = useState('');
   const [refreshing, setRefreshing] = useState(false);
   const refresh = useCallback(() => {
     const version = ++refreshVersion.current;
     setRefreshing(true);
     void notificationService.fetchNotifications(role, user.id).then(items => {
       if (version !== refreshVersion.current) return;
+      setRefreshError('');
       setNotifications(items);
       const preferences = notificationService.getPreferences(user.id);
       const fresh = newAlerts(user.id, items).find(n => notificationService.isEnabledByPreference(n, preferences));
       if (fresh && !dialog.current?.open) {
         window.dispatchEvent(new CustomEvent('studyhub_native_push_alert', { detail: fresh }));
       }
-    }).catch(() => setPushToast('Could not refresh alerts. Please retry.')).finally(() => {
+    }).catch(error => {
+      if (version === refreshVersion.current) setRefreshError(requestError(error, 'Could not refresh notifications.'));
+    }).finally(() => {
       if (version === refreshVersion.current) setRefreshing(false);
     });
     setPushStatus(notificationService.getPushPermissionStatus());
@@ -91,6 +97,7 @@ export const NotificationDropdown: React.FC = () => {
   }, [user.id]);
 
   useEffect(() => {
+    window.addEventListener('online', refresh);
     window.addEventListener('studyhub_notification_update', refresh);
     const timer = window.setInterval(refresh, 15000);
     const channel = isSupabaseConfigured() && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(user.id)
@@ -99,6 +106,7 @@ export const NotificationDropdown: React.FC = () => {
         }, refresh).subscribe()
       : null;
     return () => {
+      window.removeEventListener('online', refresh);
       window.removeEventListener('studyhub_notification_update', refresh);
       window.clearInterval(timer);
       if (channel) void supabase.removeChannel(channel);
@@ -163,14 +171,16 @@ export const NotificationDropdown: React.FC = () => {
   const markAllAsRead = async (e: React.MouseEvent) => {
     e.stopPropagation();
     const saved = await notificationService.markAllAsRead(role, user.id).catch(() => false);
-    if (!saved) { setPushToast('Could not save read status. Please retry.'); return; }
+    if (!saved) { setReadError('Could not save read status. Please retry.'); return; }
+    setReadError('');
     setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
   };
 
   const handleMarkItemRead = async (e: React.MouseEvent, id: string) => {
     e.stopPropagation();
     const saved = await notificationService.markAsRead(id, user.id).catch(() => false);
-    if (!saved) { setPushToast('Could not save read status. Please retry.'); return; }
+    if (!saved) { setReadError('Could not save read status. Please retry.'); return; }
+    setReadError('');
     setNotifications((prev) =>
       prev.map((n) => (n.id === id ? { ...n, read: true } : n))
     );
@@ -420,7 +430,9 @@ export const NotificationDropdown: React.FC = () => {
 
               {/* Notifications List (Smooth Native Scroll, Zero Overflow Glitches) */}
               <div className="flex-1 overflow-y-auto p-3 space-y-2.5 overscroll-contain bg-zinc-50/50">
-                {filteredNotifications.length === 0 ? (
+                {readError && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-xs text-rose-900">{readError}</p>}
+                {refreshError && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-xs text-rose-900">{refreshError} <button onClick={refresh} className="underline">Retry</button></p>}
+                {filteredNotifications.length === 0 && refreshError ? null : filteredNotifications.length === 0 && refreshing ? <p role="status">Loading notifications...</p> : filteredNotifications.length === 0 ? (
                   <div className="py-12 text-center space-y-2">
                     <div className="w-10 h-10 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-center mx-auto text-emerald-600 shadow-2xs">
                       <CheckCheck className="w-5 h-5" />

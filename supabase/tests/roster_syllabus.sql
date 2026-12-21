@@ -28,6 +28,10 @@ begin
       from public.subjects s left join public.syllabus_units u on u.subject_id=s.id
       left join public.syllabus_topics k on k.unit_id=u.id where s.teacher_id=r.teacher_id;
     if actual <> expected then raise exception 'Syllabus mismatch % vs %',actual,expected; end if;
+    if exists(select from public.tests t where t.created_by is distinct from r.teacher_id
+        or (t.assigned_to is not null and t.assigned_to<>r.id)) then raise exception 'Test outside class'; end if;
+    if exists(select from public.subjects s where s.teacher_id is distinct from r.teacher_id)
+      then raise exception 'Subject outside class'; end if;
     if exists(select from public.invitations) then raise exception 'Student can list invitations'; end if;
     if exists(select from public.topic_progress where student_id<>r.id) then raise exception 'Progress not private'; end if;
     execute 'reset role';

@@ -1,3 +1,5 @@
+import { watchTables } from '../../lib/watchTables';
+import { requestError } from '../../lib/requestError';
 import { InvitationList } from '../../components/students/InvitationList';
 import { invitationLink, invitationToken } from '../../lib/invitations';
 import { useLocation } from 'react-router-dom';
@@ -93,29 +95,32 @@ export const StudentsPage: React.FC = () => {
   const [statusError, setStatusError] = useState('');
   const [isDeleting, setIsDeleting] = useState(false);
 
+  const [rosterError, setRosterError] = useState('');
+  const [loaded, setLoaded] = useState(false);
   useEffect(() => {
     let mounted = true;
+    setLoaded(false);
+    setStudents([]);
+    setSubjects([]);
     const refresh = async () => {
       const version = ++rosterVersion.current;
-      const [studentsData, subjectsData] = await Promise.all([
-      studentService.fetchStudents(user.id, true),
-      subjectService.fetchSubjects(),
-      ]);
-      if (mounted && version === rosterVersion.current) {
-        setStudents(studentsData || []);
-        if (subjectsData && subjectsData.length > 0) setSubjects(subjectsData);
+      try {
+        const [rows, courses] = await Promise.all([
+          studentService.fetchStudents(user.id, true, true),
+          subjectService.fetchSubjects({throwOnError:true}),
+        ]);
+        if (!mounted || version !== rosterVersion.current) return;
+        setStudents(rows);
+        setSubjects(courses);
+        setRosterError('');
+        setLoaded(true);
+      } catch (error) {
+        if (mounted && version === rosterVersion.current) setRosterError(requestError(error, 'Could not refresh student records. Retrying automatically.'));
       }
     };
-    refresh();
-    const timer = window.setInterval(refresh, 15000);
-    const channel = supabase.channel(`student-roster-${user.id}`)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles', filter: `teacher_id=eq.${user.id}` }, refresh)
-      .subscribe();
-    return () => {
-      mounted = false;
-      window.clearInterval(timer);
-      void supabase.removeChannel(channel);
-    };
+    void refresh();
+    const stop = watchTables(['profiles','student_subjects','subjects','results'], refresh, 15000);
+    return () => { mounted = false; stop(); };
   }, [user.id]);
 
   const {
@@ -294,6 +299,7 @@ export const StudentsPage: React.FC = () => {
   return (
     <div className="space-y-6 rounded-2xl bg-[#F7F9F8] p-4 text-[#142D27] sm:p-6">
 
+      {rosterError && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-rose-900">{rosterError} {loaded && 'Showing the last loaded records.'}</p>}
       {statusError && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-rose-900">{statusError}</p>}
       {/* Toast Notification */}
       {successToast && (
@@ -326,7 +332,7 @@ export const StudentsPage: React.FC = () => {
           <div className="flex items-center gap-2">
             <h1 className="text-2xl font-bold text-[#142D27]">Student access</h1>
             <Badge variant="primary" size="sm" dot>
-              {students.filter(s => s.status === 'active').length} Active Students
+              {loaded ? students.filter(s => s.status === 'active').length + ' Active Students' : rosterError ? 'Unavailable' : 'Loading...'}
             </Badge>
           </div>
           <p className="text-sm text-[#557067] mt-1">
@@ -428,7 +434,7 @@ export const StudentsPage: React.FC = () => {
       </div>
 
       {/* Students List Grid */}
-      {filteredStudents.length > 0 ? (
+      {!loaded ? null : filteredStudents.length > 0 ? (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {filteredStudents.map((student) => (
             <Card key={student.id} hoverable className="p-5 flex flex-col justify-between">

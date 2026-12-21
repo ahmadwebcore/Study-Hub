@@ -1,3 +1,5 @@
+import { watchTables } from '../../lib/watchTables';
+import { requestError } from '../../lib/requestError';
 import React, { useState, useEffect } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -47,6 +49,7 @@ export const TeacherDashboard: React.FC = () => {
   const [recentPaperSubmissions, setRecentPaperSubmissions] = useState<Submission[]>([]);
   const [taskFilter, setTaskFilter] = useState<'all' | 'today' | 'awaiting' | 'approved'>('all');
   const [searchTerm, setSearchTerm] = useState('');
+  const [scheduleError,setScheduleError] = useState('');
   const [isScheduleTestOpen, setIsScheduleTestOpen] = useState(false);
   const [successToast, setSuccessToast] = useState<string | null>(null);
   const [approvingTask, setApprovingTask] = useState<DailyTask | null>(null);
@@ -58,31 +61,38 @@ export const TeacherDashboard: React.FC = () => {
     setTasks(taskService.getTasks());
   };
 
+  const [syncError, setSyncError] = useState('');
   useEffect(() => {
-    loadTasks();
-    testService.fetchTests().then((t) => setTests(t || []));
-    studentService.fetchStudents(user.id).then(setStudents);
-    subjectService.fetchSubjects().then(setSubjects);
-    const loadPaperSubmissions = () => submissionService.fetchSubmissions()
-      .then((submissions) => setRecentPaperSubmissions(submissions.filter((submission) => submission.recordType === 'test_paper')));
-    loadPaperSubmissions();
-    const loadAttempts = () => testService.fetchTeacherTestAttempts(user.id).then(setRecentAttempts).catch(() => setRecentAttempts([]));
-    loadAttempts();
-    const handleUpdate = () => {
+    let sequence = 0;
+    const handleUpdate = async () => {
+      const version = ++sequence;
       loadTasks();
-      testService.fetchTests().then((t) => setTests(t || []));
-      studentService.fetchStudents(user.id).then(setStudents);
-      subjectService.fetchSubjects().then(setSubjects);
-      loadPaperSubmissions();
-      loadAttempts();
+      try {
+        const [tests, roster, subjects, submissions, attempts] = await Promise.all([
+          testService.fetchTests(undefined,true), studentService.fetchStudents(user.id,false,true),
+          subjectService.fetchSubjects({throwOnError:true}), submissionService.fetchSubmissions(true),
+          testService.fetchTeacherTestAttempts(user.id)
+        ]);
+        if (version !== sequence) return;
+        setTests(tests);
+        setStudents(roster);
+        setSubjects(subjects);
+        setRecentPaperSubmissions(submissions.filter(row => row.recordType === 'test_paper'));
+        setRecentAttempts(attempts);
+        setSyncError('');
+      } catch (error) {
+        if (version === sequence) setSyncError(requestError(error,'Could not refresh the teacher dashboard.'));
+      }
     };
+    void handleUpdate();
     window.addEventListener('studyhub_tests_updated', handleUpdate);
     window.addEventListener('studyhub_tasks_updated', handleUpdate);
     window.addEventListener('studyhub_submissions_updated', handleUpdate);
     window.addEventListener('studyhub_notification_update', handleUpdate);
-    const refreshTimer = window.setInterval(handleUpdate, 15000);
+    const stop = watchTables(['profiles','tests','results','subjects','test_attempts','test_paper_submissions'],handleUpdate,15000);
     return () => {
-      window.clearInterval(refreshTimer);
+      sequence++;
+      stop();
       window.removeEventListener('studyhub_tests_updated', handleUpdate);
       window.removeEventListener('studyhub_tasks_updated', handleUpdate);
       window.removeEventListener('studyhub_submissions_updated', handleUpdate);
@@ -124,11 +134,12 @@ export const TeacherDashboard: React.FC = () => {
       createdBy: user.id,
     });
     if (error || !test) {
-      setSuccessToast(error?.message || 'Test was not saved.');
+      setScheduleError(requestError(error,'Could not save this test. Check the subject and dates.'));
       return;
     }
 
-    setTests((previous) => [test, ...previous]);
+    setTests((previous) => [test, ...previous.filter(t=>t.id!==test.id)]);
+    setScheduleError('');
     setIsScheduleTestOpen(false);
     reset();
     setSuccessToast(`Test "${data.title}" saved to the database.`);
@@ -168,6 +179,7 @@ export const TeacherDashboard: React.FC = () => {
 
   return (
     <div className="space-y-6 font-sans max-w-6xl mx-auto">
+      {syncError && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-900">{syncError} Data may be out of date. Retrying automatically.</p>}
       {/* Toast Notification */}
       {successToast && (
         <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 flex items-center justify-between text-xs font-semibold shadow-xs">
@@ -476,6 +488,7 @@ export const TeacherDashboard: React.FC = () => {
         onClose={() => setIsScheduleTestOpen(false)}
         title="Schedule Assessment"
       >
+        {scheduleError && <p role="alert" className="text-rose-800">{scheduleError}</p>}
         <form onSubmit={handleSubmit(onScheduleTest)} className="space-y-3.5">
           <div>
             <label className="block text-xs font-medium text-zinc-700 mb-1">Title</label>

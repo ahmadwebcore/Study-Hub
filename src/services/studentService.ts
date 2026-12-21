@@ -2,7 +2,7 @@ import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { Student, StudentInvitation } from '../types';
 
 export const studentService = {
-  async fetchStudents(teacherId?: string, includeInactive = false): Promise<Student[]> {
+  async fetchStudents(teacherId?: string, includeInactive = false, strict = false): Promise<Student[]> {
     if (!isSupabaseConfigured()) return [];
 
     try {
@@ -26,6 +26,7 @@ export const studentService = {
           .select('student_id, score, max_score, percentage')
           .in('student_id', data.map((item) => item.id));
         if (resultError) {
+          if (strict) throw resultError;
           console.error('Unable to load linked student marks:', resultError.message);
         } else {
           (resultRows || []).forEach((result) => {
@@ -79,6 +80,7 @@ export const studentService = {
         };
       });
     } catch (error) {
+      if (strict) throw error;
       console.error('Unable to load connected student profiles:', error);
       return [];
     }
@@ -184,10 +186,10 @@ export const studentService = {
 
   async verifyInvitation(token: string): Promise<StudentInvitation | null> {
     if (!isSupabaseConfigured()) {
-      return null;
+      throw new Error('Service unavailable');
     }
 
-    const { data, error } = await supabase
+    const { data, error, status } = await supabase
       .rpc('verify_student_invitation', { invitation_token: token.trim() })
       .maybeSingle<{
         id: string; email: string; role: 'student' | 'teacher'; token: string;
@@ -195,7 +197,8 @@ export const studentService = {
         academic_session: string; accepted_at: string | null; expires_at: string; created_at: string;
       }>();
 
-    if (error || !data) {
+    if (error) throw { code: error.code, message: error.message, status };
+    if (!data) {
       return null;
     }
 

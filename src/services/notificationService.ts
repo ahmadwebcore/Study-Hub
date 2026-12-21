@@ -317,7 +317,7 @@ class NotificationService {
     const persistent = /^[0-9a-f-]{36}$/i.test(id) && Boolean(userId);
     if (persistent) {
       const { error } = await supabase.from('notifications').update({ read_at: new Date().toISOString() })
-        .eq('id', id).eq('recipient_id', userId!);
+        .eq('id', id).eq('recipient_id', userId!).select('id').single();
       if (error) return false;
     }
     this.load();

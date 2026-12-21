@@ -1,3 +1,4 @@
+import { requestError } from '../../lib/requestError';
 import { useEffect, useRef, useState } from 'react';
 import { supabase } from '../../lib/supabase';
 
@@ -90,11 +91,18 @@ async function exchange(body: Record<string,string>) {
   const { data, error } = await supabase.functions.invoke('study-hub-google',{ body });
   if (error) {
     const reason = error.context instanceof Response ? await error.context.json().catch(()=>null) : null;
+    if (reason?.error === 'account_unavailable') throw Error('Your dashboard access is inactive. Ask your teacher to check Student Access.');
+    if (reason?.error === 'wrong_identity') throw Error('Use the Google account linked to this profile.');
+    if (reason?.error === 'invite_email') throw Error('This invitation is for a different Google account. Choose the invited email.');
+    if (reason?.error === 'enrollment_failed') throw Error('Could not confirm registration. Sign in again before requesting another invitation.');
+    if (reason?.error === 'auth_unavailable') throw Error('The sign-in service is temporarily unavailable. Please try again shortly.');
+    if (reason?.error === 'expired_proof') throw Error('Google verification expired. Select your account again.');
+    if (reason?.error === 'unsupported_email') throw Error('Choose a Gmail or verified Google Workspace account.');
     if (reason?.error === 'invite_required') throw Error('No account found. Use the invitation code from your teacher.');
     if (reason?.error === 'already_registered') throw Error('You already have an account. Sign in without an invitation.');
-    if (reason?.error === 'invite_invalid') throw Error('Check the invitation and the Google account you selected.');
+    if (reason?.error === 'invite_invalid') throw Error('This invitation is no longer valid. Check the code with your teacher.');
     if (reason?.error === 'session_failed') throw Error('Google verified your account, but the dashboard session could not start. Try again from the login page.');
-    if (!reason) throw Error('The sign-in service could not be reached. Check your connection and retry.');
+    if (!reason || error.context?.status === 429) throw Error(requestError(error.context || error, 'The sign-in service could not be reached. Check your connection and retry.'));
     throw Error('Could not verify this Google account. Check your selection and try again.');
   }
   return data;

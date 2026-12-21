@@ -127,7 +127,7 @@ export const syllabusService = {
     if (updates.unitNumber !== undefined) payload.unit_number = updates.unitNumber;
     if (updates.sortOrder !== undefined) payload.sort_order = updates.sortOrder;
 
-    const { error } = await supabase.from('syllabus_units').update(payload).eq('id', chapterId);
+    const { error } = await supabase.from('syllabus_units').update(payload).eq('id', chapterId).select('id').single();
     if (error) return { success: false, error: new Error(error.message) };
     return { success: true, error: null };
   },
@@ -135,7 +135,7 @@ export const syllabusService = {
   async deleteChapter(chapterId: string): Promise<{ success: boolean; error: Error | null }> {
     if (!isSupabaseConfigured()) return { success: false, error: new Error('Database is not configured.') };
 
-    const { error } = await supabase.from('syllabus_units').delete().eq('id', chapterId);
+    const { error } = await supabase.from('syllabus_units').delete().eq('id', chapterId).select('id').single();
     if (error) return { success: false, error: new Error(error.message) };
     return { success: true, error: null };
   },
@@ -208,7 +208,7 @@ export const syllabusService = {
     if (updates.attachmentUrl !== undefined) payload.attachment_url = updates.attachmentUrl;
     if (updates.sortOrder !== undefined) payload.sort_order = updates.sortOrder;
 
-    const { error } = await supabase.from('syllabus_topics').update(payload).eq('id', topicId);
+    const { error } = await supabase.from('syllabus_topics').update(payload).eq('id', topicId).select('id').single();
     if (error) return { success: false, error: new Error(error.message) };
     return { success: true, error: null };
   },
@@ -216,7 +216,7 @@ export const syllabusService = {
   async deleteTopic(topicId: string): Promise<{ success: boolean; error: Error | null }> {
     if (!isSupabaseConfigured()) return { success: false, error: new Error('Database is not configured.') };
 
-    const { error } = await supabase.from('syllabus_topics').delete().eq('id', topicId);
+    const { error } = await supabase.from('syllabus_topics').delete().eq('id', topicId).select('id').single();
     if (error) return { success: false, error: new Error(error.message) };
     return { success: true, error: null };
   },
@@ -267,11 +267,12 @@ export const syllabusService = {
 
       if (uploadError) throw uploadError;
 
-      await supabase
+      const { error: attachmentError } = await supabase
         .from('syllabus_topics')
         .update({ attachment_name: file.name, attachment_url: storagePath })
-        .eq('id', topicId);
+        .eq('id', topicId).select('id').single();
 
+      if (attachmentError) throw attachmentError;
       return { url: storagePath, error: null };
     } catch (err: any) {
       return { url: null, error: new Error(err.message) };

@@ -1,3 +1,5 @@
+import { watchTables } from '../../lib/watchTables';
+import { requestError } from '../../lib/requestError';
 import React, { useState, useEffect } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -68,38 +70,63 @@ export const SyllabusPage: React.FC = () => {
   const [manualTaskDate, setManualTaskDate] = useState<string>(new Date().toISOString().slice(0, 10));
 
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [loadError, setLoadError] = useState('');
+  const [saveError, setSaveError] = useState('');
   const [retry, setRetry] = useState(0);
+  const mutation = React.useRef(false);
+  const refreshVersion = React.useRef(0);
+  const modalOpen = isChapterModalOpen || editingTopic || activeUnitForTopic || deletingChapter || deletingTopic || isManualTaskModalOpen;
+  useEffect(() => { setSaveError(''); }, [modalOpen]);
 
   useEffect(() => {
     if (!user?.id) return;
     let mounted = true;
-    setLoadState('loading');
-    setSubjects([]);
-    setSyllabusList([]);
-    setSelectedSubjectId('');
-    setSelectedChapterId('all');
-    subjectService.fetchSubjects({ throwOnError: true }).then(data => {
-      if (!mounted) return;
-      setSubjects(data);
-      if (data.length) setSelectedSubjectId(data[0].id);
-      else setLoadState('ready');
-    }).catch(() => { if (mounted) setLoadState('error'); });
-    return () => { mounted = false; };
-  }, [user?.id, retry]);
-
-  useEffect(() => {
-    if (!selectedSubjectId || !user?.id) return;
-    let mounted = true;
-    setLoadState('loading');
-    setSyllabusList([]);
-    syllabusService.fetchHierarchicalSyllabus(selectedSubjectId, user.id).then(data => {
-      if (mounted) {
-        setSyllabusList(data);
+    async function refresh() {
+      if (mutation.current) return;
+      const version = ++refreshVersion.current;
+      try {
+        const courses = await subjectService.fetchSubjects({throwOnError:true});
+        if (!mounted || version !== refreshVersion.current) return;
+        setSubjects(courses);
+        if (!courses.some(course => course.id === selectedSubjectId)) {
+          setSelectedSubjectId(courses[0]?.id || '');
+          setSelectedChapterId('all');
+          setSyllabusList([]);
+          if (courses.length) return;
+        }
+        const units = courses.length ? await syllabusService.fetchHierarchicalSyllabus(selectedSubjectId, user.id) : [];
+        if (!mounted || version !== refreshVersion.current) return;
+        setSyllabusList(units);
+        setSelectedChapterId(previous => units.some(unit => unit.id === previous) ? previous : 'all');
         setLoadState('ready');
+        setLoadError('');
+      } catch (error) {
+        if (!mounted || version !== refreshVersion.current) return;
+        setLoadState(state => state === 'ready' ? state : 'error');
+        setLoadError(requestError(error, 'Could not load the syllabus or progress.'));
       }
-    }).catch(() => { if (mounted) setLoadState('error'); });
-    return () => { mounted = false; };
-  }, [selectedSubjectId, user?.id]);
+    }
+    void refresh();
+    const stop = watchTables(['subjects','syllabus_units','syllabus_topics','topic_progress'],refresh);
+    return () => { mounted = false; stop(); };
+  }, [selectedSubjectId, user.id, retry]);
+
+  async function save(action: () => Promise<void>) {
+    if (mutation.current) return;
+    mutation.current = true;
+    ++refreshVersion.current;
+    setSaveError('');
+    setSuccessToast(null);
+    try {
+      await action();
+    } catch (error) {
+      setSaveError(requestError(error, 'Could not confirm this change. Check the latest records before trying again.'));
+    } finally {
+      mutation.current = false;
+      setRetry(n => n+1);
+    }
+  }
+  const failure = saveError && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-900">{saveError}</p>;
 
   const currentSubject = subjects.find((s) => s.id === selectedSubjectId) || subjects[0];
 
@@ -166,7 +193,7 @@ export const SyllabusPage: React.FC = () => {
     else nextStatus = 'not_started';
 
     const result = await syllabusService.updateStudentTopicProgress(user.id, topic.id, nextStatus);
-    if (result.error) { setSuccessToast(result.error.message); return; }
+    if (result.error) throw result.error;
     setSyllabusList((prev) =>
       prev.map((unit) => {
         if (unit.id !== unitId) return unit;
@@ -201,11 +228,12 @@ export const SyllabusPage: React.FC = () => {
   // Chapter Handlers
   const onSaveChapter = async (data: ChapterFormData) => {
     if (editingChapter) {
-      await syllabusService.updateChapter(editingChapter.id, {
+      const { error } = await syllabusService.updateChapter(editingChapter.id, {
         title: data.title,
         unitNumber: data.unitNumber,
         description: data.description,
       });
+      if (error) throw error;
 
       setSyllabusList((prev) =>
         prev.map((u) =>
@@ -215,14 +243,16 @@ export const SyllabusPage: React.FC = () => {
         )
       );
       setEditingChapter(null);
+      setIsChapterModalOpen(false);
       setSuccessToast(`Chapter "${data.title}" updated.`);
     } else {
-      const { chapter } = await syllabusService.createChapter({
+      const { chapter, error } = await syllabusService.createChapter({
         subjectId: selectedSubjectId,
         title: data.title,
         description: data.description,
         unitNumber: data.unitNumber,
       });
+      if (error || !chapter) throw error;
       if (chapter) {
         setSyllabusList((prev) => [...prev, chapter]);
       }
@@ -236,7 +266,8 @@ export const SyllabusPage: React.FC = () => {
 
   const handleDeleteChapter = async () => {
     if (!deletingChapter) return;
-    await syllabusService.deleteChapter(deletingChapter.id);
+    const { error } = await syllabusService.deleteChapter(deletingChapter.id);
+    if (error) throw error;
     setSyllabusList((prev) => prev.filter((u) => u.id !== deletingChapter.id));
     const title = deletingChapter.title;
     setDeletingChapter(null);
@@ -247,12 +278,13 @@ export const SyllabusPage: React.FC = () => {
   // Topic Handlers
   const onSaveTopic = async (data: TopicFormData) => {
     if (editingTopic) {
-      await syllabusService.updateTopic(editingTopic.topic.id, {
+      const { error } = await syllabusService.updateTopic(editingTopic.topic.id, {
         title: data.title,
         description: data.description,
         estimatedHours: data.estimatedHours,
         notesContent: data.notesContent,
       });
+      if (error) throw error;
 
       setSyllabusList((prev) =>
         prev.map((unit) => {
@@ -276,7 +308,7 @@ export const SyllabusPage: React.FC = () => {
       setEditingTopic(null);
       setSuccessToast(`Topic "${data.title}" updated.`);
     } else if (activeUnitForTopic) {
-      const { topic } = await syllabusService.createTopic({
+      const { topic, error } = await syllabusService.createTopic({
         unitId: activeUnitForTopic.id,
         title: data.title,
         description: data.description,
@@ -284,6 +316,7 @@ export const SyllabusPage: React.FC = () => {
         notesContent: data.notesContent,
       });
 
+      if (error || !topic) throw error;
       if (topic) {
         setSyllabusList((prev) =>
           prev.map((unit) => {
@@ -301,7 +334,8 @@ export const SyllabusPage: React.FC = () => {
 
   const handleDeleteTopic = async () => {
     if (!deletingTopic) return;
-    await syllabusService.deleteTopic(deletingTopic.topic.id);
+    const { error } = await syllabusService.deleteTopic(deletingTopic.topic.id);
+    if (error) throw error;
     setSyllabusList((prev) =>
       prev.map((unit) => {
         if (unit.id !== deletingTopic.unitId) return unit;
@@ -338,6 +372,8 @@ export const SyllabusPage: React.FC = () => {
 
   return (
     <div className="space-y-6">
+      {!modalOpen && failure}
+      {loadError && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-rose-900">{loadError} {loadState === 'ready' && 'Showing the last loaded syllabus.'} <button className="underline" onClick={() => setRetry(n => n+1)}>Retry</button></p>}
       {/* Toast Notification */}
       {successToast && (
         <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 flex items-center justify-between text-xs font-semibold shadow-subtle animate-in slide-in-from-top duration-200">
@@ -404,6 +440,8 @@ export const SyllabusPage: React.FC = () => {
               <select
                 value={selectedSubjectId}
                 onChange={(e) => {
+                  setLoadState('loading');
+                  setSyllabusList([]);
                   setSelectedSubjectId(e.target.value);
                   setSelectedTopicStatus('all');
                   setSelectedChapterId('all');
@@ -526,11 +564,7 @@ export const SyllabusPage: React.FC = () => {
       {/* Chapters & Topics List */}
       <div className="space-y-5">
         {loadState === 'loading' ? <p role="status">Loading syllabus...</p>
-          : loadState === 'error' ? (
-            <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-rose-900">
-              Could not load your syllabus or progress. <button className="font-semibold underline" onClick={() => setRetry(n => n+1)}>Try again</button>
-            </div>
-          ) : displayedSyllabusList.length > 0 ? (
+          : loadState === 'error' ? null : displayedSyllabusList.length > 0 ? (
           displayedSyllabusList.map((unit) => (
             <Card key={unit.id} className="p-5 sm:p-6">
               {/* Chapter Header */}
@@ -615,7 +649,7 @@ export const SyllabusPage: React.FC = () => {
                   return (
                     <div
                       key={topic.id}
-                      onClick={() => handleToggleTopic(unit.id, topic)}
+                      onClick={() => save(() => handleToggleTopic(unit.id, topic))}
                       className={`p-3.5 sm:p-4 rounded-2xl border transition-all space-y-2.5 cursor-pointer select-none ${
                         status === 'completed'
                           ? 'bg-[#e8f8f0]/40 border-[#14B866]/30 text-[#142D27]'
@@ -740,7 +774,8 @@ export const SyllabusPage: React.FC = () => {
         title={editingChapter ? 'Edit Chapter Unit' : 'Create Syllabus Chapter'}
         description={`Configure modular chapter for ${currentSubject?.name}.`}
       >
-        <form onSubmit={handleChapterSubmit(onSaveChapter)} className="space-y-4">
+        {failure}
+        <form onSubmit={handleChapterSubmit(data => save(() => onSaveChapter(data)))} className="space-y-4">
           <div className="grid grid-cols-4 gap-3">
             <div className="col-span-1">
               <label className="block text-xs font-semibold text-[#142D27] mb-1">Unit #</label>
@@ -793,7 +828,8 @@ export const SyllabusPage: React.FC = () => {
         title={editingTopic ? 'Edit Syllabus Topic' : 'Add Checkpoint Topic'}
         description="Configure topic title, study duration, and conceptual notes."
       >
-        <form onSubmit={handleTopicSubmit(onSaveTopic)} className="space-y-4">
+        {failure}
+        <form onSubmit={handleTopicSubmit(data => save(() => onSaveTopic(data)))} className="space-y-4">
           <div>
             <label className="block text-xs font-semibold text-[#142D27] mb-1">Topic Title</label>
             <input
@@ -882,6 +918,7 @@ export const SyllabusPage: React.FC = () => {
         title="Confirm Chapter Removal"
         description="Are you sure you wish to delete this chapter?"
       >
+        {failure}
         <div className="space-y-4">
           <p className="text-xs text-[#557067]">
             Deleting <strong>"{deletingChapter?.title}"</strong> will remove all underlying topics and student checkpoint progress.
@@ -890,7 +927,7 @@ export const SyllabusPage: React.FC = () => {
             <Button variant="ghost" size="sm" onClick={() => setDeletingChapter(null)}>
               Cancel
             </Button>
-            <Button variant="danger" size="sm" onClick={handleDeleteChapter}>
+            <Button variant="danger" size="sm" onClick={() => save(handleDeleteChapter)}>
               Confirm Delete
             </Button>
           </div>
@@ -904,6 +941,7 @@ export const SyllabusPage: React.FC = () => {
         title="Confirm Topic Removal"
         description="Are you sure you wish to delete this topic?"
       >
+        {failure}
         <div className="space-y-4">
           <p className="text-xs text-[#557067]">
             Deleting <strong>"{deletingTopic?.topic.title}"</strong> will remove this checkpoint from the syllabus tree.
@@ -912,7 +950,7 @@ export const SyllabusPage: React.FC = () => {
             <Button variant="ghost" size="sm" onClick={() => setDeletingTopic(null)}>
               Cancel
             </Button>
-            <Button variant="danger" size="sm" onClick={handleDeleteTopic}>
+            <Button variant="danger" size="sm" onClick={() => save(handleDeleteTopic)}>
               Confirm Delete
             </Button>
           </div>
@@ -925,7 +963,8 @@ export const SyllabusPage: React.FC = () => {
         onClose={() => setIsManualTaskModalOpen(false)}
         title="Add Custom Study Target"
       >
-        <form onSubmit={handleCreateManualTask} className="space-y-3.5">
+        {failure}
+        <form onSubmit={e => { e.preventDefault(); void save(() => handleCreateManualTask(e)); }} className="space-y-3.5">
           <div>
             <label className="block text-xs font-medium text-zinc-700 mb-1">Task Target Title</label>
             <input

@@ -1,6 +1,7 @@
+import { requestError } from '../../lib/requestError';
 import { GoogleSignIn } from '../../components/auth/GoogleSignIn';
 import { invitationToken } from '../../lib/invitations';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
 import { GraduationCap, KeyRound, CheckCircle, AlertCircle } from 'lucide-react';
 import { Button } from '../../components/ui/Button';
@@ -16,28 +17,52 @@ export function AcceptInvitePage() {
   const [isVerifying, setIsVerifying] = useState(false);
   const [verificationError, setVerificationError] = useState<string | null>(null);
 
-  const verifyToken = async (tok: string) => {
+  const request = useRef(0);
+  const verifyToken = async (input: string) => {
+    const version = ++request.current;
     setIsVerifying(true);
     setVerificationError(null);
-
-    const token = invitationToken(tok);
-    const verified = token ? await studentService.verifyInvitation(token).catch(() => null) : null;
-    setIsVerifying(false);
-
-    if (verified) {
+    setInvitation(null);
+    try {
+      const token = invitationToken(input);
+      if (!token) {
+        setVerificationError('Enter an invitation code or a complete invitation link.');
+        return;
+      }
+      const verified = await studentService.verifyInvitation(token);
+      if (version !== request.current) return;
+      if (!verified) {
+        setVerificationError('This code is invalid, expired, cancelled or already used. If you registered before, sign in with Google.');
+        return;
+      }
       setInvitation(verified);
       setToken(token);
-    } else {
-      setVerificationError('This link could not be verified. If you already registered, sign in. Otherwise check the link or ask your teacher for a new one.');
-      setInvitation(null);
+    } catch (error) {
+      if (version === request.current) setVerificationError(requestError(error,'Could not check your invitation. Try again in a moment.'));
+    } finally {
+      if (version === request.current) setIsVerifying(false);
     }
   };
 
   useEffect(() => {
-    if (!tokenParam) return;
-    const timer = window.setTimeout(() => void verifyToken(tokenParam), 0);
-    return () => clearTimeout(timer);
+    setInvitation(null);
+    setToken(tokenParam);
+    setVerificationError(null);
+    setIsVerifying(false);
+    if (tokenParam) void verifyToken(tokenParam);
+    return () => { ++request.current; };
   }, [tokenParam]);
+
+  useEffect(() => {
+    if (!invitation) return;
+    const remaining = Date.parse(invitation.expiresAt) - Date.now();
+    if (remaining > 2147483647) return;
+    const timer = window.setTimeout(() => {
+      setInvitation(null);
+      setVerificationError('This invitation expired. Ask your teacher for a new code.');
+    }, Math.max(0, remaining));
+    return () => window.clearTimeout(timer);
+  }, [invitation]);
 
   return (
     <div className="min-h-screen bg-[#F7F9F8] flex flex-col justify-center py-12 sm:px-6 lg:px-8 font-sans">
@@ -81,7 +106,7 @@ export function AcceptInvitePage() {
                     disabled={isVerifying}
                     onKeyDown={e => { if (e.key === 'Enter' && enteredToken) void verifyToken(enteredToken); }}
                     value={enteredToken}
-                    onChange={(e) => setToken(e.target.value)}
+                    onChange={(e) => { setToken(e.target.value); setVerificationError(null); }}
                     placeholder="Paste your invitation code or link"
                     className="w-full h-11 pl-10 pr-4 rounded-xl border border-[#e1ede7] bg-white text-xs sm:text-sm font-mono text-[#263B35] focus:outline-none focus:border-[#14B866]"
                   />

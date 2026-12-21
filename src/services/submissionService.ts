@@ -6,7 +6,7 @@ export const submissionService = {
   /**
    * Fetch all submissions (or student's own)
    */
-  async fetchSubmissions(): Promise<Submission[]> {
+  async fetchSubmissions(strict = false): Promise<Submission[]> {
     if (!isSupabaseConfigured()) return [];
 
     try {
@@ -17,12 +17,13 @@ export const submissionService = {
         .order('submitted_at', { ascending: false }),
         supabase
           .from('test_paper_submissions')
-          .select('*, tests:test_id(title, total_marks, subjects:subject_id(name, code)), profiles:student_id(full_name, email, avatar_url)')
+          .select('*, tests:test_id(title, total_marks, passing_marks, subjects:subject_id(name, code)), profiles:student_id(full_name, email, avatar_url)')
           .order('submitted_at', { ascending: false }),
       ]);
 
       if (assignmentResult.error) throw assignmentResult.error;
       if (testPaperResult.error) {
+        if (strict) throw testPaperResult.error;
         console.error('Unable to load handwritten test papers. Apply the test paper submissions migration:', testPaperResult.error.message);
       }
 
@@ -42,7 +43,7 @@ export const submissionService = {
           minute: '2-digit',
         }),
         status: item.status,
-        score: item.score,
+        score: item.score == null ? undefined : Number(item.score),
         maxScore: item.assignments?.total_marks || 30,
         comment: item.comment,
         fileName: item.file_name,
@@ -71,6 +72,7 @@ export const submissionService = {
           submittedAt: new Date(item.submitted_at).toLocaleString(),
           status: item.status,
           score: item.score == null ? undefined : Number(item.score),
+          passingMarks: item.tests?.passing_marks == null ? undefined : Number(item.tests.passing_marks),
           maxScore: Number(item.tests?.total_marks) || 30,
           comment: item.comment || undefined,
           fileName,
@@ -85,6 +87,7 @@ export const submissionService = {
       return [...assignmentSubmissions, ...testPaperSubmissions]
         .sort((a, b) => Date.parse(b.submittedAt) - Date.parse(a.submittedAt));
     } catch (error) {
+      if (strict) throw error;
       console.error('Unable to load submissions from Supabase:', error);
       return [];
     }

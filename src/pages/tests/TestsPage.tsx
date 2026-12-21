@@ -1,3 +1,6 @@
+import { draftQueue } from '../../lib/draftQueue';
+import { watchTables } from '../../lib/watchTables';
+import { requestError } from '../../lib/requestError';
 import React, { useState, useEffect } from 'react';
 
 import { createPortal } from 'react-dom';
@@ -80,10 +83,22 @@ export const TestsPage: React.FC = () => {
   const [remainingSeconds, setRemainingSeconds] = useState<number>(5400); // 90 mins
   const [isSubmitConfirmOpen, setIsSubmitConfirmOpen] = useState(false);
   const [activeAttemptId, setActiveAttemptId] = useState<string>('');
-  const [uploadedSheets, setUploadedSheets] = useState<
-    { id: string; name: string; url: string; previewUrl?: string }[]
-  >([]);
-  const [studentRetestNotes, setStudentRetestNotes] = useState('');
+  const drafts = React.useRef<TestAnswer[]>([]);
+  const writer = React.useRef<ReturnType<typeof draftQueue<TestAnswer>> | null>(null);
+  const [draftStatus,setDraftStatus] = useState('');
+  const submitting = React.useRef(false);
+  const [finalizing,setFinalizing] = useState(false);
+  const uploading = React.useRef(false);
+  const [uploadBusy,setUploadBusy] = useState(false);
+  const previews = React.useRef(new Map<string,string>());
+  useEffect(() => () => {
+    previews.current.forEach(url => URL.revokeObjectURL(url));
+    previews.current.clear();
+  }, [activeExamTest]);
+  const currentAnswer = examAnswers[currentQuestionIndex];
+  const uploadedSheets = (currentAnswer?.fileUrl || '').split(';').filter(Boolean).map(path => ({
+    id:path, url:path, name:path.split('/').pop()?.replace(/^[0-9a-f-]{36}_/i,'') || 'Sheet', previewUrl:previews.current.get(path),
+  }));
 
   // Question Creator state (Teacher)
   const [newQText, setNewQText] = useState('');
@@ -97,22 +112,33 @@ export const TestsPage: React.FC = () => {
     { text: 'Option D', isCorrect: false },
   ]);
 
-  const loadData = () => {
-    Promise.all([
-      testService.fetchTests(role === 'student' ? user.id : undefined),
-      subjectService.fetchSubjects(),
-      studentService.fetchStudents(),
-    ]).then(([testsData, subjectsData, studentsData]) => {
-      setTests(testsData || []);
-      setSubjects(subjectsData);
-      setStudents(studentsData || []);
-    });
+  const [syncError, setSyncError] = useState('');
+  const [writeError, setWriteError] = useState('');
+  const version = React.useRef(0);
+  const loadData = async () => {
+    const current = ++version.current;
+    try {
+      const [rows,courses,roster] = await Promise.all([
+        testService.fetchTests(role === 'student' ? user.id : undefined,true),
+        subjectService.fetchSubjects({throwOnError:true}),
+        role === 'teacher' ? studentService.fetchStudents(user.id,false,true) : [],
+      ]);
+      if (current !== version.current) return;
+      setTests(rows);
+      setSubjects(courses);
+      setStudents(roster);
+      setSyncError('');
+    } catch(error) {
+      if (current === version.current) setSyncError(requestError(error,'Could not refresh the test list.'));
+    }
   };
-
-  // Load Data
   useEffect(() => {
-    loadData();
+    void loadData();
+    const stop = watchTables(['tests','subjects','test_attempts','results','profiles'],loadData);
+    return () => { version.current++; stop(); };
   }, [role, user.id]);
+  useEffect(() => { setWriteError(''); }, [isScheduleModalOpen,addQuestionModalTest,activeExamTest]);
+  const failure = writeError && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-900">{writeError}</p>;
 
   // Lock body scroll when activeExamTest is open
   useEffect(() => {
@@ -159,23 +185,20 @@ export const TestsPage: React.FC = () => {
     }
   }, [watchedSubjectId]);
 
-  // Exam Countdown Timer
+  // Read the current attempt and answers on expiry, not the first render's closure.
   useEffect(() => {
     if (!activeExamTest) return;
-
-    const timer = setInterval(() => {
-      setRemainingSeconds((prev) => {
-        if (prev <= 1) {
-          clearInterval(timer);
-          handleAutoSubmitExam();
-          return 0;
-        }
-        return prev - 1;
-      });
+    const deadline = Date.now() + (activeExamTest.durationMinutes || 60) * 60000;
+    const timer = window.setInterval(() => {
+      const seconds = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+      setRemainingSeconds(seconds);
+      if (!seconds) clearInterval(timer);
     }, 1000);
-
     return () => clearInterval(timer);
   }, [activeExamTest]);
+  useEffect(() => {
+    if (activeExamTest && remainingSeconds === 0 && !uploadBusy) void handleConfirmSubmitExam();
+  }, [activeExamTest, remainingSeconds, uploadBusy]);
 
   // Format Timer mm:ss
   const formatTime = (secs: number) => {
@@ -189,7 +212,7 @@ export const TestsPage: React.FC = () => {
     setIsScheduling(true);
     const selectedSubj = subjects.find((s) => s.id === data.subjectId);
     if (!selectedSubj) {
-      setSuccessToast('Select a subject loaded from the database.');
+      setWriteError('Select a subject loaded from the database.');
       setIsScheduling(false);
       return;
     }
@@ -212,12 +235,12 @@ export const TestsPage: React.FC = () => {
     });
 
     if (error || !test) {
-      setSuccessToast(error?.message || 'The test could not be saved.');
+      setWriteError(error?.message || 'The test could not be saved.');
       setIsScheduling(false);
       return;
     }
 
-    setTests((prev) => [test, ...prev]);
+    setTests((prev) => [test, ...prev.filter(t=>t.id!==test.id)]);
 
     setIsScheduling(false);
     setIsScheduleModalOpen(false);
@@ -232,18 +255,18 @@ export const TestsPage: React.FC = () => {
   const handleStartExam = async (testItem: TestItem) => {
     const fullTest = await testService.fetchTestById(testItem.id, user.id);
     if (!fullTest) {
-      setSuccessToast('This test could not be loaded from the database. Refresh and try again.');
+      setWriteError('This test could not be loaded from the database. Refresh and try again.');
       return;
     }
     const testToUse = ensureQuestionsForTest(fullTest);
     if (!testToUse.questions?.length) {
-      setSuccessToast('Your teacher has not added online questions for this test yet.');
+      setWriteError('Your teacher has not added online questions for this test yet.');
       return;
     }
 
     const { attempt, error } = await testService.startAttempt(testToUse.id, user.id);
     if (error || !attempt) {
-      setSuccessToast(error?.message || 'The test attempt could not be saved.');
+      setWriteError(error?.message || 'The test attempt could not be saved.');
       return;
     }
     setActiveAttemptId(attempt.id);
@@ -263,143 +286,111 @@ export const TestsPage: React.FC = () => {
     });
 
     setExamAnswers(initialAnswers);
-    setUploadedSheets([]);
-    setStudentRetestNotes('');
+    drafts.current = initialAnswers;
+    setDraftStatus('');
+    const queue = draftQueue<TestAnswer>(answer => testService.saveAnswer(attempt.id,answer), (pending,failed) => {
+      if (writer.current !== queue) return;
+      setDraftStatus(failed ? 'Some edits are not saved. Keep this tab open. Submit will retry all answers.' : pending ? 'Saving answers...' : 'Answers saved.');
+    });
+    writer.current = queue;
     setRemainingSeconds((testToUse.durationMinutes || 60) * 60);
     setCurrentQuestionIndex(0);
     setActiveExamTest(testToUse);
   };
 
-  // Upload Solution Sheets via Camera or Gallery
+  const changeAnswer = (questionId: string, patch: Partial<TestAnswer>) => {
+    if (!activeExamTest || submitting.current) return;
+    const previous = drafts.current.find(a => a.questionId === questionId);
+    if (!previous) return;
+    const answer = {...previous, ...patch};
+    drafts.current = drafts.current.map(a => a.questionId === questionId ? answer : a);
+    setExamAnswers(drafts.current);
+    writer.current?.enqueue(answer);
+  };
+  const handleUpdateCurrentAnswer = (patch: Partial<TestAnswer>) => {
+    if (currentAnswer) changeAnswer(currentAnswer.questionId,patch);
+  };
   const handleUploadFiles = async (files: FileList | null) => {
-    if (!files || files.length === 0 || !activeExamTest) return;
-
-    for (let i = 0; i < files.length; i++) {
-      const file = files[i];
-      const previewUrl = file.type.startsWith('image/') ? URL.createObjectURL(file) : undefined;
-      const { path, error } = await submissionService.uploadSubmissionFile(file, user.id, `tests/${activeExamTest.id}`);
-      if (error || !path) {
-        if (previewUrl) URL.revokeObjectURL(previewUrl);
-        setSuccessToast(error?.message || `Could not upload ${file.name}.`);
-        continue;
+    if (!files?.length || !activeExamTest || !currentAnswer || uploading.current || submitting.current) return;
+    const id = currentAnswer.questionId;
+    const batch = Array.from(files);
+    setWriteError('');
+    uploading.current = true;
+    setUploadBusy(true);
+    try {
+      for (const file of batch) {
+        const {path,error} = await submissionService.uploadSubmissionFile(file,user.id,'tests/' + activeExamTest.id);
+        if (error || !path) {
+          setWriteError(requestError(error,'Could not upload ' + file.name + '. Please retry.'));
+          continue;
+        }
+        if (file.type.startsWith('image/')) previews.current.set(path,URL.createObjectURL(file));
+        const old = drafts.current.find(a=>a.questionId === id)?.fileUrl;
+        changeAnswer(id,{fileUrl:[old,path].filter(Boolean).join(';')});
       }
-
-      const newSheet = {
-        id: `sheet_${Date.now()}_${i}`,
-        name: file.name,
-        url: path,
-        previewUrl,
-      };
-
-      setUploadedSheets((prev) => [...prev, newSheet]);
-
-      // Connect to active question if file_upload
-      const currQ = activeExamTest.questions?.[currentQuestionIndex];
-      if (currQ) {
-        handleUpdateCurrentAnswer({
-          fileUrl: newSheet.url,
-          fileName: newSheet.name,
-        });
-      }
+    } catch(error) {
+      setWriteError(requestError(error,'Sheet upload interrupted. Review the attachments before submitting.'));
+    } finally {
+      uploading.current = false;
+      setUploadBusy(false);
     }
-
-    setSuccessToast(`Solution sheet(s) attached via Camera/Gallery!`);
-    setTimeout(() => setSuccessToast(null), 3000);
   };
-
   const handleRemoveSheet = (id: string) => {
-    setUploadedSheets((prev) => prev.filter((s) => s.id !== id));
-  };
-
-  // Update Answer
-  const handleUpdateCurrentAnswer = (updates: Partial<TestAnswer>) => {
-    if (!activeExamTest) return;
-    const currQ = activeExamTest.questions?.[currentQuestionIndex];
-    if (!currQ) return;
-
-    setExamAnswers((prev) =>
-      prev.map((ans) =>
-        ans.questionId === currQ.id ? { ...ans, ...updates } : ans
-      )
-    );
-
-    // Save answer to server
-    testService.saveAnswer(activeAttemptId, {
-      questionId: currQ.id,
-      ...updates,
-    });
+    handleUpdateCurrentAnswer({fileUrl:uploadedSheets.filter(sheet=>sheet.id !== id).map(sheet=>sheet.url).join(';')});
   };
 
   const handleConfirmSubmitExam = async () => {
-    if (!activeExamTest) return;
-
-    // Attach any uploaded sheets / retest notes to answers
-    const finalAnswers = [...examAnswers];
-    if (uploadedSheets.length > 0) {
-      const fileUrls = uploadedSheets.map((s) => s.url).join(';');
-      const fileNames = uploadedSheets.map((s) => s.name).join(', ');
-      const fileQ = activeExamTest.questions?.find((q) => q.questionType === 'file_upload');
-      if (fileQ) {
-        const existingIdx = finalAnswers.findIndex((a) => a.questionId === fileQ.id);
-        const combinedNotes = studentRetestNotes
-          ? `${studentRetestNotes}\nAttached Sheets: ${fileNames}`
-          : `Attached Sheets: ${fileNames}`;
-        if (existingIdx >= 0) {
-          finalAnswers[existingIdx] = {
-            ...finalAnswers[existingIdx],
-            fileUrl: fileUrls,
-            fileName: fileNames,
-            textAnswer: finalAnswers[existingIdx].textAnswer
-              ? `${finalAnswers[existingIdx].textAnswer}\n${combinedNotes}`
-              : combinedNotes,
-          };
-        }
+    if (!activeExamTest || submitting.current) return;
+    if (uploading.current) { setWriteError('Wait for the upload to finish.'); return; }
+    submitting.current = true;
+    setFinalizing(true);
+    setWriteError('');
+    try {
+      await writer.current?.flush();
+      const finalAnswers = drafts.current;
+      const result = await testService.submitAttempt(activeAttemptId, activeExamTest, finalAnswers, user.name || 'Student');
+      if (result.error || !result.attempt) {
+        setWriteError(result.error?.message || 'The test submission could not be saved.');
+        return;
       }
+
+      setTests((prev) =>
+        prev.map((t) =>
+          t.id === activeExamTest.id
+            ? {
+                ...t,
+                status: 'ongoing',
+                myAttempt: {
+                  id: activeAttemptId,
+                  testId: t.id,
+                  studentId: user.id,
+                  startedAt: '',
+                  status: 'submitted',
+                },
+              }
+            : t
+        )
+      );
+
+      const testTitle = activeExamTest.title;
+
+      setActiveExamTest(null);
+      setIsSubmitConfirmOpen(false);
+      setSuccessToast(
+        `Assessment "${testTitle}" saved and sent to your teacher for review.`
+      );
+      setTimeout(() => setSuccessToast(null), 5000);
+    } finally {
+      submitting.current = false;
+      setFinalizing(false);
     }
-
-    const result = await testService.submitAttempt(activeAttemptId, activeExamTest, finalAnswers, user.name || 'Student');
-    if (result.error || !result.attempt) {
-      setSuccessToast(result.error?.message || 'The test submission could not be saved.');
-      return;
-    }
-
-    setTests((prev) =>
-      prev.map((t) =>
-        t.id === activeExamTest.id
-          ? {
-              ...t,
-              status: 'ongoing',
-              myAttempt: {
-                id: activeAttemptId,
-                testId: t.id,
-                studentId: user.id,
-                startedAt: '',
-                status: 'submitted',
-              },
-            }
-          : t
-      )
-    );
-
-    const testTitle = activeExamTest.title;
-
-    setActiveExamTest(null);
-    setIsSubmitConfirmOpen(false);
-    setSuccessToast(
-      `Assessment "${testTitle}" saved and sent to your teacher for review.`
-    );
-    setTimeout(() => setSuccessToast(null), 5000);
-  };
-
-  const handleAutoSubmitExam = () => {
-    handleConfirmSubmitExam();
   };
 
   // Add Question Submit (Teacher)
   const handleAddQuestionSubmit = async () => {
     if (!addQuestionModalTest) return;
 
-    await testService.addQuestion({
+    const saved = await testService.addQuestion({
       testId: addQuestionModalTest.id,
       questionText: newQText,
       questionType: newQType,
@@ -412,6 +403,11 @@ export const TestsPage: React.FC = () => {
           : undefined,
     });
 
+    if (!saved.success) {
+      setWriteError(requestError(saved.error,saved.error?.message || 'Could not save the question.'));
+      return;
+    }
+    void loadData();
     setSuccessToast(`New question added to ${addQuestionModalTest.title}!`);
     setAddQuestionModalTest(null);
     setNewQText('');
@@ -423,6 +419,8 @@ export const TestsPage: React.FC = () => {
 
   return (
     <div className="space-y-6">
+      {syncError && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-900">{syncError} Data may be out of date. Retrying automatically.</p>}
+      {!activeExamTest && !addQuestionModalTest && !isScheduleModalOpen && failure}
       {/* Toast Alert */}
       {successToast && (
         <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-[#142D27] flex items-center justify-between text-xs font-semibold shadow-sm animate-in slide-in-from-top duration-200">
@@ -478,6 +476,8 @@ export const TestsPage: React.FC = () => {
         createPortal(
           <div className="fixed inset-0 z-[100] bg-zinc-950/65 backdrop-blur-md flex items-center justify-center p-2.5 sm:p-5 pt-8 sm:pt-6 pb-6 overflow-y-auto overscroll-contain animate-in fade-in duration-200">
             <div className="bg-white rounded-3xl w-full max-w-4xl max-h-[94dvh] sm:max-h-[88vh] flex flex-col shadow-2xl border border-zinc-200 overflow-hidden text-zinc-900 my-auto">
+        {failure}
+              {(draftStatus || finalizing || uploadBusy) && <p role="status" className="px-4 py-2 text-xs">{finalizing ? 'Submitting answers...' : uploadBusy ? 'Uploading sheets...' : draftStatus}</p>}
               {/* Exam Header */}
               <div className="px-5 py-3.5 bg-[#142D27] text-white flex items-center justify-between shrink-0">
                 <div className="flex items-center gap-2.5 min-w-0">
@@ -530,7 +530,7 @@ export const TestsPage: React.FC = () => {
                       }
                     }}
                     className="p-1.5 rounded-xl text-white/70 hover:text-white hover:bg-white/10 transition-colors"
-                    aria-label="Exit examination"
+                    disabled={finalizing || uploadBusy} aria-label="Exit examination"
                     title="Exit Examination"
                   >
                     <X className="w-5 h-5" />
@@ -591,8 +591,7 @@ export const TestsPage: React.FC = () => {
                             ans &&
                             (ans.selectedOptionId ||
                               (ans.textAnswer && ans.textAnswer.length > 0) ||
-                              ans.fileUrl ||
-                              uploadedSheets.length > 0);
+                              ans.fileUrl);
                           const isCurrent = idx === currentQuestionIndex;
                           const isFlagged = ans?.isFlaggedForReview;
 
@@ -837,8 +836,8 @@ export const TestsPage: React.FC = () => {
                                   </label>
                                   <textarea
                                     rows={2}
-                                    value={studentRetestNotes}
-                                    onChange={(e) => setStudentRetestNotes(e.target.value)}
+                                    value={currentAnswer?.textAnswer || ''}
+                                    onChange={(e) => handleUpdateCurrentAnswer({textAnswer:e.target.value})}
                                     placeholder="e.g. Corrected the schedule table and redrew the downward sloping curve with axes labeled as instructed..."
                                     className="w-full p-2.5 text-xs rounded-xl border border-[#e1ede7] bg-white focus:outline-none focus:border-[#14B866]"
                                   />
@@ -907,6 +906,7 @@ export const TestsPage: React.FC = () => {
         title="Finalize Test Submission"
         description="Are you sure you want to finish this examination? You cannot modify answers after submission."
       >
+        {failure}
         <div className="space-y-4">
           <div className="p-3.5 rounded-xl bg-[#F7F9F8] border border-[#e1ede7] text-xs space-y-1.5">
             <div className="flex justify-between text-[#557067]">
@@ -947,7 +947,7 @@ export const TestsPage: React.FC = () => {
             <Button
               variant="primary"
               size="sm"
-              onClick={handleConfirmSubmitExam}
+              disabled={finalizing || uploadBusy} onClick={handleConfirmSubmitExam}
             >
               Submit Now
             </Button>
@@ -962,6 +962,7 @@ export const TestsPage: React.FC = () => {
         title="Schedule Academic Assessment"
         description="Configure unit diagnostic assessments or term examinations."
       >
+        {failure}
         <form onSubmit={handleSubmit(onScheduleSubmit)} className="space-y-4">
           <div>
             <label className="block text-xs font-semibold text-[#142D27] mb-1">
@@ -1135,6 +1136,7 @@ export const TestsPage: React.FC = () => {
         title={addQuestionModalTest ? `Add Question: ${addQuestionModalTest.title}` : 'Add Question'}
         description="Attach MCQ, Short Answer, or File Upload questions to this test."
       >
+        {failure}
         <div className="space-y-4">
           <div>
             <label className="block text-xs font-semibold text-[#142D27] mb-1">Question Type</label>

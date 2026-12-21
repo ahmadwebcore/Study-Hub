@@ -1,3 +1,5 @@
+import { watchTables } from '../../lib/watchTables';
+import { requestError } from '../../lib/requestError';
 import React, { useState, useEffect } from 'react';
 import { Modal } from '../../components/ui/Modal';
 import {
@@ -42,17 +44,22 @@ export const StudentDashboard: React.FC = () => {
   const todayStr = attendanceService.getTodayString();
   const reminderKey = 'studyhub-briefing-' + user.id;
 
+  const [syncError, setSyncError] = useState('');
   useEffect(() => {
     let sequence = 0;
     let scheduled: number | undefined;
     const load = async () => {
       const request = ++sequence;
-      const [scheduledTests, marks] = await Promise.all([
-        testService.fetchTests(user.id), testService.fetchResults(user.id),
-      ]);
-      if (request === sequence) {
+      try {
+        const [scheduledTests, marks] = await Promise.all([
+          testService.fetchTests(user.id,true), testService.fetchResults(user.id,true),
+        ]);
+        if (request !== sequence) return;
         setTests(scheduledTests);
         setResults(marks);
+        setSyncError('');
+      } catch (error) {
+        if (request === sequence) setSyncError(requestError(error,'Could not refresh tests and marks.'));
       }
     };
     const handleUpdate = () => {
@@ -65,11 +72,13 @@ export const StudentDashboard: React.FC = () => {
     const events = ['studyhub_tests_updated', 'studyhub_tasks_updated', 'studyhub_attendance_updated',
       'studyhub_submissions_updated', 'studyhub_notification_update', 'studyhub_certified_results_update', 'storage', 'focus'];
     events.forEach(name => window.addEventListener(name, handleUpdate));
+    const stop = watchTables(['tests','results','test_attempts','test_paper_submissions'], handleUpdate);
     const initial = window.setTimeout(() => {
       handleUpdate();
       setIsDailyWelcomeOpen(!attendanceService.isTodayMarked() && localStorage.getItem(reminderKey) !== todayStr);
     }, 0);
     return () => {
+      stop();
       clearTimeout(initial);
       sequence++;
       clearTimeout(scheduled);
@@ -146,6 +155,7 @@ export const StudentDashboard: React.FC = () => {
 
   return (
     <div className="space-y-7 font-sans w-full pb-12">
+      {syncError && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-900">{syncError} Data may be out of date. Retrying automatically.</p>}
       {/* Toast Notification */}
       {successToast && (
         <div className="p-3.5 rounded-2xl bg-white border border-emerald-300 text-zinc-900 flex items-center justify-between text-xs font-semibold shadow-md animate-in fade-in duration-150">

@@ -808,6 +808,16 @@ export function ensureQuestionsForTest(test: TestItem): TestItem {
   return test;
 }
 
+function answerRow(attemptId: string, answer: TestAnswer) {
+  return {
+    attempt_id: attemptId, question_id: answer.questionId,
+    selected_option_id: answer.selectedOptionId || null,
+    text_answer: answer.textAnswer || null,
+    file_url: answer.fileUrl || null,
+    is_flagged_for_review: answer.isFlaggedForReview || false,
+  };
+}
+
 export const testService = {
   async fetchTeacherTestAttempts(teacherId?: string): Promise<TeacherTestAttempt[]> {
     // Demo profiles use IDs such as `usr_t_01`; never send those to UUID columns.
@@ -827,7 +837,7 @@ export const testService = {
   /**
    * Fetch all scheduled and completed tests with relation joins
    */
-  async fetchTests(studentId?: string): Promise<TestItem[]> {
+  async fetchTests(studentId?: string, strict = false): Promise<TestItem[]> {
     if (!isSupabaseConfigured()) return [];
 
     try {
@@ -923,6 +933,7 @@ export const testService = {
         };
       }).map(ensureQuestionsForTest);
     } catch (error) {
+      if (strict) throw error;
       console.error('Unable to load tests from Supabase:', error);
       return [];
     }
@@ -1151,7 +1162,7 @@ export const testService = {
     options?: { optionText: string; isCorrect: boolean }[];
   }): Promise<{ success: boolean; error: Error | null }> {
     if (!isSupabaseConfigured()) {
-      return { success: true, error: null };
+      return { success: false, error: new Error('Database is not configured.') };
     }
 
     try {
@@ -1179,7 +1190,7 @@ export const testService = {
         }));
 
         const { error: optError } = await supabase.from('test_options').insert(optionRows);
-        if (optError) throw optError;
+        if (optError) return { success: false, error: new Error('Question saved, but the options were not saved. Review this question before adding another.') };
       }
 
       return { success: true, error: null };
@@ -1257,18 +1268,8 @@ export const testService = {
     if (!isSupabaseConfigured()) return { success: false, error: new Error('Supabase is not configured. The answer was not saved.') };
 
     try {
-      const { error } = await supabase.from('test_answers').upsert(
-        {
-          attempt_id: attemptId,
-          question_id: answer.questionId,
-          selected_option_id: answer.selectedOptionId || null,
-          text_answer: answer.textAnswer || null,
-          file_url: answer.fileUrl || null,
-          is_flagged_for_review: answer.isFlaggedForReview || false,
-        },
-        { onConflict: 'attempt_id,question_id' }
-      );
-
+      const { error } = await supabase.from('test_answers')
+        .upsert(answerRow(attemptId,answer), {onConflict:'attempt_id,question_id'}).select('id').single();
       if (error) throw error;
       return { success: true, error: null };
     } catch (err: unknown) {
@@ -1282,12 +1283,19 @@ export const testService = {
   async submitAttempt(
     attemptId: string,
     test: TestItem,
-    _answers: TestAnswer[],
+    answers: TestAnswer[],
     _studentName = 'Student'
   ): Promise<{ attempt: TestAttempt | null; error: Error | null }> {
     if (!isSupabaseConfigured()) return { attempt: null, error: new Error('Supabase is not configured. The test was not submitted.') };
     if (!UUID_PATTERN.test(attemptId) || !UUID_PATTERN.test(test.id)) return { attempt: null, error: new Error('This is not a saved test attempt.') };
     try {
+      if (!answers.length) return {attempt:null,error:new Error('No answers are available to submit.')};
+      const saved = await supabase.from('test_answers')
+        .upsert(answers.map(answer => answerRow(attemptId,answer)), {onConflict:'attempt_id,question_id'})
+        .select('question_id');
+      if (saved.error || saved.data?.length !== answers.length) {
+        return {attempt:null,error:new Error('Could not confirm all answers. Keep this page open and retry submission.')};
+      }
       const { data, error } = await supabase
         .from('test_attempts')
         .update({
@@ -1364,7 +1372,7 @@ export const testService = {
   /**
    * Fetch official certified results
    */
-  async fetchResults(studentId?: string): Promise<ResultRecord[]> {
+  async fetchResults(studentId?: string, strict = false): Promise<ResultRecord[]> {
     if (!isSupabaseConfigured()) return [];
 
     try {
@@ -1424,6 +1432,7 @@ export const testService = {
         };
       });
     } catch (error) {
+      if (strict) throw error;
       console.error('Unable to load certified results from Supabase:', error);
       return [];
     }

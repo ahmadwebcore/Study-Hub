@@ -8,6 +8,15 @@ const url = Deno.env.get("SUPABASE_URL")!;
 const options = { auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false } };
 const admin = createClient(url, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, options);
 
+// Public responses carry only known error codes, never provider or SQL details.
+class SignInError extends Error {
+  status: number;
+  constructor(code: string, status: number) {
+    super(code);
+    this.status = status;
+  }
+}
+
 async function proof(token: string) {
   if (typeof token !== 'string' || token.length > 8192) throw Error();
   const { payload: p } = await jwtVerify(token, keys, {
@@ -19,7 +28,7 @@ async function proof(token: string) {
       (p.azp && p.azp !== audience)) throw Error();
   // Google is authoritative for Gmail and managed Workspace addresses.
   const email = p.email.toLowerCase();
-  if (!email.endsWith("@gmail.com") && typeof p.hd !== "string") throw Error();
+  if (!email.endsWith("@gmail.com") && typeof p.hd !== "string") throw new SignInError("unsupported_email", 403);
   return { email, sub: p.sub, nonce: p.nonce, name: String(p.name || email.split("@")[0]).slice(0,100) };
 }
 
@@ -27,7 +36,12 @@ async function resolve(identity: Awaited<ReturnType<typeof proof>>) {
   const { data, error } = await admin.rpc("google_login_target", {
     subject_id: identity.sub, address: identity.email, proof_nonce: identity.nonce,
   });
-  if (error) throw Error();
+  if (error) {
+    if (error.message === "Account unavailable") throw new SignInError("account_unavailable", 403);
+    if (error.message === "Wrong identity") throw new SignInError("wrong_identity", 403);
+    if (error.code === "23505") throw new SignInError("expired_proof", 401);
+    throw new SignInError("auth_unavailable", 503);
+  }
   return data as string | null;
 }
 
@@ -71,13 +85,15 @@ Deno.serve(async request => {
       const {data: invite,error} = await admin.rpc("verify_student_invitation", {
         invitation_token:body.invite.trim(),
       }).maybeSingle();
-      if (error || !invite || (invite.email && invite.email.toLowerCase() !== google.email))
-        return reply({error:"invite_invalid"},403);
+      if (error) return reply({error:"auth_unavailable"},503);
+      if (!invite) return reply({error:"invite_invalid"},403);
+      if (invite.email && invite.email.toLowerCase() !== google.email)
+        return reply({error:"invite_email"},403);
       const created = await admin.auth.admin.createUser({
         email: google.email, email_confirm:true, user_metadata:{full_name:google.name},
         app_metadata:{studyhub_google_sub:google.sub,studyhub_invite:invite.id},
       });
-      if (created.error || !created.data.user) throw Error();
+      if (created.error || !created.data.user) return reply({error:"enrollment_failed"},409);
       id = created.data.user.id;
     } else if (body.invite) {
       return reply({error:"already_registered"},409);
@@ -89,7 +105,10 @@ Deno.serve(async request => {
     const {data,error} = await auth.auth.verifyOtp({type:"email",token_hash:link.data.properties.hashed_token});
     if (error || !data.session || data.user?.id !== id) return reply({error:"session_failed"},502);
     return reply({access_token:data.session.access_token,refresh_token:data.session.refresh_token});
-  } catch {
+  } catch (error) {
+    if (error instanceof SignInError) return reply({error:error.message},error.status);
+    if (error instanceof Error && error.name === "JWTExpired") return reply({error:"expired_proof"},401);
+    if (error instanceof Error && error.name === "JWKSTimeout") return reply({error:"auth_unavailable"},503);
     return reply({error:"verification_failed"},401);
   }
 });

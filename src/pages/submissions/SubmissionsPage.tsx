@@ -1,3 +1,5 @@
+import { watchTables } from '../../lib/watchTables';
+import { requestError } from '../../lib/requestError';
 import React, { useState, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
@@ -24,7 +26,6 @@ import { useRole } from '../../hooks/useRole';
 import { submissionService } from '../../services/submissionService';
 import { extractDayAndCleanTitle, testService, TeacherTestAttempt } from '../../services/testService';
 import { TestSubmissionPage } from '../tests/TestSubmissionPage';
-import { supabase } from '../../lib/supabase';
 
 export const SubmissionsPage: React.FC = () => {
   const { role, user } = useRole();
@@ -56,32 +57,32 @@ export const SubmissionsPage: React.FC = () => {
   const [onlineAnswerMarks, setOnlineAnswerMarks] = useState<Record<string, string>>({});
 
   // Load Submissions
-  const loadSubmissions = () => {
-    submissionService.fetchSubmissions().then((data) => {
-      setSubmissions(data || []);
-    });
-    testService.fetchTeacherTestAttempts(user.id).then(async (attempts) => {
+  const [syncError, setSyncError] = useState('');
+  const sequence = React.useRef(0);
+  const loadSubmissions = async () => {
+    const version = ++sequence.current;
+    try {
+      const [papers,attempts] = await Promise.all([submissionService.fetchSubmissions(true),testService.fetchTeacherTestAttempts(user.id)]);
+      if (version !== sequence.current) return;
+      setSubmissions(papers);
       setTestAttempts(attempts);
-      const tests = await Promise.all([...new Set(attempts.map((attempt) => attempt.testId))].map((testId) => testService.fetchTestById(testId)));
+      const tests = await Promise.all([...new Set(attempts.map(attempt => attempt.testId))].map(id => testService.fetchTestById(id)));
+      if (version !== sequence.current) return;
       setOnlineTests(tests.filter((test): test is TestItem => !!test));
-    }).catch((error) => console.error('Unable to load student test attempts:', error));
+      setSyncError(tests.includes(null) ? 'Some test details are unavailable.' : '');
+    } catch (error) {
+      if (version === sequence.current) setSyncError(requestError(error,'Could not load the latest submissions.'));
+    }
   };
-
   useEffect(() => {
-    loadSubmissions();
-
+    void loadSubmissions();
     const handleSync = () => loadSubmissions();
     window.addEventListener('studyhub_submissions_updated', handleSync);
     window.addEventListener('studyhub_tests_updated', handleSync);
-    const refreshTimer = window.setInterval(handleSync, 15000);
-    const channel = supabase.channel(`submissions-${user.id}`)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'test_paper_submissions' }, handleSync)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'test_attempts' }, handleSync)
-      .subscribe();
-
+    const stop = watchTables(['test_paper_submissions','test_attempts','results'],handleSync,15000);
     return () => {
-      window.clearInterval(refreshTimer);
-      void supabase.removeChannel(channel);
+      ++sequence.current;
+      stop();
       window.removeEventListener('studyhub_submissions_updated', handleSync);
       window.removeEventListener('studyhub_tests_updated', handleSync);
     };
@@ -106,14 +107,21 @@ export const SubmissionsPage: React.FC = () => {
     return timeB - timeA;
   });
 
+  const [actionError,setActionError] = useState('');
+  useEffect(() => { setActionError(''); }, [gradingSubmission, previewSubmission, onlineGradingAttempt, isBulkGradeOpen]);
+  const errorBanner = actionError && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-900">{actionError}</p>;
+
   const handleOpenGradeModal = (sub: Submission) => {
     setGradingSubmission(sub);
-    setGradeInput(sub.score !== undefined ? sub.score.toString() : '');
+    setGradeInput(sub.score?.toString() ?? '');
     setFeedbackInput(sub.feedback || sub.comment || '');
   };
 
   const openBulkGradeModal = () => {
-    setBulkGrades(Object.fromEntries(selectedSubmissionIds.map((id) => {
+    const ids = selectedSubmissionIds.filter(id=>submissions.some(row=>row.id===id));
+    setSelectedSubmissionIds(ids);
+    if (!ids.length) return;
+    setBulkGrades(Object.fromEntries(ids.map((id) => {
       const submission = submissions.find((item) => item.id === id)!;
       return [id, { score: submission.score?.toString() || '', feedback: submission.feedback || '' }];
     })));
@@ -124,26 +132,31 @@ export const SubmissionsPage: React.FC = () => {
     setIsGradingSaving(true);
     let completed = 0;
     const failures: string[] = [];
+    const retry: string[] = [];
     for (const id of selectedSubmissionIds) {
       const submission = submissions.find((item) => item.id === id);
       const grade = bulkGrades[id];
-      if (!submission || !grade || grade.score.trim() === '') { failures.push(submission?.studentName || id); continue; }
+      if (!submission || !grade || grade.score.trim() === '') { retry.push(id); failures.push(submission?.studentName || id); continue; }
       const maxMarks = submission.maxScore || 30;
       const score = Number(grade.score);
-      if (!Number.isFinite(score) || score < 0 || score > maxMarks) { failures.push(submission.studentName); continue; }
+      if (!Number.isFinite(score) || score < 0 || score > maxMarks) { retry.push(id); failures.push(submission.studentName); continue; }
       const result = await submissionService.gradeSubmission(id, score, grade.feedback, user.id);
-      if (!result.success) { failures.push(submission.studentName); continue; }
+      if (!result.success) { retry.push(id); failures.push(submission.studentName); continue; }
       setSubmissions((previous) => previous.map((item) => item.id === id ? { ...item, status: 'graded', score, feedback: grade.feedback } : item));
       completed += 1;
     }
     setIsGradingSaving(false);
-    setIsBulkGradeOpen(false);
-    setSelectedSubmissionIds([]);
-    setSuccessToast(`${completed} submission${completed === 1 ? '' : 's'} marked.${failures.length ? ` Could not grade: ${failures.join(', ')}.` : ''} Student dashboards have the saved marks and in-app alerts.`);
+    setSelectedSubmissionIds(retry);
+    if (failures.length) setActionError(completed + ' saved. Check marks or retry for ' + failures.join(', ') + '.');
+    else {
+      setIsBulkGradeOpen(false);
+      setSuccessToast(completed + ' submissions marked.');
+    }
     loadSubmissions();
   };
 
   const openOnlineGrade = (attempt: TeacherTestAttempt) => {
+    setFeedbackInput(attempt.feedback || '');
     setOnlineAnswerMarks(Object.fromEntries((attempt.answers || []).map((answer) => [answer.questionId, answer.marksAwarded?.toString() || '0'])));
     setOnlineGradingAttempt(attempt);
   };
@@ -151,7 +164,15 @@ export const SubmissionsPage: React.FC = () => {
   const handleGradeOnlineAttempt = async () => {
     if (!onlineGradingAttempt) return;
     const test = onlineTests.find((item) => item.id === onlineGradingAttempt.testId);
-    if (!test) { setSuccessToast('This test could not be loaded. Refresh the page and try again.'); return; }
+    if (!test) { setActionError('This test could not be loaded. Refresh the page and try again.'); return; }
+    for (const answer of onlineGradingAttempt.answers || []) {
+      const value = onlineAnswerMarks[answer.questionId];
+      const limit = test.questions?.find(q=>q.id === answer.questionId)?.marks;
+      if (!value?.trim() || limit == null || !Number.isFinite(Number(value)) || Number(value)<0 || Number(value)>limit) {
+        setActionError('Check each question. Marks must be between zero and the displayed maximum.');
+        return;
+      }
+    }
     setIsGradingSaving(true);
     const result = await testService.gradeAttempt({
       attemptId: onlineGradingAttempt.id,
@@ -163,35 +184,34 @@ export const SubmissionsPage: React.FC = () => {
       teacherId: user.id,
     });
     setIsGradingSaving(false);
-    if (!result.success) { setSuccessToast(`Could not save marks: ${result.error?.message || 'Unknown error'}`); return; }
+    if (!result.success) { setActionError(requestError(result.error,'Could not save marks. Check the values and try again.')); return; }
     setOnlineGradingAttempt(null);
     setFeedbackInput('');
     setSuccessToast(`Marks saved. ${onlineGradingAttempt.studentName}'s dashboard will refresh with the result.`);
     loadSubmissions();
   };
 
-  const handleDownloadFile = async (sub: Submission) => {
-    if (sub.fileUrl) {
-      const signedUrl = await submissionService.getSubmissionDownloadUrl(sub.fileUrl);
-      if (signedUrl) {
-        window.open(signedUrl, '_blank');
-        return;
-      }
-    }
-    setSuccessToast(`Downloading submission: ${sub.fileName || 'coursework_solution.pdf'}...`);
-    setTimeout(() => setSuccessToast(null), 3000);
+  const openAttachment = async (path?: string) => {
+    setActionError('');
+    if (!path) { setActionError('This submission has no attached file.'); return; }
+    const tab = window.open('about:blank','_blank');
+    if (!tab) { setActionError('Allow pop-ups to open the attachment.'); return; }
+    tab.opener = null;
+    const url = await submissionService.getSubmissionDownloadUrl(path);
+    if (!url) { tab.close(); setActionError('Could not open this file. Check your connection and access.'); return; }
+    tab.location.replace(url);
   };
+  const handleDownloadFile = (sub: Submission) => openAttachment(sub.fileUrl);
 
   const handleSaveGrade = async () => {
     if (!gradingSubmission) return;
+    const maxMarks = gradingSubmission.maxScore;
+    const scoreVal = Number(gradeInput);
+    if (!maxMarks || !gradeInput.trim() || !Number.isFinite(scoreVal) || scoreVal < 0 || scoreVal > maxMarks) {
+      setActionError(maxMarks ? 'Enter marks from 0 to ' + maxMarks + '.' : 'Marking limit unavailable. Refresh and try again.');
+      return;
+    }
     setIsGradingSaving(true);
-
-    const maxMarks = gradingSubmission.maxScore || 30;
-    const enteredScore = Number(gradeInput);
-    const scoreVal = isNaN(enteredScore)
-      ? maxMarks
-      : Math.min(Math.max(0, enteredScore), maxMarks);
-
     const result = await submissionService.gradeSubmission(
       gradingSubmission.id,
       scoreVal,
@@ -200,7 +220,7 @@ export const SubmissionsPage: React.FC = () => {
     );
     if (!result.success) {
       setIsGradingSaving(false);
-      setSuccessToast(`Could not save marks: ${result.error?.message || 'Unknown error'}`);
+      setActionError(requestError(result.error,'Could not save marks. Check the values and try again.'));
       return;
     }
 
@@ -217,19 +237,15 @@ export const SubmissionsPage: React.FC = () => {
       )
     );
 
-    const passingThreshold = Math.round(maxMarks * 0.5);
-    const isPassed = scoreVal >= passingThreshold;
-
     setIsGradingSaving(false);
     setGradingSubmission(null);
-    setSuccessToast(
-      `Grade (${scoreVal}/${maxMarks} - ${isPassed ? 'PASSED ✅' : 'NEEDS RETAKE ⚠️'}) saved to the database. The student dashboard will show the result.`
-    );
+    setSuccessToast('Marks saved (' + scoreVal + '/' + maxMarks + ').');
     setTimeout(() => setSuccessToast(null), 5000);
   };
 
   return (
     <div className="space-y-6 font-sans pb-16">
+      {syncError && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-900">{syncError} Data may be out of date. Retrying automatically.</p>}
       {/* Toast Notification */}
       {successToast && (
         <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-300 text-[#142D27] flex items-center justify-between text-xs font-semibold shadow-md animate-in slide-in-from-top duration-200">
@@ -374,8 +390,7 @@ export const SubmissionsPage: React.FC = () => {
             const { day, cleanTitle, isUrdu } = extractDayAndCleanTitle(item.assignmentTitle);
             const maxMarks = item.maxScore || 30;
             const isGraded = item.status === 'graded';
-            const isPassed = item.score !== undefined && item.score >= Math.round(maxMarks * 0.5);
-            const isRetest = item.score !== undefined && item.score < Math.round(maxMarks * 0.5);
+            const isPassed = item.passingMarks == null || item.score == null ? null : item.score >= item.passingMarks;
 
             return (
               <div
@@ -469,27 +484,19 @@ export const SubmissionsPage: React.FC = () => {
 
                   {/* Grade Status Pill */}
                   <div className="mt-3">
-                    {isGraded ? (
+                    {isGraded && item.score != null ? (
                       <div className={`p-2.5 rounded-xl border text-xs flex items-center justify-between ${
-                        isPassed
+                        isPassed !== false
                           ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
                           : 'bg-rose-50 border-rose-200 text-rose-900'
                       }`}>
                         <span className="font-bold flex items-center gap-1.5">
-                          {isPassed ? <CheckCircle className="w-3.5 h-3.5 text-emerald-600" /> : <AlertCircle className="w-3.5 h-3.5 text-rose-600" />}
+                          {isPassed !== false ? <CheckCircle className="w-3.5 h-3.5 text-emerald-600" /> : <AlertCircle className="w-3.5 h-3.5 text-rose-600" />}
                           Score: {item.score} / {maxMarks} Marks ({Math.round(((item.score || 0) / maxMarks) * 100)}%)
                         </span>
                         <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white border">
-                          {isPassed ? 'PASSED ✅' : 'RETEST ⚠️'}
+                          {isPassed == null ? 'GRADED' : isPassed ? 'PASSED ✅' : 'RETEST ⚠️'}
                         </span>
-                      </div>
-                    ) : isRetest ? (
-                      <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-xs flex items-center justify-between text-rose-900">
-                        <span className="font-bold flex items-center gap-1.5">
-                          <AlertCircle className="w-3.5 h-3.5 text-rose-600" />
-                          Retake Attempt Awaiting Check
-                        </span>
-                        <span className="text-[10px] font-bold text-rose-700">&lt;15 Passing</span>
                       </div>
                     ) : (
                       <div className="p-2.5 rounded-xl bg-blue-50 border border-blue-200 text-xs flex items-center justify-between text-blue-900">
@@ -560,6 +567,7 @@ export const SubmissionsPage: React.FC = () => {
         title="Grade Student Coursework"
         description={`Evaluating submission by ${gradingSubmission?.studentName} for "${gradingSubmission?.assignmentTitle}".`}
       >
+        {errorBanner}
         <div className="space-y-4">
           <div className="p-3.5 rounded-xl bg-[#F7F9F8] border border-[#e1ede7] flex items-center justify-between text-xs">
             <span className="text-[#557067]">Attached Solution Script:</span>
@@ -668,6 +676,7 @@ export const SubmissionsPage: React.FC = () => {
         title={previewSubmission ? `Preview: ${previewSubmission.fileName}` : 'Preview Document'}
         description={`Submitted by ${previewSubmission?.studentName} &bull; ${previewSubmission?.assignmentTitle}`}
       >
+        {errorBanner}
         <div className="space-y-4">
           {previewSubmission?.pageThumbnails && previewSubmission.pageThumbnails.length > 0 ? (
             <div className="space-y-3">
@@ -732,6 +741,7 @@ export const SubmissionsPage: React.FC = () => {
         title={`Mark test: ${onlineGradingAttempt?.studentName || ''}`}
         description={onlineGradingAttempt?.testTitle}
       >
+        {errorBanner}
         {onlineGradingAttempt && (() => {
           const test = onlineTests.find((item) => item.id === onlineGradingAttempt.testId);
           return <div className="space-y-3">
@@ -742,8 +752,11 @@ export const SubmissionsPage: React.FC = () => {
                 return <div key={answer.questionId} className="rounded-xl border border-[#e1ede7] p-3">
                   <p className="text-xs font-bold text-[#142D27]">{index + 1}. {question?.questionText || 'Test question'}</p>
                   <p className="mt-2 whitespace-pre-wrap text-xs text-[#557067]">Student answer: {answerText}</p>
+                  {answer.fileUrl?.split(';').filter(Boolean).map((path,i) =>
+                    <button type="button" key={path} onClick={()=>openAttachment(path)} className="mr-3 py-2 text-sm text-emerald-800 underline">Open sheet {i+1}</button>
+                  )}
                   <label className="mt-3 block text-xs font-semibold text-zinc-700">Marks (out of {question?.marks || 0})</label>
-                  <input type="number" min="0" max={question?.marks || 0} value={onlineAnswerMarks[answer.questionId] || '0'} onChange={(event) => setOnlineAnswerMarks((current) => ({ ...current, [answer.questionId]: event.target.value }))} className="mt-1 w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm" />
+                  <input type="number" min="0" max={question?.marks || 0} value={onlineAnswerMarks[answer.questionId] ?? '0'} onChange={(event) => setOnlineAnswerMarks((current) => ({ ...current, [answer.questionId]: event.target.value }))} className="mt-1 w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm" />
                 </div>;
               })}
             </div>
@@ -763,6 +776,7 @@ export const SubmissionsPage: React.FC = () => {
         title="Grade Multiple Student Submissions"
         description="Enter a separate mark and optional feedback for each selected student."
       >
+        {errorBanner}
         <div className="max-h-[60vh] space-y-3 overflow-y-auto pr-1">
           {selectedSubmissionIds.map((id) => {
             const submission = submissions.find((item) => item.id === id);
