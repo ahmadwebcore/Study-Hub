@@ -102,12 +102,12 @@ export function AcceptInvitePage() {
                 disabled={!enteredToken || isVerifying}
                 onClick={() => verifyToken(enteredToken)}
               >
-                {isVerifying ? 'Verifying Token...' : 'Check invitation'}
+                {isVerifying ? 'Checking invitation...' : 'Check invitation'}
               </Button>
 
               <div className="text-center pt-2">
                 <Link
-                  to="/login"
+                  reloadDocument to="/login"
                   className="text-xs font-semibold text-[#557067] hover:text-[#142D27]"
                 >
                   Already have an account? Sign In &rarr;
@@ -140,8 +140,8 @@ export function AcceptInvitePage() {
 
               <p className="text-xs text-slate-700">This invitation works once and expires {new Date(invitation.expiresAt).toLocaleString()}.</p>
               <p className="text-sm text-slate-700">Your Google account will be linked to this class. Use the same account next time. You can change it in Settings.</p>
-              <GoogleSignIn invite={invitation.token} />
-              <Link to="/login" className="block text-center text-sm font-semibold text-emerald-800">Already registered? Sign in</Link>
+              <GoogleSignIn key={invitation.id} invite={invitation.token} />
+              <Link reloadDocument to="/login" className="block text-center text-sm font-semibold text-emerald-800">Already registered? Sign in without this code</Link>
             </div>
           )}
         </div>

@@ -39,10 +39,10 @@ export function LoginPage() {
           </div>
           <GoogleSignIn />
           {/* Student Invite Link */}
-          <div className="pt-2 border-t border-zinc-200">
+          <div className="pt-2">
             <Link
-              to="/accept-invite"
-              className="flex items-center justify-between p-3 rounded-xl bg-zinc-50 hover:bg-zinc-100 border border-zinc-200 transition-colors group"
+              reloadDocument to="/accept-invite"
+              className="flex items-center justify-between p-3 rounded-xl bg-emerald-50 hover:bg-emerald-100 transition-colors group"
             >
               <div className="flex items-center gap-2.5">
                 <Ticket className="w-4 h-4 text-emerald-600" />
