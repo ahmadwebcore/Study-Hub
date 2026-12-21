@@ -29,7 +29,7 @@ import { TestSubmissionPage } from '../tests/TestSubmissionPage';
 
 export const SubmissionsPage: React.FC = () => {
   const { role, user } = useRole();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const assignmentFilter = searchParams.get('assignmentId');
   const testFilter = searchParams.get('testId');
   const [viewMode, setViewMode] = useState<'submit_desk' | 'records'>(() => {
@@ -88,8 +88,23 @@ export const SubmissionsPage: React.FC = () => {
     };
   }, [user.id]);
 
+  const paperId = searchParams.get('paperId');
+  const attemptId = searchParams.get('attemptId');
+  const visibleAttempts = testAttempts.filter(attempt =>
+    !paperId && (!attemptId || attempt.id === attemptId) && (!testFilter || attempt.testId === testFilter)
+  );
+  useEffect(() => {
+    if (paperId || attemptId) {
+      setViewMode('records');
+      setFilter('all');
+      setSearchTerm('');
+      setSelectedSubmissionIds([]);
+    }
+  }, [paperId, attemptId]);
+
   // Filter Submissions
   const filtered = submissions.filter((s) => {
+    if (attemptId || (paperId && s.id !== paperId)) return false;
     const submissionFilterId = assignmentFilter || testFilter;
     if (submissionFilterId && s.assignmentId !== submissionFilterId) return false;
     const matchesFilter = filter === 'all' ? true : s.status === filter;
@@ -293,7 +308,7 @@ export const SubmissionsPage: React.FC = () => {
             <ClipboardList className="w-4 h-4 text-emerald-300" />
             <span>Submitted Papers &amp; Marking Console</span>
             <span className="px-2 py-0.5 rounded-full bg-white/20 text-[10px] font-mono font-bold">
-              {submissions.length}
+              {submissions.length + testAttempts.length}
             </span>
           </button>
         </div>
@@ -309,18 +324,24 @@ export const SubmissionsPage: React.FC = () => {
         <TestSubmissionPage />
       ) : (
         <>
-          <section className="rounded-2xl border border-emerald-200 bg-white p-5 shadow-sm">
+          {(paperId || attemptId || testFilter || assignmentFilter) && (
+            <button type="button" className="text-sm font-semibold text-emerald-700 underline" onClick={() => setSearchParams({})}>
+              View all submissions
+            </button>
+          )}
+          {!paperId && <section className="rounded-2xl border border-emerald-200 bg-white p-5 shadow-sm">
             <div className="mb-4 flex items-center justify-between gap-3">
               <div><h2 className="text-lg font-bold text-[#142D27]">Online Test Submissions</h2><p className="text-xs text-[#557067]">Student dashboard test attempts received for teacher review.</p></div>
-              <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-800">{testAttempts.filter((attempt) => (!testFilter || attempt.testId === testFilter) && attempt.status === 'submitted').length} awaiting review</span>
+              <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-800">{visibleAttempts.filter((attempt) => attempt.status === 'submitted').length} awaiting review</span>
             </div>
-            {(testFilter ? testAttempts.filter((attempt) => attempt.testId === testFilter) : testAttempts).length ? <div className="space-y-3">{(testFilter ? testAttempts.filter((attempt) => attempt.testId === testFilter) : testAttempts).map((attempt) => <article key={attempt.id} className="rounded-xl border border-[#e1ede7] bg-[#fbfdfc] p-4">
+            {visibleAttempts.length ? <div className="space-y-3">{visibleAttempts.map((attempt) => <article key={attempt.id} className="rounded-xl border border-[#e1ede7] bg-[#fbfdfc] p-4">
               <div className="flex flex-wrap items-start justify-between gap-2"><div><p className="text-sm font-bold text-[#142D27]">{attempt.testTitle}</p><p className="mt-1 text-xs text-[#557067]">{attempt.studentName} · {attempt.subjectName} · submitted {attempt.submittedAt ? new Date(attempt.submittedAt).toLocaleString() : 'date unavailable'}</p></div><span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${attempt.status === 'graded' ? 'bg-sky-50 text-sky-700' : 'bg-amber-50 text-amber-800'}`}>{attempt.status === 'graded' ? 'Graded' : 'Submitted'}</span></div>
               <p className="mt-2 text-xs text-[#557067]">{attempt.answers?.length || 0} answers · {attempt.totalScore ?? 'Pending'} marks{attempt.percentage !== undefined ? ` (${attempt.percentage}%)` : ''}</p>
               {attempt.answers?.length ? <details className="mt-3"><summary className="cursor-pointer text-xs font-semibold text-emerald-800">View student answers</summary><div className="mt-2 space-y-2">{attempt.answers.map((answer, index) => <div key={answer.id || answer.questionId} className="rounded-lg bg-white p-2 text-xs"><span className="font-semibold">Answer {index + 1}:</span> {answer.textAnswer || (answer.selectedOptionId ? `Selected option ${answer.selectedOptionId}` : answer.fileUrl ? 'File attached' : 'No response recorded')}</div>)}</div></details> : null}
               {attempt.status === 'submitted' && <div className="mt-3 flex justify-end"><Button variant="primary" size="sm" onClick={() => { setFeedbackInput(''); openOnlineGrade(attempt); }}>Review answers &amp; give marks</Button></div>}
             </article>)}</div> : <p className="rounded-xl bg-[#F7F9F8] p-4 text-sm text-[#557067]">No online test submissions have been received yet.</p>}
-          </section>
+          </section>}
+          {!attemptId && <>
           {/* Header */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-white/10">
             <div>
@@ -329,7 +350,7 @@ export const SubmissionsPage: React.FC = () => {
                   Submission Center &amp; Marking Console
                 </h1>
                 <Badge variant="primary" size="sm" dot>
-                  {submissions.filter((s) => s.status !== 'graded').length} Pending Marking
+                  {filtered.filter((s) => s.status !== 'graded').length} Pending Marking
                 </Badge>
               </div>
               <p className="text-xs sm:text-sm text-zinc-400 mt-1">
@@ -552,11 +573,13 @@ export const SubmissionsPage: React.FC = () => {
           description="No student coursework matches your search or filter parameter."
           actionLabel="Reset Search & Filters"
           onAction={() => {
+            setSearchParams({});
             setSearchTerm('');
             setFilter('all');
           }}
         />
       )}
+          </>}
       </>
       )}
 

@@ -1,3 +1,6 @@
+import { watchTables } from '../../lib/watchTables';
+import { requestError } from '../../lib/requestError';
+import { supabase } from '../../lib/supabase';
 import React, { useState, useEffect, useRef } from 'react';
 import { TestPrintPaper } from '../../components/tests/PrintPaper';
 import { useSearchParams } from 'react-router-dom';
@@ -53,7 +56,8 @@ export const TestSubmissionPage: React.FC = () => {
   const queryTestId = searchParams.get('testId');
 
   const [tests, setTests] = useState<TestItem[]>([]);
-  const [activeTest, setActiveTest] = useState<TestItem | null>(null);
+  const [activeId, setActiveId] = useState<string | null>(queryTestId);
+  const activeTest = tests.find(test => test.id === activeId) ?? null;
   const [isRetakeMode, setIsRetakeMode] = useState<boolean>(false);
 
   // Multi-page camera / file uploads
@@ -91,56 +95,70 @@ export const TestSubmissionPage: React.FC = () => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const topTerminalRef = useRef<HTMLDivElement>(null);
 
-  // Load all tests, statuses, and certified grades
-  const loadData = () => {
-    testService.fetchTests(user?.id).then((data) => {
-      setTests(data || []);
-      if (data && data.length > 0) {
-
-        // Select a test from the URL or use the next item returned by the database.
-        if (queryTestId) {
-          const matched = data.find((t) => t.id === queryTestId);
-          if (matched) setActiveTest(matched);
-          else setActiveTest(data[0]);
-        } else if (!activeTest) {
-          const todayMatch = data.find((t) => isDateToday(t.date, t.title, t.id)) || data.find((t) => t.status === 'ongoing') || data[0];
-          setActiveTest(todayMatch);
-        }
-      } else {
-        setActiveTest(null);
+  const [syncError, setSyncError] = useState('');
+  const sequence = useRef(0);
+  useEffect(() => {
+    if (queryTestId) setActiveId(queryTestId);
+  }, [queryTestId]);
+  useEffect(() => {
+    setUploadedPages([]);
+    setStudentComment('');
+    setZoomPage(null);
+  }, [activeId]);
+  const loadData = async () => {
+    const version = ++sequence.current;
+    try {
+      const [data, results, papers] = await Promise.all([
+        testService.fetchTests(user.id, true),
+        testService.fetchResults(user.id, true),
+        supabase.from('test_paper_submissions').select('test_id,status')
+          .eq('student_id', user.id).order('submitted_at', { ascending: false }),
+      ]);
+      if (version !== sequence.current) return;
+      if (papers.error) throw papers.error;
+      const statuses: Record<string, { status: string; score?: number }> = {};
+      for (const test of data) {
+        const attempt = test.myAttempt;
+        if (attempt) statuses[test.id] = {
+          status: attempt.status,
+          score: attempt.status === 'graded' ? attempt.totalScore : undefined,
+        };
       }
-    });
-
-    testService.fetchResults(user?.id).then(setCertifiedResults);
-    testService.fetchTests(user?.id).then((currentTests) => {
-      const statuses = Object.fromEntries(currentTests
-        .filter((test) => test.myAttempt)
-        .map((test) => [test.id, { status: test.myAttempt!.status, score: test.myAttempt!.totalScore }]));
+      const seen = new Set<string>();
+      for (const paper of papers.data) {
+        if (seen.has(paper.test_id)) continue;
+        seen.add(paper.test_id);
+        if (paper.status !== 'graded') statuses[paper.test_id] = { status: 'submitted' };
+      }
+      setTests(data);
+      setCertifiedResults(results);
       setTestStatuses(statuses);
-    });
+      // A background marks update must not redirect an in-progress upload to another test.
+      setActiveId(current => current ?? (
+        data.find(t => isDateToday(t.date, t.title, t.id)) || data.find(t => t.status === 'ongoing') || data[0]
+      )?.id ?? null);
+      setSyncError('');
+    } catch (error) {
+      if (version === sequence.current) setSyncError(requestError(error, 'Could not refresh submissions and marks.'));
+    }
   };
 
   useEffect(() => {
-    loadData();
-
-    const handleSync = () => {
-      loadData();
-    };
-
-    window.addEventListener('studyhub_tests_updated', handleSync);
-    window.addEventListener('studyhub_submissions_updated', handleSync);
-    window.addEventListener('studyhub_certified_results_update', handleSync);
-
+    void loadData();
+    const handleSync = () => { void loadData(); };
+    const events = ['studyhub_tests_updated', 'studyhub_submissions_updated', 'studyhub_certified_results_update'];
+    events.forEach(event => window.addEventListener(event, handleSync));
+    const stop = watchTables(['results', 'test_attempts', 'test_paper_submissions', 'tests'], handleSync, 15000);
     return () => {
-      window.removeEventListener('studyhub_tests_updated', handleSync);
-      window.removeEventListener('studyhub_submissions_updated', handleSync);
-      window.removeEventListener('studyhub_certified_results_update', handleSync);
+      ++sequence.current;
+      stop();
+      events.forEach(event => window.removeEventListener(event, handleSync));
     };
-  }, [user, queryTestId]);
+  }, [user.id, queryTestId]);
 
   // When active test changes, clear uploaded pages or set retake mode
   const handleSelectTest = (test: TestItem, forceRetake: boolean = false) => {
-    setActiveTest(test);
+    setActiveId(test.id);
     setIsRetakeMode(forceRetake);
     setUploadedPages([]);
     setStudentComment('');
@@ -270,15 +288,15 @@ export const TestSubmissionPage: React.FC = () => {
     if (filterTab === 'today') {
       return isDateToday(test.date, test.title, test.id);
     }
+    if (filterTab === 'under_review') return stat === 'submitted';
+    if (stat === 'submitted') return !['passed', 'retest'].includes(filterTab);
     if (filterTab === 'passed') {
       return (cert && cert.passed) || stat === 'passed' || (cert && cert.score >= getPassingMarks(test));
     }
     if (filterTab === 'retest') {
       return (cert && cert.score < getPassingMarks(test)) || stat === 'failed_retest';
     }
-    if (filterTab === 'under_review') {
-      return stat === 'submitted' && !cert;
-    }
+
 
     if (searchTerm.trim()) {
       const q = searchTerm.toLowerCase();
@@ -294,6 +312,8 @@ export const TestSubmissionPage: React.FC = () => {
 
   return (
     <div className="space-y-7 pb-16">
+      {syncError && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-900">{syncError} Retrying automatically.</p>}
+      {activeId && !activeTest && tests.length > 0 && <p role="alert">This test is unavailable. Select another test below.</p>}
       {/* Hidden camera & file pickers */}
       <input
         ref={cameraInputRef}
@@ -416,6 +436,11 @@ export const TestSubmissionPage: React.FC = () => {
                 </div>
               )}
 
+              {activeLocalStatus?.status === 'submitted' && (
+                <p role="status" className="mt-3 rounded-xl bg-blue-50 p-3 text-sm text-blue-900">
+                  Submitted · Awaiting teacher review. {activeCertified && 'The marks below are from your previous submission.'}
+                </p>
+              )}
               {/* Certified Grade Banner if already graded */}
               {activeCertified && !isRetakeMode && (
                 <div className={`mt-3 p-3 rounded-2xl border text-xs flex items-start gap-2.5 ${
@@ -974,11 +999,11 @@ export const TestSubmissionPage: React.FC = () => {
               const { day, cleanTitle, isUrdu } = extractDayAndCleanTitle(test.title, test.date);
               const cert = certifiedResults.find((r) => r.testId === test.id);
               const statusInfo = testStatuses[test.id];
-              const score = cert?.score ?? statusInfo?.score ?? test.studentScore;
+              const score = cert?.score ?? statusInfo?.score;
               const passingMarks = getPassingMarks(test);
-              const isPassed = (cert && cert.passed) || (score !== undefined && score >= passingMarks);
-              const isRetest = (cert && !cert.passed) || (score !== undefined && score < passingMarks);
-              const isSubmitted = statusInfo?.status === 'submitted' && !cert;
+              const isSubmitted = statusInfo?.status === 'submitted';
+              const isPassed = !isSubmitted && (cert?.passed ?? (score !== undefined && score >= passingMarks));
+              const isRetest = !isSubmitted && score !== undefined && !isPassed;
               const isSelected = activeTest?.id === test.id;
 
               return (
@@ -1040,7 +1065,7 @@ export const TestSubmissionPage: React.FC = () => {
                         <div className="p-1.5 px-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs flex items-center justify-between">
                           <span className="font-bold text-emerald-800 flex items-center gap-1 text-[11px]">
                             <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                            Passed: {score}/30 ({cert?.grade || 'A*'})
+                            Passed: {score}/{cert?.maxScore ?? test.totalMarks} {cert?.grade}
                           </span>
                           <span className="text-[10px] font-semibold text-emerald-700">Certified</span>
                         </div>
@@ -1048,7 +1073,7 @@ export const TestSubmissionPage: React.FC = () => {
                         <div className="p-1.5 px-2.5 rounded-xl bg-rose-50 border border-rose-200 text-xs flex items-center justify-between">
                           <span className="font-bold text-rose-800 flex items-center gap-1 text-[11px]">
                             <AlertCircle className="w-3.5 h-3.5 text-rose-600 shrink-0" />
-                            Score: {score}/30 &bull; Retest
+                            Score: {score}/{cert?.maxScore ?? test.totalMarks} {cert?.grade} &bull; Retest
                           </span>
                           <span className="text-[10px] font-bold text-rose-700">&lt;{passingMarks} Pass</span>
                         </div>

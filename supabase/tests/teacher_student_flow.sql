@@ -78,7 +78,7 @@ do $$ begin
   exception when others then if sqlerrm not like '%Marks cannot exceed%' then raise; end if; end;
 end $$;
 select set_config('request.jwt.claims', json_build_object('sub',current_setting('flow.student_a'),'role','authenticated')::text,true);
-select pg_temp.check_flow((select score=42 and max_score=50 and percentage=84 from public.results where test_id=current_setting('flow.test')::uuid), 'student receives saved 42/50 result');
+select pg_temp.check_flow((select score=42 and max_score=50 and percentage=84 and grade='A' and feedback='Rollback verification' from public.results where test_id=current_setting('flow.test')::uuid), 'student receives saved 42/50 result');
 select pg_temp.check_flow((select count(*)=1 from public.notifications where entity_type='test_result' and message like '%42%50%'), 'student receives grade notification');
 update public.notifications set read_at=now() where entity_type='test_result';
 select pg_temp.check_flow((select read_at is not null from public.notifications where entity_type='test_result'), 'notification read state persists');
@@ -92,7 +92,7 @@ select public.grade_online_test(
   'Atomic grading verification');
 select pg_temp.check_flow((select total_score=45 and status='graded' from public.test_attempts where test_id=current_setting('flow.test')::uuid),'online attempt grade saved');
 select set_config('request.jwt.claims', json_build_object('sub',current_setting('flow.student_a'),'role','authenticated')::text,true);
-select pg_temp.check_flow((select score=45 and percentage=90 from public.results where test_id=current_setting('flow.test')::uuid),'atomic online result saved');
+select pg_temp.check_flow((select score=45 and percentage=90 and grade='A*' and feedback='Atomic grading verification' from public.results where test_id=current_setting('flow.test')::uuid),'atomic online result saved');
 select pg_temp.check_flow((select read_at is null and message like '%45%50%' from public.notifications where entity_type='test_result'),'revised marks refresh notification');
 rollback;
 select 'PASS: signup link, invalid invite rejection, roster isolation, paper and online alerts, grading limits, atomic online grading, private results, notification read state; all fixtures rolled back' as verification;
