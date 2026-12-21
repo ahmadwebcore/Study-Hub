@@ -1,4 +1,5 @@
 import { useRole } from '../../hooks/useRole';
+import { TestPrintPaper } from './PrintPaper';
 import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -576,6 +577,7 @@ export const DailyTestSeriesGrid: React.FC<DailyTestSeriesGridProps> = ({
       )}
 
       {/* POPUP MODAL FOR ALL LOCKED & OPEN TESTS */}
+      {activePopupTest && <TestPrintPaper test={activePopupTest} />}
       {activePopupTest && (() => {
         const meta = getTestStatus(activePopupTest);
         const score = activePopupTest.studentScore ?? activePopupTest.myAttempt?.totalScore;
@@ -801,7 +803,7 @@ export const DailyTestSeriesGrid: React.FC<DailyTestSeriesGridProps> = ({
                         <div className="flex flex-wrap items-center justify-between text-[11px] pt-1.5 font-semibold text-zinc-700 border-t border-zinc-200">
                           <span>Roll No: ________________</span>
                           <span>Time Allowed: {activePopupTest.durationMinutes || 45} Mins</span>
-                          <span className="font-bold text-emerald-800">Total Marks: 30 &bull; Passing: 15</span>
+                          <span className="font-bold text-emerald-800">Total Marks: {activePopupTest.totalMarks} &bull; Passing: {activePopupTest.passingMarks ?? '—'}</span>
                         </div>
                       </div>
 

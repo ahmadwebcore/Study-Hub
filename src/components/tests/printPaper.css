@@ -1,0 +1,46 @@
+.exam-print { display: none; }
+
+@media print {
+  @page exam { size: A4 portrait; margin: 12mm; }
+
+  html:has(body > .exam-print), body:has(> .exam-print) {
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: white !important;
+  }
+  body:has(> .exam-print) > :not(.exam-print) { display: none !important; }
+  body > .exam-print {
+    page: exam;
+    display: block;
+    font: 11pt/1.35 Arial, sans-serif;
+    overflow-wrap: anywhere;
+  }
+  body > .exam-print, body > .exam-print * {
+    color: black !important;
+    background: transparent !important;
+    box-shadow: none !important;
+  }
+  .exam-print header {
+    text-align: center;
+    border-bottom: 1pt solid;
+    padding-bottom: 2mm;
+    break-after: avoid;
+  }
+  .exam-print header div { margin-top: 1.5mm; }
+  .exam-print h1 { font: bold 15pt/1.25 Georgia, serif; }
+  .exam-print section, .exam-print p {
+    margin: 2mm 0 0;
+    white-space: pre-line;
+    break-inside: avoid;
+  }
+  .exam-print .exam-options {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 4mm;
+    padding-left: 6mm;
+    font-size: 10pt;
+  }
+}

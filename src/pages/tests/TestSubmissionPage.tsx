@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { TestPrintPaper } from '../../components/tests/PrintPaper';
 import { useSearchParams } from 'react-router-dom';
 import {
   Camera,
@@ -355,6 +356,7 @@ export const TestSubmissionPage: React.FC = () => {
         </div>
       </div>
 
+      {activeTest && <TestPrintPaper test={activeTest} />}
       {/* HERO SPLIT WORKSPACE: Left Question Paper, Right Camera Submission */}
       {activeTest && (
         <div

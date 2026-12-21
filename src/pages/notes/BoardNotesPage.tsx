@@ -1,4 +1,5 @@
 import { BISEDGKhanBoardWidget } from '../../components/board/BISEDGKhanBoardWidget';
+import { PrintPaper } from '../../components/tests/PrintPaper';
 import React, { useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -981,6 +982,26 @@ export const BoardNotesPage: React.FC = () => {
       </div>
 
       {/* 4. Full-Fidelity Official BISE D.G. Khan Paper Viewer Modal */}
+      {activeResource && <PrintPaper title={activeResource.title} meta={<>
+        {activeResource.paperCode} · {activeResource.examSession} · {activeResource.timeAllowed} · Total marks {activeResource.maxMarks}
+      </>}>
+        {activeResource.sectionA_MCQs?.map(q => <section key={q.id}>
+          <b>Q{q.questionNumber}. </b>{q.questionText}
+          {q.urduText && <div dir="rtl">{q.urduText}</div>}
+          <div className="exam-options">{q.options.map(opt => <span key={opt.key}>{opt.key}. {opt.text}</span>)}</div>
+        </section>)}
+        {activeResource.sectionB_ShortQuestions?.map((group, i) => <div key={i}>
+          <p><b>{group.groupTitle}</b> {group.instruction}</p>
+          {group.questions.map((q, j) => <section key={j}>
+            {q.questionNumber}. {q.questionText} ({q.marks} marks)
+            {q.urduText && <div dir="rtl">{q.urduText}</div>}
+          </section>)}
+        </div>)}
+        {activeResource.sectionC_LongQuestions?.map((q, i) => <section key={i}>
+          {q.questionNumber}. {q.questionText} ({q.marks} marks)
+          {q.choiceNotice && <div>{q.choiceNotice}</div>}
+        </section>)}
+      </PrintPaper>}
       {activeResource &&
         createPortal(
           <div
