@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { supabase } from '../../lib/supabase';
 
 type GoogleLibrary = {
-  initialize(config: {client_id:string; nonce:string; auto_select:boolean; use_fedcm_for_button:boolean; callback:(response:{credential:string})=>void}):void;
+  initialize(config: {client_id:string; nonce:string; auto_select:boolean; button_auto_select:boolean; use_fedcm_for_button:boolean; callback:(response:{credential:string})=>void}):void;
   renderButton(target:HTMLElement, config:Record<string,string | number | (()=>void)>):void;
 };
 const clientId = '1038424476726-klknm0m3r27vlrqa9jai1egia7gs4qib.apps.googleusercontent.com';
@@ -28,7 +28,8 @@ type GoogleButtonProps = { onProof: (credential:string)=>void };
 
 function GoogleButton({onProof}: GoogleButtonProps) {
   const [attempt, setAttempt] = useState(0);
-  const useBrowser = 'IdentityCredential' in window && attempt % 2 === 1;
+  // Prefer Chrome's native chooser. A separate popup may be suppressed or hidden.
+  const useBrowser = 'IdentityCredential' in window && attempt % 2 === 0;
   return <GoogleAttempt key={attempt} onProof={onProof} useBrowser={useBrowser}
     retry={() => setAttempt(n => n+1)} />;
 }
@@ -37,11 +38,12 @@ function GoogleAttempt({ onProof, useBrowser, retry }: GoogleButtonProps & {useB
   const ref = useRef<HTMLDivElement>(null);
   const callback = useRef(onProof);
   const [error, setError] = useState(false);
-  const [opening, setOpening] = useState(false);
+  const [opening, setOpening] = useState<'idle'|'waiting'|'delayed'>('idle');
   const [ready, setReady] = useState(false);
   useEffect(() => { callback.current = onProof; }, [onProof]);
   useEffect(() => {
     let active = true;
+    let chooserTimer: number | undefined;
     const target = ref.current!;
     const timeout = setTimeout(() => {
       active = false;
@@ -52,9 +54,10 @@ function GoogleAttempt({ onProof, useBrowser, retry }: GoogleButtonProps & {useB
       clearTimeout(timeout);
       if (!active) return;
       const nonce = crypto.randomUUID();
-      api.initialize({client_id:clientId,nonce,auto_select:false,use_fedcm_for_button:useBrowser,
+      api.initialize({client_id:clientId,nonce,auto_select:false,button_auto_select:false,use_fedcm_for_button:useBrowser,
         callback: result => {
           if (!active) return;
+          window.clearTimeout(chooserTimer);
           // Reject a stale response from a different popup before it reaches the server.
           // The Edge Function independently verifies the signature and consumes the nonce.
           try {
@@ -65,25 +68,33 @@ function GoogleAttempt({ onProof, useBrowser, retry }: GoogleButtonProps & {useB
           } catch { setError(true); }
         }});
       api.renderButton(target, { type:'standard', size:'large', theme:'filled_black', text:'continue_with',
-        click_listener: () => { if (active) setOpening(true); },
+        click_listener: () => {
+          if (!active) return;
+          setOpening('waiting');
+          window.clearTimeout(chooserTimer);
+          // GIS does not report a dismissed chooser. Keep accepting a late response.
+          chooserTimer = window.setTimeout(() => {
+            if (active) setOpening('delayed');
+          }, 7000);
+        },
         shape:'pill', width:Math.min(360, target.clientWidth || 280) });
       setReady(true);
     }).catch(()=>{if(active) setError(true);});
-    return () => { active = false; clearTimeout(timeout); target.replaceChildren(); };
+    return () => { active = false; clearTimeout(timeout); window.clearTimeout(chooserTimer); target.replaceChildren(); };
   }, [useBrowser]);
   return <div className="space-y-2 text-center text-sm text-slate-700">
     {!error && <div ref={ref} aria-label="Continue with Google" className="flex min-h-11 w-full justify-center"/>}
     {error ? <p role="alert">Google sign-in could not start. Check your connection and allow Google sign-in for this site.</p>
       : !ready ? <p role="status">Loading Google sign-in...</p>
-      : opening ? <p role="status">Choose your account in the Google window.</p>
-      : useBrowser ? <p role="status">Select the Google button above to use the browser account chooser.</p> : null}
-    {(ready || error) && <details className="text-xs">
-      <summary className="cursor-pointer py-1 font-semibold text-emerald-800">Google window not opening?</summary>
-      <p className="mx-auto max-w-xs py-2 leading-relaxed">Open this page in Chrome or Safari, outside messaging apps. Allow pop-ups for this site, then try again.</p>
-      <button type="button" onClick={retry} className="rounded-lg bg-emerald-800 px-4 py-2 font-semibold text-white">
-        {useBrowser ? 'Switch to Google pop-up' : 'IdentityCredential' in window ? 'Use browser sign-in' : 'Reload Google button'}
+      : opening === 'waiting' ? <p role="status">Waiting for Google…</p>
+      : opening === 'delayed' ? <p role="status">Google hasn’t returned a sign-in yet. Finish choosing your account or try the option below.</p>
+      : !useBrowser && 'IdentityCredential' in window ? <p role="status">Select the Google button above to open a pop-up.</p> : null}
+    {(ready || error) && <div className="text-xs">
+      <button type="button" onClick={retry} className="min-h-10 rounded-lg px-4 py-2 font-semibold text-emerald-800 hover:bg-emerald-50 focus-visible:ring-2 focus-visible:ring-emerald-600">
+        {error ? 'Retry Google sign-in' : useBrowser ? 'Not opening? Switch to Google pop-up' : 'IdentityCredential' in window ? 'Switch to browser account chooser' : 'Reload Google button'}
       </button>
-    </details>}
+      {(opening === 'delayed' || error) && <p className="mx-auto max-w-xs leading-relaxed">If nothing opens, use Chrome or Safari outside messaging apps and allow pop-ups for this site.</p>}
+    </div>}
   </div>;
 }
 
