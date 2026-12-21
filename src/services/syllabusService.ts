@@ -20,11 +20,12 @@ export const syllabusService = {
       // 2. Fetch student-specific topic progress if studentId is provided
       const progressMap = new Map<string, 'not_started' | 'in_progress' | 'completed'>();
       if (studentId) {
-        const { data: progressRows } = await supabase
+        const { data: progressRows, error: progressError } = await supabase
           .from('topic_progress')
           .select('topic_id, status')
           .eq('student_id', studentId);
 
+        if (progressError) throw progressError;
         if (progressRows) {
           progressRows.forEach((row) => {
             progressMap.set(row.topic_id, row.status as 'not_started' | 'in_progress' | 'completed');
@@ -37,7 +38,7 @@ export const syllabusService = {
         const topics = ((unit.syllabus_topics || []) as any[])
           .sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0))
           .map((t) => {
-            const studentStatus = progressMap.get(t.id) || (t.completed ? 'completed' : 'not_started');
+            const studentStatus = progressMap.get(t.id) || (!studentId && t.completed ? 'completed' : 'not_started');
             return {
               id: t.id,
               title: t.title,

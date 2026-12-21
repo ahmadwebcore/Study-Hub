@@ -2,11 +2,12 @@ import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { Subject, SyllabusUnit } from '../types';
 
 export const subjectService = {
-  async fetchSubjects(): Promise<Subject[]> {
+  async fetchSubjects(options: { throwOnError?: boolean } = {}): Promise<Subject[]> {
     if (!isSupabaseConfigured()) return [];
 
     try {
-      const {data:{user}}=await supabase.auth.getUser();
+      const {data:{user}, error: authError}=await supabase.auth.getUser();
+      if (authError) throw authError;
       if(!user)return [];
       const {data:profile,error:profileError}=await supabase.from('profiles').select('role,teacher_id').eq('id',user.id).single();
       if(profileError)throw profileError;
@@ -42,6 +43,7 @@ export const subjectService = {
         createdAt: item.created_at ? new Date(item.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '',
       }));
     } catch (error) {
+      if (options.throwOnError) throw error;
       console.error('Unable to load subjects from Supabase:', error);
       return [];
     }

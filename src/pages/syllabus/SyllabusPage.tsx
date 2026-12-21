@@ -67,31 +67,38 @@ export const SyllabusPage: React.FC = () => {
   const [manualTaskMinutes, setManualTaskMinutes] = useState<number>(45);
   const [manualTaskDate, setManualTaskDate] = useState<string>(new Date().toISOString().slice(0, 10));
 
-  useEffect(() => {
-    let mounted = true;
-    subjectService.fetchSubjects().then((data) => {
-      if (mounted && data.length > 0) {
-        setSubjects(data);
-        if (!data.some((s) => s.id === selectedSubjectId)) {
-          setSelectedSubjectId(data[0].id);
-        }
-      }
-    });
-    return () => {
-      mounted = false;
-    };
-  }, []);
+  const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [retry, setRetry] = useState(0);
 
   useEffect(() => {
+    if (!user?.id) return;
     let mounted = true;
-    syllabusService.fetchHierarchicalSyllabus(selectedSubjectId, user?.id).then((data) => {
+    setLoadState('loading');
+    setSubjects([]);
+    setSyllabusList([]);
+    setSelectedSubjectId('');
+    setSelectedChapterId('all');
+    subjectService.fetchSubjects({ throwOnError: true }).then(data => {
+      if (!mounted) return;
+      setSubjects(data);
+      if (data.length) setSelectedSubjectId(data[0].id);
+      else setLoadState('ready');
+    }).catch(() => { if (mounted) setLoadState('error'); });
+    return () => { mounted = false; };
+  }, [user?.id, retry]);
+
+  useEffect(() => {
+    if (!selectedSubjectId || !user?.id) return;
+    let mounted = true;
+    setLoadState('loading');
+    setSyllabusList([]);
+    syllabusService.fetchHierarchicalSyllabus(selectedSubjectId, user.id).then(data => {
       if (mounted) {
-        setSyllabusList(data || []);
+        setSyllabusList(data);
+        setLoadState('ready');
       }
-    }).catch(error => { if (mounted) setSuccessToast(error.message); });
-    return () => {
-      mounted = false;
-    };
+    }).catch(() => { if (mounted) setLoadState('error'); });
+    return () => { mounted = false; };
   }, [selectedSubjectId, user?.id]);
 
   const currentSubject = subjects.find((s) => s.id === selectedSubjectId) || subjects[0];
@@ -398,6 +405,7 @@ export const SyllabusPage: React.FC = () => {
                 value={selectedSubjectId}
                 onChange={(e) => {
                   setSelectedSubjectId(e.target.value);
+                  setSelectedTopicStatus('all');
                   setSelectedChapterId('all');
                 }}
                 style={{ WebkitAppearance: 'none', MozAppearance: 'none', appearance: 'none' }}
@@ -517,7 +525,12 @@ export const SyllabusPage: React.FC = () => {
 
       {/* Chapters & Topics List */}
       <div className="space-y-5">
-        {displayedSyllabusList.length > 0 ? (
+        {loadState === 'loading' ? <p role="status">Loading syllabus...</p>
+          : loadState === 'error' ? (
+            <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-rose-900">
+              Could not load your syllabus or progress. <button className="font-semibold underline" onClick={() => setRetry(n => n+1)}>Try again</button>
+            </div>
+          ) : displayedSyllabusList.length > 0 ? (
           displayedSyllabusList.map((unit) => (
             <Card key={unit.id} className="p-5 sm:p-6">
               {/* Chapter Header */}
@@ -710,9 +723,11 @@ export const SyllabusPage: React.FC = () => {
             <div className="w-12 h-12 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-center mx-auto mb-3 text-emerald-600 shadow-2xs">
               <BookOpen className="w-6 h-6" />
             </div>
-            <h4 className="text-base font-bold text-[#142D27]">No Units Added Yet</h4>
+            <h4 className="text-base font-bold text-[#142D27]">{syllabusList.length ? 'No matching topics' : subjects.length ? 'No chapters yet' : 'No subjects yet'}</h4>
             <p className="text-xs text-zinc-500 mt-1.5 max-w-md mx-auto leading-relaxed">
-              No syllabus chapters found for this subject. Use the "Add Chapter" button above to add topics or synchronize with the official PECTAA curriculum.
+              {syllabusList.length ? 'Try a different chapter or progress filter.'
+                : role === 'student' ? 'Your teacher has not added this material yet.'
+                : subjects.length ? 'Use Add Chapter to start this subject.' : 'Add a subject to start your syllabus.'}
             </p>
           </Card>
         )}

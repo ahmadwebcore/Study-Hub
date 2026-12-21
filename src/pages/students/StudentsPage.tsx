@@ -1,5 +1,5 @@
 import { InvitationList } from '../../components/students/InvitationList';
-import { invitationLink } from '../../lib/invitations';
+import { invitationLink, invitationToken } from '../../lib/invitations';
 import { useLocation } from 'react-router-dom';
 import { setRosterStatus } from '../../services/rosterStatus';
 import { RecoveredStudentsPanel } from '../../components/students/RecoveredStudentsPanel';
@@ -848,6 +848,10 @@ export const StudentsPage: React.FC = () => {
               <p className="text-xs text-emerald-700">
                 {inviteDetails}
               </p>
+              <div className="rounded-xl border border-emerald-200 bg-white p-3 text-slate-900">
+                <p className="text-xs font-semibold">Single-use invitation code</p>
+                <code className="mt-1 block select-all break-all text-lg font-bold">{invitationToken(generatedInviteLink)}</code>
+              </div>
               <div className="flex items-center gap-2 p-2.5 bg-white rounded-xl border border-emerald-200 text-xs font-mono text-[#142D27] break-all select-all">
                 <LinkIcon className="w-4 h-4 text-emerald-600 shrink-0" />
                 <input aria-label="Invitation link" readOnly value={generatedInviteLink} className="min-w-0 flex-1 bg-white text-slate-900" onFocus={e=>e.target.select()} />
@@ -857,7 +861,7 @@ export const StudentsPage: React.FC = () => {
             <div className="flex flex-wrap justify-end gap-2 pt-2">
               <Button variant="ghost" size="sm" onClick={()=>openInvite()}>Invite another</Button>
               <Button variant="outline" size="sm" onClick={async ()=>{
-                const code=new URL(generatedInviteLink).searchParams.get('token')!;
+                const code=invitationToken(generatedInviteLink);
                 try { await navigator.clipboard.writeText(code); setInviteNotice('Code copied. Share it privately.'); }
                 catch { setInviteNotice('Code: '+code); }
               }}>Copy code</Button>

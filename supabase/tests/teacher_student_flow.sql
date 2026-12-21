@@ -1,6 +1,7 @@
 -- Run with supabase db query --remote --file ... . All fixtures roll back.
 -- Uses authenticated RLS, not service-role reads, for the actual flow.
 begin;
+set constraints all immediate;
 create function pg_temp.check_flow(ok boolean, label text) returns void language plpgsql as $$
 begin if ok is distinct from true then raise exception 'FAIL: %', label; end if; end $$;
 do $$
@@ -20,10 +21,14 @@ begin
   perform pg_temp.check_flow((select count(*)=0 from public.invitations), 'anonymous users cannot list invitations');
   execute 'reset role';
   perform set_config('request.jwt.claims','{}',true);
-  insert into auth.users(id,email,raw_user_meta_data) values(a,a||'@example.invalid',jsonb_build_object('full_name','Rollback verification A','invite_token',tok));
+  insert into auth.users(id,email,email_confirmed_at,raw_app_meta_data)
+    select a,a||'@example.invalid',now(),jsonb_build_object('studyhub_google_sub',a,'studyhub_invite',id)
+    from public.invitations where token=tok;
   perform pg_temp.check_flow((select count(*)=0 from public.verify_student_invitation(tok)), 'accepted invitation cannot be reused');
   insert into public.invitations(email,invited_by) values (b||'@example.invalid',t) returning token into tok;
-  insert into auth.users(id,email,raw_user_meta_data) values(b,b||'@example.invalid',jsonb_build_object('full_name','Rollback verification B','invite_token',tok));
+  insert into auth.users(id,email,email_confirmed_at,raw_app_meta_data)
+    select b,b||'@example.invalid',now(),jsonb_build_object('studyhub_google_sub',b,'studyhub_invite',id)
+    from public.invitations where token=tok;
   perform pg_temp.check_flow((select count(*)=2 from public.profiles where id in(a,b) and teacher_id=t), 'signup links both students');
   insert into public.subjects(id,name,code,teacher_id) values(s,'Rollback verification',s::text,t);
   insert into public.tests(id,subject_id,title,date,time,total_marks,passing_marks,syllabus_coverage,created_by)
@@ -33,7 +38,7 @@ begin
     insert into auth.users(id,email,raw_user_meta_data) values(gen_random_uuid(),gen_random_uuid()||'@example.invalid','{"invite_token":"invalid"}');
     raise exception 'FAIL: invalid invitation created an account';
   exception when others then
-    if sqlerrm not like '%valid, unused student invitation%' then raise; end if;
+    if sqlerrm <> 'Use Google and your invitation code' then raise; end if;
   end;
 end $$;
 set local role authenticated;

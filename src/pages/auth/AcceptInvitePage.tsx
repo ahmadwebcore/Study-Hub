@@ -71,18 +71,18 @@ export function AcceptInvitePage() {
             <div className="space-y-4">
               <div>
                 <label className="block text-xs font-semibold text-[#142D27] mb-1">
-                  Invitation link or token
+                  Invitation code or link
                 </label>
                 <div className="relative">
                   <KeyRound className="w-4 h-4 text-[#7d9990] absolute left-3.5 top-1/2 -translate-y-1/2" />
                   <input
                     type="text"
-                    aria-label="Invitation link or token"
+                    aria-label="Invitation code or link"
                     disabled={isVerifying}
                     onKeyDown={e => { if (e.key === 'Enter' && enteredToken) void verifyToken(enteredToken); }}
                     value={enteredToken}
                     onChange={(e) => setToken(e.target.value)}
-                    placeholder="Paste your invitation link or token"
+                    placeholder="Paste your invitation code or link"
                     className="w-full h-11 pl-10 pr-4 rounded-xl border border-[#e1ede7] bg-white text-xs sm:text-sm font-mono text-[#263B35] focus:outline-none focus:border-[#14B866]"
                   />
                 </div>

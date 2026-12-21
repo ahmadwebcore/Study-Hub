@@ -18,3 +18,10 @@ export function invitationStatus(invite: Pick<StudentInvitation, 'acceptedAt' | 
 export function invitationLink(token: string) {
   return window.location.origin + '/accept-invite?token=' + encodeURIComponent(token);
 }
+
+export function matchesInvitation(invite: {email: string | null; token: string; acceptedAt: string | null; revokedAt: string | null; expiresAt: string}, query: string) {
+  const search = query.trim().toLowerCase();
+  if (!search || invite.email?.toLowerCase().includes(search)) return true;
+  const code = invitationToken(query);
+  return !!code && invitationStatus(invite) === 'Pending' && invite.token.toLowerCase().includes(code.toLowerCase());
+}
